@@ -1325,7 +1325,8 @@ export const VendorPengambilanView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setSelectedSjIndex(0);
+                                    const targetIdx = allSj.findIndex((s) => s.suratJalanNumber === activeSapSj.suratJalanNumber);
+                                    setSelectedSjIndex(targetIdx >= 0 ? targetIdx : 0);
                                     setViewSjPhotoWo(wo);
                                   }}
                                   className="w-full px-2 py-0.5 rounded text-[10.5px] font-mono font-bold bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 flex items-center justify-between gap-1 cursor-pointer transition shadow-2xs"
@@ -1399,7 +1400,8 @@ export const VendorPengambilanView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setSelectedSjIndex(0);
+                                    const targetIdx = allSj.findIndex((s) => s.suratJalanNumber === activeNonSapSj.suratJalanNumber);
+                                    setSelectedSjIndex(targetIdx >= 0 ? targetIdx : 0);
                                     setViewSjPhotoWo(wo);
                                   }}
                                   className="w-full px-2 py-0.5 rounded text-[10.5px] font-mono font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 flex items-center justify-between gap-1 cursor-pointer transition shadow-2xs"
@@ -2675,26 +2677,6 @@ export const VendorPengambilanView: React.FC = () => {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-100 flex flex-col max-h-[92vh]">
 
-            {/* ── HEADER ── */}
-            <div className="px-5 py-4 bg-gradient-to-r from-blue-600 to-blue-700 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
-                  <FileCheck2 className="w-4 h-4 text-white" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] text-blue-200 font-medium uppercase tracking-wide">Dokumen Surat Jalan</p>
-                  <p className="text-sm font-bold text-white truncate">{viewSjPhotoWo.suratJalanNumber || '-'}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewSjPhotoWo(null)}
-                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center text-white/80 hover:text-white transition cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
             {(() => {
               const allSjRecords: NonNullable<WorkOrderRecord['suratJalanList']> = viewSjPhotoWo.suratJalanList && viewSjPhotoWo.suratJalanList.length > 0
                 ? viewSjPhotoWo.suratJalanList
@@ -2702,11 +2684,17 @@ export const VendorPengambilanView: React.FC = () => {
                     suratJalanNumber: viewSjPhotoWo.suratJalanNumber,
                     suratJalanDate: viewSjPhotoWo.suratJalanDate || '',
                     giNumber: viewSjPhotoWo.giNumber,
+                    reservationNumber: viewSjPhotoWo.reservationNumber,
                     photos: viewSjPhotoWo.suratJalanPhotos || (viewSjPhotoWo.suratJalanPhoto ? [viewSjPhotoWo.suratJalanPhoto] : []),
                     notes: viewSjPhotoWo.vendorReceiptNotes,
                   }] : []);
 
               const activeSj = allSjRecords[selectedSjIndex] || allSjRecords[0];
+
+              const isNonSap = Boolean(
+                (activeSj?.reservationNumber && viewSjPhotoWo.reservationNumberNonStock && activeSj.reservationNumber === viewSjPhotoWo.reservationNumberNonStock) ||
+                (activeSj?.suratJalanNumber && activeSj.suratJalanNumber.toLowerCase().includes('nonsap'))
+              );
 
               const matchedTx = vendorPickupTransactions.find(
                 (tx) => tx.woId === viewSjPhotoWo.id && tx.suratJalanNumber === activeSj?.suratJalanNumber
@@ -2714,10 +2702,40 @@ export const VendorPengambilanView: React.FC = () => {
 
               const itemsToShow: { material: string; qtyTaken: number }[] = (activeSj?.items && activeSj.items.length > 0)
                 ? activeSj.items
-                : (matchedTx?.items?.map(it => ({ material: it.material, qtyTaken: it.qtyTakenCurrent })) || []);
+                : (matchedTx?.items && matchedTx.items.length > 0)
+                ? matchedTx.items.map(it => ({ material: it.material, qtyTaken: it.qtyTakenCurrent }))
+                : [];
 
               return (
                 <>
+                  {/* ── HEADER ── */}
+                  <div className={`px-5 py-4 flex items-center justify-between shrink-0 ${
+                    isNonSap 
+                      ? 'bg-gradient-to-r from-indigo-700 to-purple-800' 
+                      : 'bg-gradient-to-r from-blue-600 to-blue-700'
+                  }`}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
+                        <FileCheck2 className="w-4 h-4 text-white" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className={`text-[10px] font-bold uppercase tracking-wide ${isNonSap ? 'text-indigo-200' : 'text-blue-200'}`}>
+                          Dokumen Surat Jalan {isNonSap ? '• Jalur Non-SAP (Pabrikan / Tiang)' : '• Jalur SAP (Gudang PLN)'}
+                        </p>
+                        <p className="text-sm font-bold text-white truncate font-mono">
+                          {activeSj?.suratJalanNumber || viewSjPhotoWo.suratJalanNumber || '-'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setViewSjPhotoWo(null)}
+                      className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center text-white/80 hover:text-white transition cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
                   {/* ── TAB PILIH SJ BERTAHAP ── */}
                   {allSjRecords.length > 1 && (
                     <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0">
@@ -2760,7 +2778,7 @@ export const VendorPengambilanView: React.FC = () => {
                     <div className="flex flex-col gap-0.5">
                       <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">No. Reservasi</span>
                       <span className="text-xs font-semibold font-mono text-slate-700 truncate">
-                        {viewSjPhotoWo.reservationNumber || '—'}
+                        {activeSj?.reservationNumber || (isNonSap ? viewSjPhotoWo.reservationNumberNonStock : viewSjPhotoWo.reservationNumber) || '—'}
                       </span>
                     </div>
                     <div className="flex flex-col gap-0.5">
@@ -2823,7 +2841,24 @@ export const VendorPengambilanView: React.FC = () => {
                         );
 
                         if (itemsToShow.length === 0) {
-                          const fallbackMats = (viewSjPhotoWo.materials || []).filter(m => (m.qtyTaken || 0) > 0);
+                          const isTiangMat = (m: WoMaterialItem) =>
+                            (m.kategori || '').toUpperCase().includes('TIANG') ||
+                            m.material.toLowerCase().includes('pole;concrete') ||
+                            m.material.toLowerCase().startsWith('tiang beton') ||
+                            (m.material.toLowerCase().includes('tiang') && !m.material.toLowerCase().includes('serandang')) ||
+                            (m.kode && m.kode.toLowerCase().includes('tng'));
+
+                          const fallbackMats = (viewSjPhotoWo.materials || []).filter((m) => {
+                            const isTiang = isTiangMat(m);
+                            if (isNonSap) {
+                              const qty = m.qtyTakenNonSap !== undefined ? m.qtyTakenNonSap : (isTiang ? (m.qtyTaken || 0) : 0);
+                              return isTiang && qty > 0;
+                            } else {
+                              const qty = m.qtyTakenSap !== undefined ? m.qtyTakenSap : (!isTiang ? (m.qtyTaken || 0) : 0);
+                              return !isTiang && qty > 0;
+                            }
+                          });
+
                           if (fallbackMats.length === 0) {
                             return (
                               <div className="py-8 text-center text-slate-400 text-xs bg-slate-50 rounded-xl border border-dashed border-slate-200">
@@ -2832,13 +2867,21 @@ export const VendorPengambilanView: React.FC = () => {
                               </div>
                             );
                           }
-                          return renderTable(fallbackMats.map((m, i) => ({
-                            no: i + 1,
-                            material: m.material,
-                            unit: m.unit || 'bh',
-                            req: m.qtyAllocated || m.qtyReksis || 1,
-                            qty: m.qtyTaken || 0,
-                          })));
+                          return renderTable(fallbackMats.map((m, i) => {
+                            const isTiang = isTiangMat(m);
+                            const takenQty = isNonSap
+                              ? (m.qtyTakenNonSap !== undefined ? m.qtyTakenNonSap : (isTiang ? (m.qtyTaken || 0) : 0))
+                              : (m.qtyTakenSap !== undefined ? m.qtyTakenSap : (!isTiang ? (m.qtyTaken || 0) : 0));
+                            return {
+                              no: i + 1,
+                              material: m.material,
+                              unit: m.unit || 'bh',
+                              req: isNonSap
+                                ? (m.qtyReservedNonSap !== undefined ? m.qtyReservedNonSap : (isTiang ? (m.qtyReserved || 0) : 0))
+                                : (m.qtyReservedSap !== undefined ? m.qtyReservedSap : (!isTiang ? (m.qtyReserved || 0) : 0)),
+                              qty: takenQty,
+                            };
+                          }));
                         }
 
                         return renderTable(itemsToShow.map((it: { material: string; qtyTaken: number }, i: number) => {
@@ -2949,23 +2992,23 @@ export const VendorPengambilanView: React.FC = () => {
                       );
                     })()}
                   </div>
+
+                  {/* ── FOOTER ── */}
+                  <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+                    <span className="text-[11px] text-slate-400 font-mono truncate">
+                      {activeSj?.suratJalanNumber || viewSjPhotoWo.suratJalanNumber || '—'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setViewSjPhotoWo(null)}
+                      className="px-5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                  </div>
                 </>
               );
             })()}
-
-            {/* ── FOOTER ── */}
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
-              <span className="text-[11px] text-slate-400 font-mono truncate">
-                {viewSjPhotoWo.suratJalanNumber || '—'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setViewSjPhotoWo(null)}
-                className="px-5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
           </div>
         </div>
       )}
