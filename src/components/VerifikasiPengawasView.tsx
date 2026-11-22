@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   FileCheck2,
   Search,
@@ -52,6 +52,7 @@ export const VerifikasiPengawasView: React.FC = () => {
     pengawasLockProgressJasa,
     pengawasUnlockProgressJasa,
     deleteWorkOrder,
+    cleanupDuplicateSuratJalan,
     showToast,
     setCurrentPage,
     currentUser,
@@ -62,6 +63,18 @@ export const VerifikasiPengawasView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [rejectModalWo, setRejectModalWo] = useState<WorkOrderRecord | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState<string>('');
+
+  // Otomatis konsolidasi riwayat Surat Jalan duplikat berlebih (> 2) saat halaman dimuat
+  useEffect(() => {
+    workOrders.forEach((w) => {
+      const sjCount = (w.suratJalanList || []).length;
+      const txCount = vendorPickupTransactions.filter((tx) => tx.woId === w.id).length;
+      if (sjCount > 2 || txCount > 2) {
+        cleanupDuplicateSuratJalan(w.id);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // --------------------------------------------------------------------------
   // Helper: Kelompok Jasa & Perhitungan Progres Riil per WO
@@ -1370,15 +1383,33 @@ export const VerifikasiPengawasView: React.FC = () => {
                   <div className="space-y-4">
                     {/* 1. TAB NAVIGASI SURAT JALAN VENDOR */}
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/90 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-slate-500 font-bold text-[11px] uppercase tracking-wider">
                           <Layers className="w-3.5 h-3.5 text-amber-600" />
                           <span>Pilih Dokumen Surat Jalan</span>
                         </div>
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-slate-600 bg-white border border-slate-200">
-                          <Package className="w-3 h-3 text-blue-600" />
-                          <span>Total <b className="text-slate-900">{allSjNumbers.length}</b> Surat Jalan Bertahap</span>
-                        </span>
+                        <div className="flex items-center gap-2">
+                          {allSjNumbers.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Konsolidasikan Surat Jalan WO ${verifSjWo.id}? Sistem akan merapikan riwayat dokumen berlebih menjadi 2 jalur resmi: 1 Surat Jalan SAP (Gudang PLN) dan 1 Surat Jalan Non-SAP (Tiang).`)) {
+                                  cleanupDuplicateSuratJalan(verifSjWo.id);
+                                  handleOpenVerifSj(verifSjWo);
+                                }
+                              }}
+                              className="px-2.5 py-0.5 rounded-full text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 flex items-center gap-1 cursor-pointer transition shadow-2xs"
+                              title="Klik untuk merapikan riwayat surat jalan duplikat/berlebih"
+                            >
+                              <RotateCcw className="w-3 h-3 text-amber-700" />
+                              <span>Rapikan Dokumen (Konsolidasi SAP & Non-SAP)</span>
+                            </button>
+                          )}
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-slate-600 bg-white border border-slate-200">
+                            <Package className="w-3 h-3 text-blue-600" />
+                            <span>Total <b className="text-slate-900">{allSjNumbers.length}</b> Surat Jalan Bertahap</span>
+                          </span>
+                        </div>
                       </div>
                       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                         {allSjNumbers.map((sjNo, i) => {

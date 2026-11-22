@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Package,
   CheckCircle2,
@@ -77,11 +77,24 @@ export const VendorPengambilanView: React.FC = () => {
     vendorSubmitRealization, 
     vendorSubmitProgress,
     deleteWorkOrder,
+    cleanupDuplicateSuratJalan,
     showToast,
     vendorPickupTransactions,
     currentUser,
     currentRole
   } = usePromotorStore();
+
+  // Otomatis konsolidasi riwayat Surat Jalan duplikat berlebih (> 2) saat komponen dimuat
+  useEffect(() => {
+    workOrders.forEach((w) => {
+      const sjCount = (w.suratJalanList || []).length;
+      const txCount = vendorPickupTransactions.filter((tx) => tx.woId === w.id).length;
+      if (sjCount > 2 || txCount > 2) {
+        cleanupDuplicateSuratJalan(w.id);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterVendor, setFilterVendor] = useState<string>('ALL');
@@ -479,20 +492,33 @@ export const VendorPengambilanView: React.FC = () => {
     }
     setSelectedChannel(activeChannel);
 
-    // Untuk penamaan Surat Jalan berikutnya jika bertahap
-    const defaultNoSj = hasAnyTaken
-      ? generateSjNumber()
-      : (wo.suratJalanNumber || generateSjNumber());
+    // Temukan Surat Jalan yang sudah ada sesuai channel aktif (SAP vs Non-SAP)
+    const existingChannelSj = (wo.suratJalanList || []).find((s) => {
+      const isNonSap = Boolean(
+        (s.reservationNumber && wo.reservationNumberNonStock && s.reservationNumber === wo.reservationNumberNonStock) ||
+        (s.suratJalanNumber && s.suratJalanNumber.toLowerCase().includes('nonsap'))
+      );
+      return activeChannel === 'NON_SAP' ? isNonSap : !isNonSap;
+    });
+
+    let defaultNoSj = existingChannelSj?.suratJalanNumber || '';
+    if (!defaultNoSj) {
+      if (activeChannel === 'SAP') {
+        defaultNoSj = wo.suratJalanNumber || generateSjNumber();
+      } else {
+        defaultNoSj = generateSjNumber();
+      }
+    }
 
     setNoSjInput(defaultNoSj);
-    setTglSjInput(new Date().toISOString().split('T')[0]);
+    setTglSjInput(existingChannelSj?.suratJalanDate ? existingChannelSj.suratJalanDate.split('T')[0] : new Date().toISOString().split('T')[0]);
     
     // Nomor Reservasi awal sesuai channel
     const initialResNo = activeChannel === 'NON_SAP'
-      ? (wo.reservationNumberNonStock || wo.reservationNumber || '')
-      : (wo.reservationNumber || wo.reservationNumberNonStock || '');
+      ? (existingChannelSj?.reservationNumber || wo.reservationNumberNonStock || wo.reservationNumber || '')
+      : (existingChannelSj?.reservationNumber || wo.reservationNumber || wo.reservationNumberNonStock || '');
     setNoReservasiInput(initialResNo);
-    setNoGiInput(wo.giNumber || '');
+    setNoGiInput(existingChannelSj?.giNumber || wo.giNumber || '');
 
     // Inisialisasi daftar berkas foto Surat Jalan & Bukti Penerimaan (Multi-file support)
     // Jangan membawa foto dari SJ tahap sebelumnya atau dummy URL otomatis
@@ -542,16 +568,32 @@ export const VendorPengambilanView: React.FC = () => {
   const switchChannel = (channel: 'SAP' | 'NON_SAP') => {
     if (!uploadSjWo) return;
     setSelectedChannel(channel);
+
+    const existingChannelSj = (uploadSjWo.suratJalanList || []).find((s) => {
+      const isNonSap = Boolean(
+        (s.reservationNumber && uploadSjWo.reservationNumberNonStock && s.reservationNumber === uploadSjWo.reservationNumberNonStock) ||
+        (s.suratJalanNumber && s.suratJalanNumber.toLowerCase().includes('nonsap'))
+      );
+      return channel === 'NON_SAP' ? isNonSap : !isNonSap;
+    });
+
+    if (existingChannelSj?.suratJalanNumber) {
+      setNoSjInput(existingChannelSj.suratJalanNumber);
+      if (existingChannelSj.suratJalanDate) setTglSjInput(existingChannelSj.suratJalanDate.split('T')[0]);
+      if (existingChannelSj.giNumber) setNoGiInput(existingChannelSj.giNumber);
+    } else {
+      if (channel === 'SAP' && uploadSjWo.suratJalanNumber) {
+        setNoSjInput(uploadSjWo.suratJalanNumber);
+      } else {
+        setNoSjInput(generateSjNumber());
+      }
+    }
     
     // Sesuaikan default No Reservasi
     if (channel === 'NON_SAP') {
-      if (uploadSjWo.reservationNumberNonStock) {
-        setNoReservasiInput(uploadSjWo.reservationNumberNonStock);
-      }
+      setNoReservasiInput(existingChannelSj?.reservationNumber || uploadSjWo.reservationNumberNonStock || uploadSjWo.reservationNumber || '');
     } else {
-      if (uploadSjWo.reservationNumber) {
-        setNoReservasiInput(uploadSjWo.reservationNumber);
-      }
+      setNoReservasiInput(existingChannelSj?.reservationNumber || uploadSjWo.reservationNumber || uploadSjWo.reservationNumberNonStock || '');
     }
 
     // Hitung ulang batch taken sesuai material channel ini

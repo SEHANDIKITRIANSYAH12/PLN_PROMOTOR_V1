@@ -280,6 +280,7 @@ interface PromotorState {
     verifierName?: string
   ) => void;
   deleteWorkOrder: (id: string) => void;
+  cleanupDuplicateSuratJalan: (woId?: string) => void;
 
   // Master Vendors & Kontrak
   // Vendor tidak punya layar CRUD tersendiri: identitasnya diturunkan dari
@@ -1959,7 +1960,12 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     };
 
     set((state) => ({
-      vendorPickupTransactions: [newPickupTrx, ...state.vendorPickupTransactions],
+      vendorPickupTransactions: [
+        newPickupTrx,
+        ...state.vendorPickupTransactions.filter(
+          (tx) => !(tx.woId === woId && tx.suratJalanNumber === sjNumber)
+        ),
+      ],
       workOrders: state.workOrders.map((w) => {
         if (w.id !== woId) return w;
         const updatedMats = (w.materials || []).map((m) => {
@@ -2585,6 +2591,67 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     }));
     get().addAudit(`Hapus Work Order ${id}`, id, 'Work Order');
     get().showToast(`✓ Work Order ${id} berhasil dihapus`);
+  },
+
+  cleanupDuplicateSuratJalan: (woId?: string) => {
+    set((state) => {
+      const targetWos = woId ? state.workOrders.filter((w) => w.id === woId) : state.workOrders;
+      const targetIds = new Set(targetWos.map((w) => w.id));
+
+      const cleanedWos = state.workOrders.map((w) => {
+        if (!targetIds.has(w.id)) return w;
+        const sjList = w.suratJalanList || [];
+        if (sjList.length <= 2) return w;
+
+        // Pisahkan menjadi kelompok Non-SAP (Tiang) dan SAP (Gudang PLN)
+        const isNonSap = (s: { reservationNumber?: string; suratJalanNumber?: string }) => Boolean(
+          (s.reservationNumber && w.reservationNumberNonStock && s.reservationNumber === w.reservationNumberNonStock) ||
+          (s.suratJalanNumber && s.suratJalanNumber.toLowerCase().includes('nonsap'))
+        );
+
+        const sapList = sjList.filter((s) => !isNonSap(s));
+        const nonSapList = sjList.filter((s) => isNonSap(s));
+
+        // Prioritaskan yang sudah diverifikasi SESUAI, atau yang terbaru
+        const primarySap = sapList.find((s) => s.status === 'SESUAI') || sapList[0] || (w.suratJalanNumber ? {
+          suratJalanNumber: w.suratJalanNumber,
+          suratJalanDate: w.suratJalanDate || '',
+          reservationNumber: w.reservationNumber,
+          giNumber: w.giNumber,
+          photos: w.suratJalanPhotos || [],
+          status: w.sjVerificationStatus || 'BELUM_DIPERIKSA',
+        } : null);
+
+        const primaryNonSap = nonSapList.find((s) => s.status === 'SESUAI') || nonSapList[0] || null;
+
+        const consolidatedList = [primarySap, primaryNonSap].filter(Boolean) as NonNullable<WorkOrderRecord['suratJalanList']>;
+        const primarySjNo = primarySap?.suratJalanNumber || primaryNonSap?.suratJalanNumber || w.suratJalanNumber;
+
+        return {
+          ...w,
+          suratJalanNumber: primarySjNo,
+          suratJalanList: consolidatedList,
+        };
+      });
+
+      // Bersihkan juga vendorPickupTransactions untuk WO tersebut
+      const validSjNumbersAcrossWos = new Set<string>();
+      cleanedWos.forEach((w) => {
+        (w.suratJalanList || []).forEach((s) => validSjNumbersAcrossWos.add(s.suratJalanNumber));
+        if (w.suratJalanNumber) validSjNumbersAcrossWos.add(w.suratJalanNumber);
+      });
+
+      const cleanedTxs = state.vendorPickupTransactions.filter((tx) => {
+        if (!targetIds.has(tx.woId)) return true;
+        return validSjNumbersAcrossWos.has(tx.suratJalanNumber);
+      });
+
+      return {
+        workOrders: cleanedWos,
+        vendorPickupTransactions: cleanedTxs,
+      };
+    });
+    get().showToast('✓ Dokumen Surat Jalan berhasil dirapikan menjadi 2 jalur resmi (SAP & Non-SAP).');
   },
 
 
