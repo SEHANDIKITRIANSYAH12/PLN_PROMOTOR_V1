@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { usePromotorStore } from '@/store/usePromotorStore';
+import { canAccessPage } from '@/lib/permissions';
 import {
   LayoutGrid,
   Crosshair,
@@ -50,7 +51,7 @@ interface NavGroup {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, onToggleCollapsed }) => {
-  const { currentPage, setCurrentPage, currentRole } = usePromotorStore();
+  const { currentPage, setCurrentPage, currentRole, currentUser } = usePromotorStore();
 
   // Collapsible Groups state (default all open)
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -92,7 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
       id: 'pengawasan',
       title: 'PENGAWASAN',
       items: [
-        { id: 'reservasi-material',  label: 'Reservasi Material (Gudang)',      icon: Boxes, allowedRoles: ['Super Admin', 'Pengawas', 'Admin Gudang', 'Admin WO', 'Vendor'] },
+        { id: 'reservasi-material',  label: 'Reservasi Material (Rencana)',      icon: Boxes, allowedRoles: ['Super Admin', 'Pengawas', 'Admin Gudang', 'Admin WO', 'Vendor'] },
         { id: 'verifikasi-pengawas', label: 'Verifikasi & Progres Lapangan',    icon: UserCheck, allowedRoles: ['Super Admin', 'Pengawas', 'Admin WO', 'Vendor'] },
       ],
     },
@@ -100,8 +101,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
       id: 'vendor',
       title: 'VENDOR',
       items: [
-        { id: 'vendor-ambil',        label: 'Menu Vendor (Pelaksanaan & SJ)',   icon: HardDrive, allowedRoles: ['Super Admin', 'Vendor', 'Pengawas', 'Admin WO', 'Admin Gudang'] },
-        { id: 'sweeping-material',   label: 'Sweeping Material',                icon: ClipboardCheck, allowedRoles: ['Super Admin', 'Vendor', 'Pengawas', 'Admin Gudang', 'Admin WO'] },
+        { id: 'vendor-ambil',        label: 'Pengambilan & Retur Vendor',   icon: HardDrive, allowedRoles: ['Super Admin', 'Vendor', 'Pengawas', 'Admin WO', 'Admin Gudang'] },
+        { id: 'sweeping-material',   label: 'Sweeping (Penutupan Sisa)',                icon: ClipboardCheck, allowedRoles: ['Super Admin', 'Vendor', 'Pengawas', 'Admin Gudang', 'Admin WO'] },
       ],
     },
     {
@@ -110,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
       items: [
         { id: 'stok-gudang', label: 'Stok Gudang', icon: Warehouse, allowedRoles: ['Super Admin', 'Admin Gudang', 'Admin WO', 'Vendor'] },
         { id: 'analisis-material', label: 'Analisis Kebutuhan Material', icon: Calculator, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin Gudang', 'Admin WO', 'Pengawas'] },
-        { id: 'mutasi-material', label: 'Mutasi Material & GI', icon: ArrowLeftRight, allowedRoles: ['Super Admin', 'Admin Gudang', 'Admin WO', 'Pengawas'] },
+        { id: 'mutasi-material', label: 'Mutasi Gudang (Buku Besar)', icon: ArrowLeftRight, allowedRoles: ['Super Admin', 'Admin Gudang', 'Admin WO', 'Pengawas'] },
       ],
     },
     {
@@ -120,7 +121,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
         { id: 'kontrak',         label: 'Master Kontrak (KHS)',        icon: FileSpreadsheet, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO'] },
         { id: 'master-material', label: 'Kontrak Pengadaan Material',  icon: Boxes, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Admin Gudang'] },
         { id: 'pengawas',        label: 'Master Pengawas',             icon: UserCheck, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO'] },
-        { id: 'std',             label: 'Standar Konstruksi',   icon: Layers, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Pengawas'] },
+        { id: 'std',             label: 'Standar Konstruksi',   icon: Layers, allowedRoles: ['Super Admin', 'Admin Survey', 'Admin Daftung', 'Admin WO', 'Pengawas'] },
         { id: 'audit',           label: 'Audit Log Aktivitas',  icon: History, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval'] },
         { id: 'pengaturan',      label: 'Pengaturan & User',    icon: Settings, allowedRoles: ['Super Admin', 'Admin Daftung'] },
       ],
@@ -190,7 +191,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
               👨‍💼
             </div>
             <div className={`min-w-0 flex-1 ${collapsed ? 'lg:hidden' : ''}`}>
-              <div className="text-xs font-bold text-slate-800 truncate">Budi Santoso, S.T.</div>
+              <div className="text-xs font-bold text-slate-800 truncate">{currentUser?.name || 'Pengguna'}</div>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
                 <span className="text-[10px] font-semibold text-blue-700">{currentRole}</span>
@@ -234,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
                 {isGroupOpen && (
                   <div className="space-y-0.5 animate-in fade-in duration-150">
                     {group.items
-                      .filter((item) => !item.allowedRoles || item.allowedRoles.includes(currentRole))
+                      .filter((item) => canAccessPage(currentRole, item.id))
                       .map((item) => {
                         const Icon = item.icon;
                         const isActive = currentPage === item.id;

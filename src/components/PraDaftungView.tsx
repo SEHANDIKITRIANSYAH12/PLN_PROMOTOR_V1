@@ -17,7 +17,7 @@ import {
 import { SurveyRecord } from '@/types';
 import { Pagination } from '@/components/Pagination';
 import { RabDocumentModal } from '@/components/RabDocumentModal';
-import { getSurveyPackages, listSurveyDocs, SurveyDocType } from '@/data/surveyRabCalculator';
+import { getSurveyPackages, listSurveyDocs, SurveyDocType, formatDaya, formatDayaInput } from '@/data/surveyRabCalculator';
 
 export const PraDaftungView: React.FC = () => {
   const { 
@@ -77,7 +77,7 @@ export const PraDaftungView: React.FC = () => {
     setFinalName(s.customerName);
     setIsNameChanged(Boolean(s.isNameChanged));
     setNewCustomerName(s.isNameChanged ? s.customerName : '');
-    setDayaBaruVal(s.dayaBaru || s.daya || '');
+    setDayaBaruVal(formatDaya(s.dayaBaru || s.daya || ''));
     setAlamatVal(s.location || s.address || '');
     setPaymentStatus(s.paymentStatus || 'Sudah Bayar');
     setPaymentDateVal(s.paymentDate || new Date().toISOString().split('T')[0]);
@@ -100,7 +100,7 @@ export const PraDaftungView: React.FC = () => {
     const nameDiffers = isNameChanged && effectiveCustomerName !== originalName;
 
     const nextStatus = paymentStatus === 'Sudah Bayar' ? 'Siap Apply WO' : 'Masuk Antrean AP2T';
-    const effectiveDaya = dayaBaruVal.trim() || verifyingSurvey.dayaBaru || verifyingSurvey.daya;
+    const effectiveDaya = formatDaya(dayaBaruVal.trim() || verifyingSurvey.dayaBaru || verifyingSurvey.daya);
     const effectiveAlamat = alamatVal.trim() || verifyingSurvey.location;
     const effectivePaymentDate = paymentStatus === 'Sudah Bayar'
       ? (paymentDateVal.trim() || new Date().toISOString().split('T')[0])
@@ -282,10 +282,10 @@ export const PraDaftungView: React.FC = () => {
 
                         <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
                           <span className="font-mono font-bold text-blue-700 text-xs block">
-                            {s.dayaBaru || s.daya || '197.000'} VA
+                            {s.dayaBaru || s.daya ? `${formatDaya(s.dayaBaru || s.daya)} VA` : '—'}
                           </span>
                           <span className="text-[11px] text-slate-500 font-medium">
-                            Tarif {s.tarifBaru || s.tarif || 'I2'}
+                            Tarif {s.tarifBaru || s.tarif || '-'}
                           </span>
                         </td>
 
@@ -293,7 +293,7 @@ export const PraDaftungView: React.FC = () => {
                           {s.dayaLama || s.tarifLama ? (
                             <>
                               <span className="font-mono font-bold text-slate-700 text-xs block">
-                                {s.dayaLama || '-'} VA
+                                {formatDaya(s.dayaLama)} VA
                               </span>
                               <span className="text-[11px] text-slate-500 font-medium">
                                 Tarif {s.tarifLama || '-'}
@@ -528,7 +528,7 @@ export const PraDaftungView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={verifyingSurvey.dayaBaru || verifyingSurvey.daya || '-'}
+                      value={formatDaya(verifyingSurvey.dayaBaru || verifyingSurvey.daya || '-')}
                       readOnly
                       disabled
                       title="Centang 'Ada Perubahan Data Pelanggan di AP2T' untuk mengubah"
@@ -599,7 +599,7 @@ export const PraDaftungView: React.FC = () => {
                           <input
                             type="text"
                             value={dayaBaruVal}
-                            onChange={(e) => setDayaBaruVal(e.target.value)}
+                            onChange={(e) => setDayaBaruVal(formatDayaInput(e.target.value))}
                             placeholder="Contoh: 1.300"
                             className="w-full p-2.5 border-2 border-blue-400 rounded-xl font-bold font-mono text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 shadow-xs"
                             required

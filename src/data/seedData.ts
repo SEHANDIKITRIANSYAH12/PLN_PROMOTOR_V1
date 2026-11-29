@@ -23,6 +23,8 @@ import type {
   MaterialContractRecord,
   StandardConstructionRules,
   SweepingRecord,
+  PenyulangRecord,
+  UlpRecord,
 } from '@/types';
 
 export const SEED_CONSTRUCTION_RULES: StandardConstructionRules = {
@@ -561,4 +563,90 @@ export const SEED_SUPERVISORS: SupervisorRecord[] = [
   ];
 
 export const SEED_SWEEPINGS: SweepingRecord[] = [];
+
+export const SEED_ULPS: UlpRecord[] = [
+  {
+    id: 'ulp-1',
+    code: '53211',
+    name: 'ULP Rangkasbitung',
+    address: 'Jl. Multatuli No. 1, Rangkasbitung, Kab. Lebak',
+    manager: 'Daud Febrizer',
+    status: 'AKTIF',
+  },
+  {
+    id: 'ulp-2',
+    code: '53221',
+    name: 'ULP Pandeglang',
+    address: 'Jl. Raya Labuan KM 2, Pandeglang',
+    manager: 'Budi Santoso',
+    status: 'AKTIF',
+  },
+  {
+    id: 'ulp-3',
+    code: '53231',
+    name: 'ULP Malingping',
+    address: 'Jl. Raya Bayah - Malingping, Kab. Lebak',
+    manager: 'Rahmat Hidayat',
+    status: 'AKTIF',
+  },
+  {
+    id: 'ulp-4',
+    code: '53241',
+    name: 'ULP Labuan',
+    address: 'Jl. Jenderal Sudirman, Labuan, Kab. Pandeglang',
+    manager: 'Ari Wibowo',
+    status: 'AKTIF',
+  },
+];
+
+export const SEED_PENYULANGS: PenyulangRecord[] = [
+  {
+    id: 'pyl-1',
+    kode: 'PYL-RKB-01',
+    name: 'CITRA',
+    garduInduk: 'RANGKASBITUNG BARU (ONA)',
+    ulp: 'ULP Rangkasbitung',
+    status: 'AKTIF',
+  },
+  {
+    id: 'pyl-2',
+    kode: 'PYL-RKB-02',
+    name: 'P. Leuwidamar',
+    garduInduk: 'RANGKASBITUNG BARU (ONA)',
+    ulp: 'ULP Rangkasbitung',
+    status: 'AKTIF',
+  },
+  {
+    id: 'pyl-3',
+    kode: 'PYL-RKB-03',
+    name: 'P. Maja',
+    garduInduk: 'RANGKASBITUNG BARU (ONA)',
+    ulp: 'ULP Rangkasbitung',
+    status: 'AKTIF',
+  },
+  {
+    id: 'pyl-4',
+    kode: 'PYL-PDG-01',
+    name: 'P. Saketi',
+    garduInduk: 'GI Menes',
+    ulp: 'ULP Pandeglang',
+    status: 'AKTIF',
+  },
+  {
+    id: 'pyl-5',
+    kode: 'PYL-LBN-01',
+    name: 'P. Cigeulis',
+    garduInduk: 'GI Menes',
+    ulp: 'ULP Labuan',
+    status: 'AKTIF',
+  },
+  {
+    id: 'pyl-6',
+    kode: 'PYL-MLP-01',
+    name: 'P. Bayah',
+    garduInduk: 'GI Bayah',
+    ulp: 'ULP Malingping',
+    status: 'AKTIF',
+  },
+];
 

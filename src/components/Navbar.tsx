@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { usePromotorStore } from '@/store/usePromotorStore';
+import { syncNowAndReload } from '@/lib/clientSync';
 import { Role } from '@/types';
 import { RefreshCw, ChevronDown, Check, LogOut, Menu } from 'lucide-react';
 
@@ -12,9 +13,10 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
   const { currentRole, setCurrentRole, currentUser, setCurrentUser, users, currentPage, toastMessage, clearToast, showToast } = usePromotorStore();
   const [isRbacOpen, setIsRbacOpen] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
 
   const titles: Record<string, { title: string; sub: string }> = {
-    dashboard: { title: 'SURVEY PELANGGAN', sub: 'Proses survey lapangan & kalkulasi material otomatis' },
+    dashboard: { title: 'DASHBOARD PROMOTOR', sub: 'Ringkasan alur survey, daftung, Work Order, dan eksekusi lapangan' },
     survey: { title: 'SURVEY PELANGGAN', sub: 'Proses survey lapangan & kalkulasi material otomatis' },
     pradaftung: { title: 'POTENSI DAFTUNG', sub: 'Verifikasi data AP2T & prakiraan potensi calon pelanggan sebelum masuk daftar tunggu' },
     daftung: { title: 'DAFTAR TUNGGU (DAFTUNG)', sub: 'Monitoring SLA & verifikasi data pelanggan AP2T' },
@@ -97,11 +99,22 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
 
           {/* Sync Data Button */}
           <button
-            onClick={() => showToast('Sinkronisasi data berhasil: Data AP2T & Fisik Gudang terbarukan')}
-            className="px-3.5 py-1.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-2 shadow-2xs transition"
+            type="button"
+            disabled={isSyncing}
+            onClick={async () => {
+              setIsSyncing(true);
+              const ok = await syncNowAndReload();
+              setIsSyncing(false);
+              if (ok) {
+                showToast('✓ Sinkronisasi database PostgreSQL berhasil');
+              } else {
+                showToast('⚠️ Gagal menyinkronkan dengan database PostgreSQL');
+              }
+            }}
+            className="px-3.5 py-1.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-xs font-semibold flex items-center gap-2 shadow-2xs transition cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
-            <span className="hidden sm:inline">Sync Data</span>
+            <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">{isSyncing ? 'Menyinkronkan...' : 'Sync Data'}</span>
           </button>
 
           {/* RBAC User Account Trigger */}

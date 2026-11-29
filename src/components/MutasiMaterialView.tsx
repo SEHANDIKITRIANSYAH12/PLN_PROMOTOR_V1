@@ -2,7 +2,6 @@
 
 import React, { useState, useMemo } from 'react';
 import {
-  ArrowLeftRight,
   ArrowUpRight,
   ArrowDownLeft,
   Search,
@@ -19,25 +18,34 @@ import {
   AlertCircle,
   PackageMinus,
   PackagePlus,
-  FileCheck2,
   Camera,
   Eye,
   XCircle,
-  FileText,
   RotateCcw
 } from 'lucide-react';
 import { usePromotorStore } from '@/store/usePromotorStore';
+import { filterWorkOrdersForUser } from '@/lib/permissions';
 import { WorkOrderRecord } from '@/types';
 
 export const MutasiMaterialView: React.FC = () => {
   const {
     workOrders,
+    vendorPickupTransactions,
+    stocks,
+    materialCodeMap,
     updateWoGiInfo,
     adminGudangApproveRetur,
     adminGudangRejectRetur,
+    showToast,
     currentUser,
     currentRole
   } = usePromotorStore();
+
+  const canManageGudang = currentRole === 'Super Admin' || currentRole === 'Admin Gudang';
+  const scopedWorkOrders = useMemo(
+    () => filterWorkOrdersForUser(workOrders, currentUser),
+    [workOrders, currentUser]
+  );
 
   // 1. Main Navigation: 2 TAB UTAMA (Barang Keluar vs Barang Masuk)
   const [mainTab, setMainTab] = useState<'KELUAR' | 'MASUK'>('KELUAR');
@@ -58,9 +66,14 @@ export const MutasiMaterialView: React.FC = () => {
 
   // Modal 2: Verifikasi / Detail Retur Gudang (Barang Masuk)
   const [returModalWo, setReturModalWo] = useState<WorkOrderRecord | null>(null);
+  const [returMaterialDetailWo, setReturMaterialDetailWo] = useState<WorkOrderRecord | null>(null);
   const [returActionNotes, setReturActionNotes] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [isRejecting, setIsRejecting] = useState(false);
+
+  // Modal Detail Barang Keluar (SJ & material lengkap)
+  const [detailWo, setDetailWo] = useState<WorkOrderRecord | null>(null);
+  const [activeDetailSjTab, setActiveDetailSjTab] = useState<string>('ALL');
 
   // Modal 3: Foto Viewer Lightbox
   const [viewPhoto, setViewPhoto] = useState<{ url: string; title: string } | null>(null);
@@ -70,7 +83,7 @@ export const MutasiMaterialView: React.FC = () => {
   // WO yang sudah ada reservasi fisik, surat jalan, atau material diambil
   // ==========================================
   const mutasiKeluarWos = useMemo(() => {
-    return workOrders.filter((wo) => {
+    return scopedWorkOrders.filter((wo) => {
       const hasReservation = Boolean(
         wo.reservationNumber ||
         wo.reservationDate ||
@@ -81,7 +94,7 @@ export const MutasiMaterialView: React.FC = () => {
       const hasMaterialsTaken = (wo.materials || []).some((m) => (m.qtyTaken || 0) > 0);
       return hasReservation || hasSj || hasMaterialsTaken;
     });
-  }, [workOrders]);
+  }, [scopedWorkOrders]);
 
   // Statistik Barang Keluar
   const statsKeluar = useMemo(() => {
@@ -95,7 +108,7 @@ export const MutasiMaterialView: React.FC = () => {
 
     const totalItemKeluar = mutasiKeluarWos.reduce((acc, wo) => {
       const takenCount = (wo.materials || []).reduce(
-        (sum, m) => sum + (m.qtyTaken || m.qtyReserved || 0),
+        (sum, m) => sum + (m.qtyTaken || 0),
         0
       );
       return acc + takenCount;
@@ -116,19 +129,19 @@ export const MutasiMaterialView: React.FC = () => {
   // WO yang memiliki sisa material diretur, status retur, atau berkas slip retur
   // ==========================================
   const mutasiMasukWos = useMemo(() => {
-    return workOrders.filter((wo) => {
+    return scopedWorkOrders.filter((wo) => {
       const hasReturnedMaterials = (wo.materials || []).some((m) => (m.qtyReturned || 0) > 0);
       const hasReturStatus = Boolean(wo.returStatus);
       const hasSlipRetur = Boolean(wo.slipReturNumber);
       return hasReturnedMaterials || hasReturStatus || hasSlipRetur;
     });
-  }, [workOrders]);
+  }, [scopedWorkOrders]);
 
   // Statistik Barang Masuk (Retur)
   const statsMasuk = useMemo(() => {
     const total = mutasiMasukWos.length;
     const menungguCount = mutasiMasukWos.filter(
-      (w) => w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
+      (w) => w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' || w.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS'
     ).length;
     const disetujuiCount = mutasiMasukWos.filter(
       (w) => w.returStatus === 'RETUR_DISETUJUI'
@@ -198,7 +211,7 @@ export const MutasiMaterialView: React.FC = () => {
 
   const filteredMasukRows = useMemo(() => {
     return mutasiMasukWos.filter((wo) => {
-      if (subTabMasuk === 'MENUNGGU' && wo.returStatus !== 'MENUNGGU_VERIFIKASI_GUDANG') return false;
+      if (subTabMasuk === 'MENUNGGU' && wo.returStatus !== 'MENUNGGU_VERIFIKASI_GUDANG' && wo.returStatus !== 'MENUNGGU_VERIFIKASI_PENGAWAS') return false;
       if (subTabMasuk === 'DISETUJUI' && wo.returStatus !== 'RETUR_DISETUJUI') return false;
       if (subTabMasuk === 'DITOLAK' && wo.returStatus !== 'RETUR_DITOLAK') return false;
 
@@ -224,6 +237,10 @@ export const MutasiMaterialView: React.FC = () => {
   // HANDLERS
   // ==========================================
   const handleOpenEditGi = (wo: WorkOrderRecord) => {
+    if (!canManageGudang) {
+      showToast('⚠️ Hanya Admin Gudang / Super Admin yang berwenang mengubah data GI SAP.');
+      return;
+    }
     setEditingWo(wo);
     setGiNumberInput(wo.giNumber || '');
     setGiStatusInput(wo.giStatus || (wo.giNumber ? 'Sistem' : 'Non-Sistem'));
@@ -232,6 +249,7 @@ export const MutasiMaterialView: React.FC = () => {
 
   const handleSaveGi = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageGudang) return;
     if (!editingWo) return;
 
     updateWoGiInfo(
@@ -252,6 +270,10 @@ export const MutasiMaterialView: React.FC = () => {
   };
 
   const handleApproveRetur = () => {
+    if (!canManageGudang) {
+      showToast('⚠️ Hanya Admin Gudang / Super Admin yang berwenang menyetujui retur material.');
+      return;
+    }
     if (!returModalWo) return;
     const adminName = currentUser?.name || 'Admin Gudang UP3';
     adminGudangApproveRetur(returModalWo.id, adminName, returActionNotes);
@@ -259,6 +281,10 @@ export const MutasiMaterialView: React.FC = () => {
   };
 
   const handleRejectRetur = () => {
+    if (!canManageGudang) {
+      showToast('⚠️ Hanya Admin Gudang / Super Admin yang berwenang menolak retur material.');
+      return;
+    }
     if (!returModalWo) return;
     if (!rejectReason.trim()) {
       alert('Mohon cantumkan alasan penolakan retur material.');
@@ -300,13 +326,13 @@ export const MutasiMaterialView: React.FC = () => {
 
           <h1 className="text-xl md:text-2xl font-black tracking-tight mt-2">
             {mainTab === 'KELUAR'
-              ? 'Barang Keluar dari Gudang & Good Issue (GI) SAP'
-              : 'Barang Masuk (Retur Material Proyek) ke Gudang'}
+              ? 'Pengambilan Material & Good Issue (GI) SAP'
+              : 'Retur Material ke Gudang (TUG-10)'}
           </h1>
           <p className="text-xs md:text-sm text-slate-300 mt-1 max-w-2xl leading-relaxed">
             {mainTab === 'KELUAR'
-              ? 'Pencatatan pengeluaran fisik material gudang UP3 ke rekanan vendor, verifikasi status Sistem (SAP ERP) vs Non-Sistem (manual), serta monitoring reservasi yang belum diterbitkan Good Issue.'
-              : 'Penerimaan fisik sisa material/bongkaran dari vendor berdasarkan Slip Retur TUG-10, verifikasi fisik barang masuk, penambahan stok gudang otomatis, dan berita acara serah terima retur.'}
+              ? 'Pencatatan pengambilan fisik material gudang UP3 oleh rekanan vendor, verifikasi status Sistem (SAP ERP) vs Non-Sistem (manual), serta monitoring reservasi yang belum diterbitkan Good Issue.'
+              : 'Penerimaan fisik sisa material/bongkaran dari vendor berdasarkan Slip Retur TUG-10, verifikasi fisik retur, penambahan stok gudang otomatis, dan berita acara serah terima retur.'}
           </p>
         </div>
 
@@ -316,7 +342,7 @@ export const MutasiMaterialView: React.FC = () => {
             <div className={`text-[10px] uppercase font-bold tracking-wider ${
               mainTab === 'KELUAR' ? 'text-blue-200' : 'text-purple-200'
             }`}>
-              {mainTab === 'KELUAR' ? 'Total Item Keluar Fisik' : 'Total Fisik Diretur'}
+              {mainTab === 'KELUAR' ? 'Total Item Diambil' : 'Total Item Diretur'}
             </div>
             <div className="text-xl font-black text-white font-mono mt-0.5">
               {mainTab === 'KELUAR'
@@ -343,7 +369,7 @@ export const MutasiMaterialView: React.FC = () => {
           }`}
         >
           <PackageMinus className="w-4 h-4 shrink-0" />
-          <span>Barang Keluar dari Gudang (GI SAP)</span>
+          <span>Pengambilan</span>
           <span className={`text-[11px] font-mono px-2 py-0.5 rounded-full font-bold ml-1.5 ${
             mainTab === 'KELUAR' ? 'bg-blue-800 text-blue-100' : 'bg-slate-300 text-slate-800'
           }`}>
@@ -364,7 +390,7 @@ export const MutasiMaterialView: React.FC = () => {
           }`}
         >
           <PackagePlus className="w-4 h-4 shrink-0" />
-          <span>Barang Masuk (Retur) ke Gudang</span>
+          <span>Retur</span>
           <span className={`text-[11px] font-mono px-2 py-0.5 rounded-full font-bold ml-1.5 ${
             mainTab === 'MASUK' ? 'bg-indigo-800 text-indigo-100' : 'bg-slate-300 text-slate-800'
           }`}>
@@ -574,7 +600,7 @@ export const MutasiMaterialView: React.FC = () => {
                     <tr>
                       <td colSpan={10} className="py-12 text-center text-slate-400">
                         <PackageMinus className="w-10 h-10 mx-auto mb-2 opacity-30 text-blue-500" />
-                        <div className="font-semibold text-slate-600">Tidak ada data pengeluaran material (Barang Keluar)</div>
+                        <div className="font-semibold text-slate-600">Tidak ada data pengambilan material</div>
                         <div className="text-[11px] text-slate-400 mt-1">Coba sesuaikan kata kunci pencarian atau filter status GI.</div>
                       </td>
                     </tr>
@@ -662,9 +688,14 @@ export const MutasiMaterialView: React.FC = () => {
                           <td className="py-3 px-3.5 align-top">
                             {wo.suratJalanNumber ? (
                               <div>
-                                <span className="font-mono text-[10.5px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 block truncate" title={wo.suratJalanNumber}>
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailWo(wo)}
+                                  className="font-mono text-[10.5px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded border border-blue-200 block truncate w-full text-left cursor-pointer"
+                                  title="Klik untuk lihat detail"
+                                >
                                   {wo.suratJalanNumber}
-                                </span>
+                                </button>
                                 {wo.suratJalanDate && (
                                   <div className="text-[9.5px] text-slate-400 mt-1 flex items-center gap-1">
                                     <Calendar className="w-3 h-3" />
@@ -693,9 +724,13 @@ export const MutasiMaterialView: React.FC = () => {
                                 </div>
                               ))}
                               {displayMats.length > 3 && (
-                                <div className="text-[9.5px] text-blue-600 font-semibold">
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailWo(wo)}
+                                  className="text-[9.5px] text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                                >
                                   + {displayMats.length - 3} material lainnya
-                                </div>
+                                </button>
                               )}
                             </div>
                           </td>
@@ -756,7 +791,15 @@ export const MutasiMaterialView: React.FC = () => {
                           </td>
 
                           {/* 10. AKSI */}
-                          <td className="py-3 px-3 text-center align-middle">
+                          <td className="py-3 px-3 text-center align-middle space-y-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDetailWo(wo)}
+                              className="w-full py-1.5 px-2 rounded-lg font-bold text-[10.5px] flex items-center justify-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer whitespace-nowrap"
+                            >
+                              <Eye className="w-3 h-3 shrink-0" />
+                              <span>Detail</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleOpenEditGi(wo)}
@@ -957,28 +1000,27 @@ export const MutasiMaterialView: React.FC = () => {
           </div>
 
           {/* Tabel Barang Masuk (Retur) */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+          <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[1100px]">
-                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
-                  <tr className="divide-x divide-slate-200">
-                    <th className="py-3 px-3.5 min-w-[150px]">NO. WO & SPK</th>
-                    <th className="py-3 px-3.5 min-w-[160px]">PELANGGAN & LOKASI</th>
-                    <th className="py-3 px-3.5 min-w-[150px]">VENDOR REKANAN</th>
-                    <th className="py-3 px-3.5 min-w-[160px] bg-indigo-50/40">SLIP RETUR (TUG-10)</th>
-                    <th className="py-3 px-3.5 min-w-[220px]">MATERIAL MASUK (RETUR)</th>
-                    <th className="py-3 px-3 text-center min-w-[100px] w-24">FOTO BUKTI</th>
-                    <th className="py-3 px-3 text-center min-w-[140px] w-36">STATUS RETUR GUDANG</th>
-                    <th className="py-3 px-3 min-w-[160px]">KETERANGAN & VERIFIKATOR</th>
-                    <th className="py-3 px-3 text-center min-w-[130px] w-32">AKSI</th>
+              <table className="w-full text-left text-xs border-collapse min-w-[980px]">
+                <thead className="bg-slate-100 border-b-2 border-slate-400 text-slate-800 uppercase text-[10.5px] font-bold tracking-wider">
+                  <tr className="divide-x-2 divide-slate-300">
+                    <th className="py-3 px-3.5 min-w-[155px]">NO. WO & SPK</th>
+                    <th className="py-3 px-3.5 min-w-[170px]">PELANGGAN & LOKASI</th>
+                    <th className="py-3 px-3.5 min-w-[145px]">VENDOR REKANAN</th>
+                    <th className="py-3 px-3.5 min-w-[165px] bg-indigo-50/60">SLIP RETUR (TUG-10)</th>
+                    <th className="py-3 px-3 text-center min-w-[135px]">MATERIAL RETUR</th>
+                    <th className="py-3 px-3 text-center min-w-[95px]">FOTO BUKTI</th>
+                    <th className="py-3 px-3.5 text-center min-w-[175px]">STATUS RETUR GUDANG</th>
+                    <th className="py-3 px-3 text-center min-w-[115px]">AKSI</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y-2 divide-slate-300">
                   {filteredMasukRows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                      <td colSpan={8} className="py-12 text-center text-slate-400">
                         <PackagePlus className="w-10 h-10 mx-auto mb-2 opacity-30 text-indigo-500" />
-                        <div className="font-semibold text-slate-600">Tidak ada data pengembalian material (Barang Masuk / Retur)</div>
+                        <div className="font-semibold text-slate-600">Tidak ada data retur material</div>
                         <div className="text-[11px] text-slate-400 mt-1">Vendor belum mengajukan retur sisa material atau filter tidak cocok.</div>
                       </td>
                     </tr>
@@ -986,114 +1028,129 @@ export const MutasiMaterialView: React.FC = () => {
                     filteredMasukRows.map((wo) => {
                       const mats = wo.materials || [];
                       const returnedMats = mats.filter((m) => (m.qtyReturned || 0) > 0);
+                      const totalQtyReturned = returnedMats.reduce((sum, m) => sum + (Number(m.qtyReturned) || 0), 0);
+                      const isMenungguPengawas = wo.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS';
                       const isMenunggu = wo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG';
                       const isDisetujui = wo.returStatus === 'RETUR_DISETUJUI';
                       const isDitolak = wo.returStatus === 'RETUR_DITOLAK';
                       const photos = wo.slipReturPhotos || [];
 
+                      const catBadgeCls =
+                        wo.category === 'WO Paket 1'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : wo.category === 'WO Paket 2'
+                          ? 'bg-blue-50 text-blue-800 border-blue-200'
+                          : wo.category === 'WO Tiang'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-slate-100 text-slate-700 border-slate-200';
+
                       return (
                         <tr
                           key={wo.id}
-                          className={`hover:bg-slate-50/80 transition-colors divide-x divide-slate-200 ${
-                            isMenunggu ? 'bg-amber-50/25' : ''
+                          className={`hover:bg-blue-50/25 transition-colors divide-x-2 divide-slate-300 ${
+                            isMenunggu ? 'bg-amber-50/20' : ''
                           }`}
                         >
                           {/* 1. NO. WO & SPK */}
-                          <td className="py-3 px-3.5 align-top">
+                          <td className="py-3.5 px-3.5 align-middle">
                             <div className="font-mono font-bold text-indigo-700 text-xs">
                               {wo.id}
                             </div>
                             {wo.spkNumber && (
-                              <div className="font-mono text-[10px] text-slate-500 mt-1">
+                              <div className="font-mono text-[10px] text-slate-500 mt-1 truncate max-w-[180px]" title={wo.spkNumber}>
                                 SPK: <span className="text-slate-700 font-semibold">{wo.spkNumber}</span>
                               </div>
                             )}
-                            <span className="inline-block text-[9px] px-1.5 py-0.2 rounded font-bold mt-1 border bg-slate-100 text-slate-700 border-slate-200">
+                            <span className={`inline-block text-[9.5px] px-1.5 py-0.5 rounded font-bold mt-1.5 border ${catBadgeCls}`}>
                               {wo.category || 'WO Konstruksi'}
                             </span>
                           </td>
 
-                          {/* 2. PELANGGAN */}
-                          <td className="py-3 px-3.5 align-top">
-                            <div className="font-semibold text-slate-900 leading-snug text-[11.5px]">
+                          {/* 2. PELANGGAN & LOKASI */}
+                          <td className="py-3.5 px-3.5 align-middle">
+                            <div className="font-bold text-slate-900 leading-snug text-xs">
                               {wo.customerName}
                             </div>
                             {wo.location && (
-                              <div className="text-[10px] text-slate-400 mt-1 line-clamp-2" title={wo.location}>
+                              <div className="text-[10.5px] text-slate-500 mt-1 line-clamp-2 leading-relaxed" title={wo.location}>
                                 📍 {wo.location}
                               </div>
                             )}
                           </td>
 
-                          {/* 3. VENDOR */}
-                          <td className="py-3 px-3.5 align-top">
+                          {/* 3. VENDOR REKANAN */}
+                          <td className="py-3.5 px-3.5 align-middle">
                             <div className="text-xs font-bold text-slate-800 flex items-start gap-1.5 leading-snug">
                               <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
                               <span>{wo.vendor || '—'}</span>
                             </div>
                             {wo.narahubung && (
                               <div className="text-[10px] text-slate-500 mt-1">
-                                Kontak: <span className="text-slate-700 font-medium">{wo.narahubung}</span>
+                                PIC: <span className="text-slate-700 font-medium">{wo.narahubung}</span>
                               </div>
                             )}
                           </td>
 
                           {/* 4. SLIP RETUR (TUG-10) */}
-                          <td className="py-3 px-3.5 align-top bg-indigo-50/20">
+                          <td className="py-3.5 px-3.5 align-middle bg-indigo-50/20">
                             {wo.slipReturNumber ? (
-                              <div>
-                                <span className="font-mono text-[11px] font-bold text-indigo-900 bg-white px-2 py-0.5 rounded border border-indigo-200 block truncate" title={wo.slipReturNumber}>
+                              <div className="space-y-1.5">
+                                <span
+                                  className="font-mono text-[11px] font-bold text-indigo-900 bg-white px-2 py-1 rounded-lg border border-indigo-200 block truncate shadow-2xs"
+                                  title={wo.slipReturNumber}
+                                >
                                   {wo.slipReturNumber}
                                 </span>
                                 {wo.slipReturDate && (
-                                  <div className="text-[9.5px] text-slate-500 mt-1 flex items-center gap-1">
-                                    <Calendar className="w-3 h-3 text-indigo-500" />
+                                  <div className="text-[10px] text-slate-500 flex items-center gap-1 font-medium">
+                                    <Calendar className="w-3 h-3 text-indigo-500 shrink-0" />
                                     <span>{wo.slipReturDate}</span>
                                   </div>
                                 )}
                               </div>
                             ) : (
-                              <span className="text-amber-700 text-[10px] bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-semibold inline-block">
+                              <span className="text-amber-700 text-[10px] bg-amber-50 px-2 py-1 rounded-lg border border-amber-200 font-semibold inline-block">
                                 Belum Ada Slip TUG-10
                               </span>
                             )}
                           </td>
 
-                          {/* 5. MATERIAL RETUR */}
-                          <td className="py-3 px-3.5 align-top">
+                          {/* 5. MATERIAL MASUK (RETUR) — Ikon Interaktif */}
+                          <td className="py-3.5 px-3 text-center align-middle">
                             {returnedMats.length === 0 ? (
-                              <span className="text-slate-400 italic text-[10.5px]">Nihil item retur</span>
+                              <span className="text-slate-400 italic text-[10.5px]">Nihil retur</span>
                             ) : (
-                              <div className="space-y-1">
-                                <div className="text-[9.5px] font-bold text-indigo-800 mb-1 flex items-center gap-1">
-                                  <span className="w-2 h-2 rounded-full bg-indigo-600" />
-                                  <span>{returnedMats.length} Material Dikembalikan:</span>
+                              <button
+                                type="button"
+                                onClick={() => setReturMaterialDetailWo(wo)}
+                                title={`Klik untuk melihat rincian ${returnedMats.length} material yang diretur`}
+                                className="group inline-flex flex-col items-center justify-center px-3 py-2 rounded-xl border border-indigo-200 hover:border-indigo-400 bg-indigo-50/60 hover:bg-indigo-100/70 transition cursor-pointer shadow-2xs min-w-[112px]"
+                              >
+                                <div className="flex items-center gap-1.5 text-indigo-700">
+                                  <Boxes className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform" />
+                                  <span className="text-xs font-extrabold">{returnedMats.length} Item</span>
                                 </div>
-                                {returnedMats.map((m, idx) => (
-                                  <div key={idx} className="text-[10px] flex items-start justify-between gap-2 border-b border-indigo-100/60 pb-0.5 last:border-0">
-                                    <span className="text-slate-700 truncate max-w-[140px]" title={m.material}>
-                                      ↩ {m.material}
-                                    </span>
-                                    <span className="font-mono font-black text-indigo-900 shrink-0 bg-indigo-50 px-1.5 py-0.2 rounded">
-                                      {m.qtyReturned} {m.unit || 'bh'}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
+                                <span className="text-[10px] font-mono font-semibold text-slate-600 mt-0.5">
+                                  Total +{totalQtyReturned} vol
+                                </span>
+                                <span className="text-[9.5px] font-bold text-indigo-600 group-hover:underline mt-0.5">
+                                  Lihat Detail ›
+                                </span>
+                              </button>
                             )}
                           </td>
 
-                          {/* 6. BUKTI FOTO */}
-                          <td className="py-3 px-3 text-center align-middle">
+                          {/* 6. FOTO BUKTI */}
+                          <td className="py-3.5 px-3 text-center align-middle">
                             {photos.length > 0 ? (
                               <button
                                 type="button"
                                 onClick={() => setViewPhoto({ url: photos[0], title: `Foto Retur WO ${wo.id} (${wo.slipReturNumber || 'TUG-10'})` })}
-                                className="group relative inline-flex flex-col items-center justify-center p-1 rounded-xl border border-slate-200 hover:border-indigo-400 bg-slate-50 hover:bg-indigo-50/50 transition cursor-pointer"
+                                className="group inline-flex flex-col items-center justify-center px-3 py-2 rounded-xl border border-slate-200 hover:border-indigo-400 bg-slate-50 hover:bg-indigo-50/50 transition cursor-pointer shadow-2xs"
                                 title="Klik untuk lihat bukti foto"
                               >
                                 <Camera className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform" />
-                                <span className="text-[9px] font-bold text-indigo-700 mt-0.5">
+                                <span className="text-[10px] font-bold text-indigo-700 mt-1">
                                   {photos.length} Foto
                                 </span>
                               </button>
@@ -1102,82 +1159,73 @@ export const MutasiMaterialView: React.FC = () => {
                             )}
                           </td>
 
-                          {/* 7. STATUS RETUR GUDANG */}
-                          <td className="py-3 px-3 text-center align-middle">
-                            {isMenunggu && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs whitespace-nowrap animate-pulse">
-                                <Clock className="w-3 h-3 text-amber-600" />
-                                <span>Menunggu Verifikasi</span>
-                              </span>
-                            )}
-                            {isDisetujui && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs whitespace-nowrap">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>Retur Disetujui</span>
-                              </span>
-                            )}
-                            {isDitolak && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs whitespace-nowrap">
-                                <XCircle className="w-3 h-3 text-rose-600" />
-                                <span>Retur Ditolak</span>
-                              </span>
-                            )}
-                            {!isMenunggu && !isDisetujui && !isDitolak && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                                Draft / Nihil
-                              </span>
-                            )}
+                          {/* 7. STATUS RETUR GUDANG & KETERANGAN */}
+                          <td className="py-3.5 px-3.5 text-center align-middle">
+                            <div className="inline-flex flex-col items-center gap-1">
+                              {isMenungguPengawas && (
+                                <>
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-purple-50 text-purple-800 border border-purple-300 shadow-2xs whitespace-nowrap">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />
+                                    <span>Menunggu Pengawas</span>
+                                  </span>
+                                  <span className="text-[10px] text-purple-700/90 leading-tight max-w-[165px]">
+                                    Menunggu pengesahan Pengawas Lapangan
+                                  </span>
+                                </>
+                              )}
+                              {isMenunggu && (
+                                <>
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-50 text-amber-800 border border-amber-300 shadow-2xs whitespace-nowrap">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                    <span>Menunggu Verifikasi</span>
+                                  </span>
+                                  <span className="text-[10px] text-amber-700/90 leading-tight max-w-[165px]">
+                                    Disahkan Pengawas • Siap cek gudang
+                                  </span>
+                                </>
+                              )}
+                              {isDisetujui && (
+                                <>
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 shadow-2xs whitespace-nowrap">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span>Retur Disetujui</span>
+                                  </span>
+                                  <span className="text-[10px] text-slate-500 leading-tight">
+                                    {wo.returApprovedBy ? `Oleh: ${wo.returApprovedBy}` : 'Stok fisik bertambah'}
+                                    {wo.returApprovedAt ? ` • ${wo.returApprovedAt}` : ''}
+                                  </span>
+                                </>
+                              )}
+                              {isDitolak && (
+                                <>
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-rose-50 text-rose-800 border border-rose-300 shadow-2xs whitespace-nowrap">
+                                    <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                                    <span>Retur Ditolak</span>
+                                  </span>
+                                  {wo.returRejectionReason && (
+                                    <span
+                                      className="text-[10px] text-rose-600 italic line-clamp-2 max-w-[165px]"
+                                      title={wo.returRejectionReason}
+                                    >
+                                      &ldquo;{wo.returRejectionReason}&rdquo;
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                              {!isMenungguPengawas && !isMenunggu && !isDisetujui && !isDitolak && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                  Draft / Nihil
+                                </span>
+                              )}
+                            </div>
                           </td>
 
-                          {/* 8. KETERANGAN & VERIFIKATOR */}
-                          <td className="py-3 px-3 align-top text-slate-600">
-                            {isDisetujui && (
-                              <div className="space-y-1 text-[10px]">
-                                <div className="text-emerald-700 font-bold flex items-center gap-1">
-                                  <FileCheck2 className="w-3 h-3" />
-                                  <span>Fisik Diterima Gudang</span>
-                                </div>
-                                {wo.returApprovedBy && (
-                                  <div className="text-[9px] text-slate-500">
-                                    Oleh: <span className="font-semibold text-slate-700">{wo.returApprovedBy}</span>
-                                  </div>
-                                )}
-                                {wo.returApprovedAt && (
-                                  <div className="text-[9px] text-slate-400">
-                                    {wo.returApprovedAt}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                            {isDitolak && (
-                              <div className="space-y-1 text-[10px]">
-                                <div className="text-rose-700 font-bold flex items-center gap-1">
-                                  <XCircle className="w-3 h-3" />
-                                  <span>Ditolak</span>
-                                </div>
-                                {wo.returRejectionReason && (
-                                  <div className="text-[9.5px] text-rose-600 italic line-clamp-2" title={wo.returRejectionReason}>
-                                    &ldquo;{wo.returRejectionReason}&rdquo;
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                            {isMenunggu && (
-                              <div className="text-[10px] text-amber-700 font-medium">
-                                Menunggu inspeksi fisik gudang & persetujuan TUG-10
-                              </div>
-                            )}
-                            {!isMenunggu && !isDisetujui && !isDitolak && (
-                              <span className="text-slate-300 italic text-[10px]">—</span>
-                            )}
-                          </td>
-
-                          {/* 9. AKSI */}
-                          <td className="py-3 px-3 text-center align-middle">
+                          {/* 8. AKSI */}
+                          <td className="py-3.5 px-3 text-center align-middle">
                             <button
                               type="button"
                               onClick={() => handleOpenReturModal(wo)}
-                              className={`w-full py-1.5 px-2.5 rounded-lg font-bold text-[10.5px] flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer whitespace-nowrap ${
+                              className={`w-full py-2 px-3 rounded-xl font-bold text-[11px] flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer whitespace-nowrap ${
                                 isMenunggu && canVerifyRetur
                                   ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/20'
                                   : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
@@ -1332,7 +1380,7 @@ export const MutasiMaterialView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <PackagePlus className="w-5 h-5 text-indigo-300" />
                 <div>
-                  <h3 className="text-sm font-bold">Verifikasi Penerimaan Barang Masuk (Retur)</h3>
+                  <h3 className="text-sm font-bold">Verifikasi Penerimaan Retur Material</h3>
                   <p className="text-[11px] text-slate-300">Pengecekan fisik material sisa proyek & dokumen Slip Retur TUG-10</p>
                 </div>
               </div>
@@ -1384,11 +1432,13 @@ export const MutasiMaterialView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   {returModalWo.returStatus === 'RETUR_DISETUJUI' && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                   {returModalWo.returStatus === 'RETUR_DITOLAK' && <XCircle className="w-4 h-4 text-rose-600" />}
+                  {returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS' && <Clock className="w-4 h-4 text-purple-600" />}
                   {returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' && <Clock className="w-4 h-4 text-amber-600" />}
                   <span className="font-bold">
                     {returModalWo.returStatus === 'RETUR_DISETUJUI' && 'Penerimaan Retur Telah Disetujui (Stok Fisik Bertambah)'}
                     {returModalWo.returStatus === 'RETUR_DITOLAK' && 'Pengajuan Retur Ditolak oleh Gudang'}
-                    {returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' && 'Menunggu Verifikasi Fisik oleh Petugas Gudang'}
+                    {returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS' && 'Menunggu Pengesahan Realisasi oleh Pengawas Lapangan sebelum Diterima Gudang'}
+                    {returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' && 'Disahkan Pengawas • Menunggu Verifikasi Fisik Petugas Gudang'}
                   </span>
                 </div>
                 {returModalWo.returApprovedBy && (
@@ -1564,6 +1614,655 @@ export const MutasiMaterialView: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
+      {/* MODAL 2B: DETAIL MATERIAL MASUK (RETUR TUG-10) */}
+      {/* ========================================================================= */}
+      {returMaterialDetailWo && (() => {
+        const retMats = (returMaterialDetailWo.materials || []).filter((m) => (m.qtyReturned || 0) > 0);
+        const totalRetVol = retMats.reduce((sum, m) => sum + (Number(m.qtyReturned) || 0), 0);
+        const isPendingVerif = returMaterialDetailWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG';
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+            onClick={() => setReturMaterialDetailWo(null)}
+          >
+            <div
+              className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="px-5 py-4 bg-gradient-to-r from-indigo-900 to-slate-900 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-500/25 border border-indigo-400/30 flex items-center justify-center shrink-0">
+                    <Boxes className="w-5 h-5 text-indigo-200" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold truncate">
+                      Detail Material Retur &middot; {returMaterialDetailWo.id}
+                    </h3>
+                    <p className="text-[11px] text-slate-300 truncate">
+                      {returMaterialDetailWo.customerName} · {returMaterialDetailWo.vendor || '—'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReturMaterialDetailWo(null)}
+                  className="p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="p-5 overflow-y-auto space-y-4 text-xs">
+                {/* 3 Kartu Ringkasan */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
+                    <div className="text-[10px] font-bold uppercase text-indigo-700">No. Slip TUG-10</div>
+                    <div className="font-mono font-bold text-indigo-950 text-xs mt-1 truncate" title={returMaterialDetailWo.slipReturNumber || '-'}>
+                      {returMaterialDetailWo.slipReturNumber || '—'}
+                    </div>
+                    {returMaterialDetailWo.slipReturDate && (
+                      <div className="text-[10px] text-slate-500 mt-0.5">{returMaterialDetailWo.slipReturDate}</div>
+                    )}
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                    <div className="text-[10px] font-bold uppercase text-slate-500">Jenis Material</div>
+                    <div className="text-lg font-black font-mono text-slate-900 mt-0.5">{retMats.length}</div>
+                    <div className="text-[10px] text-slate-500">Item diretur</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-center">
+                    <div className="text-[10px] font-bold uppercase text-emerald-700">Total Volume Masuk</div>
+                    <div className="text-lg font-black font-mono text-emerald-800 mt-0.5">+{totalRetVol}</div>
+                    <div className="text-[10px] text-emerald-700">Total satuan</div>
+                  </div>
+                </div>
+
+                {/* Tabel Rincian Material Retur */}
+                <div className="border-2 border-slate-300 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-slate-100 border-b-2 border-slate-400 text-slate-700 text-[10px] uppercase font-bold">
+                      <tr className="divide-x divide-slate-300">
+                        <th className="py-2.5 px-2.5 text-center w-9">No</th>
+                        <th className="py-2.5 px-3">Nama & Kode Material</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Diambil</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Terpasang</th>
+                        <th className="py-2.5 px-3 text-center whitespace-nowrap bg-indigo-50 text-indigo-900">Diretur</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Sat</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-300">
+                      {retMats.map((m, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/80 divide-x divide-slate-200">
+                          <td className="py-2.5 px-2.5 text-center font-mono text-slate-500">{idx + 1}</td>
+                          <td className="py-2.5 px-3">
+                            <div className="font-semibold text-slate-900 leading-snug">{m.material}</div>
+                            {m.kode && (
+                              <div className="text-[10px] font-mono text-slate-500 mt-0.5">Kode: {m.kode}</div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-center font-mono text-slate-600">
+                            {m.qtyTaken || m.qtyAllocated || 0}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-center font-mono text-slate-600">
+                            {m.qtyInstalled || 0}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono font-black bg-indigo-50/50">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-900 border border-indigo-300">
+                              +{m.qtyReturned}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2.5 text-center text-slate-600 font-medium">
+                            {m.unit || 'bh'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReturMaterialDetailWo(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = returMaterialDetailWo;
+                    setReturMaterialDetailWo(null);
+                    handleOpenReturModal(target);
+                  }}
+                  className={`px-4 py-2 rounded-xl text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer ${
+                    isPendingVerif && canVerifyRetur
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{isPendingVerif && canVerifyRetur ? 'Lanjut Verifikasi Gudang' : 'Lihat Foto & Detail Lengkap'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ========================================================================= */}
+
+      {/* MODAL: DETAIL BARANG KELUAR (REKAP PER SURAT JALAN & MULTI-SJ) */}
+      {detailWo && (() => {
+        const rawSjList = detailWo.suratJalanList && detailWo.suratJalanList.length > 0
+          ? detailWo.suratJalanList
+          : detailWo.suratJalanNumber
+          ? [{
+              suratJalanNumber: detailWo.suratJalanNumber,
+              suratJalanDate: detailWo.suratJalanDate || '',
+              reservationNumber: detailWo.reservationNumber,
+              giNumber: detailWo.giNumber,
+              photos: detailWo.suratJalanPhotos || (detailWo.suratJalanPhoto ? [detailWo.suratJalanPhoto] : []),
+              status: detailWo.sjVerificationStatus,
+            } as NonNullable<WorkOrderRecord['suratJalanList']>[number]]
+          : [];
+
+        // Urutkan kronologis (SJ pertama diambil = SJ #1, SJ terbaru = SJ #N)
+        // suratJalanList menyimpan entri terbaru di index 0, sehingga reverse() memulihkan urutan pengambilan.
+        const chronoSjList = [...rawSjList].reverse();
+
+        const chanOf = (r: NonNullable<WorkOrderRecord['suratJalanList']>[number]) =>
+          r.channel ||
+          ((r.reservationNumber && detailWo.reservationNumberNonStock && r.reservationNumber === detailWo.reservationNumberNonStock) ||
+            r.suratJalanNumber.toLowerCase().includes('nonsap')
+            ? 'NON_SAP'
+            : 'SAP');
+
+        const mats = detailWo.materials || [];
+        const woPickupTxs = vendorPickupTransactions.filter((tx) => tx.woId === detailWo.id);
+
+        // Resolusi batch item per SJ secara akurat (1. sj.items -> 2. vendorPickupTransactions -> 3. fallback mats khusus jika hanya 1 SJ)
+        const sjEntries = chronoSjList.map((sj, idx) => {
+          const ch = chanOf(sj);
+          let items: { material: string; qtyTaken: number }[] = [];
+          if (sj.items && sj.items.length > 0) {
+            items = sj.items
+              .filter((it) => (Number(it.qtyTaken) || 0) > 0)
+              .map((it) => ({ material: it.material, qtyTaken: Number(it.qtyTaken) || 0 }));
+          } else {
+            const matchedTx = woPickupTxs.find((tx) => tx.suratJalanNumber === sj.suratJalanNumber);
+            if (matchedTx && matchedTx.items && matchedTx.items.length > 0) {
+              items = matchedTx.items
+                .filter((it) => (Number(it.qtyTakenCurrent) || 0) > 0)
+                .map((it) => ({ material: it.material, qtyTaken: Number(it.qtyTakenCurrent) || 0 }));
+            } else if (chronoSjList.length === 1) {
+              items = mats
+                .filter((m) => (m.qtyTaken || 0) > 0)
+                .map((m) => ({ material: m.material, qtyTaken: m.qtyTaken || 0 }));
+            }
+          }
+          return {
+            seq: idx + 1,
+            sj,
+            channel: ch,
+            items,
+          };
+        });
+
+        const isMultiSj = sjEntries.length > 1;
+        const effectiveTab =
+          sjEntries.length === 1
+            ? sjEntries[0].sj.suratJalanNumber
+            : activeDetailSjTab === 'ALL' || sjEntries.some((e) => e.sj.suratJalanNumber === activeDetailSjTab)
+            ? activeDetailSjTab
+            : 'ALL';
+
+        const resolveMaterialNo = (m?: { kode?: string; material: string }) => {
+          if (!m) return '—';
+          const rawKode = (m.kode || '').trim();
+          if (rawKode) return materialCodeMap[rawKode] || rawKode;
+          const byName = stocks.find((st) => st.name.trim().toLowerCase() === m.material.trim().toLowerCase());
+          return byName?.code || '—';
+        };
+
+        const statusSjBadge = (status?: string) => {
+          if (status === 'SESUAI') return { label: 'Terverifikasi Sesuai', cls: 'bg-emerald-50 text-emerald-800 border-emerald-300' };
+          if (status === 'ADA_SELISIH') return { label: 'Ada Selisih', cls: 'bg-rose-50 text-rose-800 border-rose-300' };
+          return { label: 'Menunggu Verifikasi', cls: 'bg-amber-50 text-amber-800 border-amber-300' };
+        };
+
+        // Hitung breakdown pengambilan per material lintas semua SJ
+        const getPerSjBreakdown = (matName: string) => {
+          const norm = matName.trim().toLowerCase();
+          return sjEntries
+            .map((entry) => {
+              const found = entry.items.find((it) => it.material.trim().toLowerCase() === norm);
+              return found && found.qtyTaken > 0
+                ? { seq: entry.seq, sjNo: entry.sj.suratJalanNumber, channel: entry.channel, qty: found.qtyTaken }
+                : null;
+            })
+            .filter((x): x is { seq: number; sjNo: string; channel: 'SAP' | 'NON_SAP'; qty: number } => Boolean(x));
+        };
+
+        const selectedEntry = sjEntries.find((e) => e.sj.suratJalanNumber === effectiveTab);
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+            onClick={() => setDetailWo(null)}
+          >
+            <div
+              className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="px-5 py-4 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-bold truncate">
+                      Rekap Pengambilan per Surat Jalan &middot; {detailWo.id}
+                    </h3>
+                    {sjEntries.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-bold">
+                        {sjEntries.length} Surat Jalan
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-300 truncate mt-0.5">
+                    {detailWo.customerName} &middot; {detailWo.vendor || '—'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailWo(null)}
+                  className="p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Tab Switcher untuk Multi-Surat Jalan */}
+              {isMultiSj && (
+                <div className="px-5 py-2.5 bg-slate-100 border-b border-slate-200 flex items-center gap-2 overflow-x-auto">
+                  <button
+                    type="button"
+                    onClick={() => setActiveDetailSjTab('ALL')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+                      effectiveTab === 'ALL'
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Boxes className="w-3.5 h-3.5" />
+                    <span>Rekap Semua SJ ({sjEntries.length})</span>
+                  </button>
+
+                  {sjEntries.map((entry) => {
+                    const isActive = effectiveTab === entry.sj.suratJalanNumber;
+                    return (
+                      <button
+                        key={entry.sj.suratJalanNumber}
+                        type="button"
+                        onClick={() => setActiveDetailSjTab(entry.sj.suratJalanNumber)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+                          isActive
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            entry.channel === 'NON_SAP' ? 'bg-indigo-400' : 'bg-sky-400'
+                          }`}
+                        />
+                        <span>SJ #{entry.seq}</span>
+                        <span className="font-mono font-normal opacity-85 max-w-[130px] truncate">
+                          {entry.sj.suratJalanNumber}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[9.5px] font-mono ${
+                            isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {entry.items.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Body */}
+              <div className="p-5 space-y-4 overflow-y-auto text-xs">
+                {sjEntries.length === 0 ? (
+                  /* CASE 0: Belum ada Surat Jalan */
+                  <div className="border-2 border-slate-300 rounded-xl overflow-hidden">
+                    <div className="px-4 py-3 bg-slate-100 border-b-2 border-slate-300 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-800">Belum Ada Surat Jalan (Menunggu Pengambilan Vendor)</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          No. Reservasi SAP: <span className="font-mono font-semibold text-slate-700">{detailWo.reservationNumber || '—'}</span>
+                          {detailWo.reservationNumberNonStock && (
+                            <> · Non-SAP: <span className="font-mono font-semibold text-slate-700">{detailWo.reservationNumberNonStock}</span></>
+                          )}
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                        Belum Diambil
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead className="bg-slate-50 border-b-2 border-slate-300 text-slate-700 text-[10px] uppercase font-bold">
+                          <tr className="divide-x divide-slate-300">
+                            <th className="py-2.5 px-2.5 text-center w-9">No</th>
+                            <th className="py-2.5 px-3 min-w-[210px]">No. Material &amp; Nama Material</th>
+                            <th className="py-2.5 px-3 text-center whitespace-nowrap">Kebutuhan WO</th>
+                            <th className="py-2.5 px-3 text-center whitespace-nowrap bg-blue-50/70 text-blue-900">Qty Reservasi Pengawas</th>
+                            <th className="py-2.5 px-3 text-center whitespace-nowrap bg-emerald-50/70 text-emerald-900">Diambil Vendor</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {mats.map((m, idx) => {
+                            const keb = m.qtyAllocated || m.qtyReksis || 0;
+                            const res = m.qtyReserved ?? ((m.qtyReservedSap || 0) + (m.qtyReservedNonSap || 0));
+                            const unit = m.unit || 'bh';
+                            return (
+                              <tr key={idx} className="hover:bg-slate-50/80 divide-x divide-slate-200">
+                                <td className="py-2.5 px-2.5 text-center font-mono text-slate-500">{idx + 1}</td>
+                                <td className="py-2.5 px-3">
+                                  <div className="font-mono font-bold text-indigo-800 text-[11px]">{resolveMaterialNo(m)}</div>
+                                  <div className="text-slate-700 text-[11px] leading-snug mt-0.5">{m.material}</div>
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-800 whitespace-nowrap">
+                                  {keb} <span className="text-[10px] font-sans text-slate-500">{unit}</span>
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-mono font-bold text-blue-800 bg-blue-50/30 whitespace-nowrap">
+                                  {res} <span className="text-[10px] font-sans text-blue-600/80">{unit}</span>
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-400 bg-emerald-50/20 whitespace-nowrap">
+                                  0 <span className="text-[10px] font-sans">{unit}</span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : effectiveTab === 'ALL' ? (
+                  /* CASE 1: TAB REKAP GABUNGAN SEMUA SURAT JALAN (untuk Multi-SJ) */
+                  <div className="space-y-4">
+                    {/* Ringkasan Daftar Surat Jalan (klik untuk lompat ke tab SJ tsb) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {sjEntries.map((entry) => {
+                        const badge = statusSjBadge(entry.sj.status);
+                        return (
+                          <button
+                            key={entry.sj.suratJalanNumber}
+                            type="button"
+                            onClick={() => setActiveDetailSjTab(entry.sj.suratJalanNumber)}
+                            className="text-left p-3 rounded-xl border-2 border-slate-200 hover:border-blue-400 bg-slate-50/70 hover:bg-blue-50/40 transition cursor-pointer flex flex-col gap-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold shrink-0">
+                                  SJ #{entry.seq}
+                                </span>
+                                <span className="font-mono font-bold text-blue-800 text-[11px] truncate">
+                                  {entry.sj.suratJalanNumber}
+                                </span>
+                              </div>
+                              <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border shrink-0 ${badge.cls}`}>
+                                {badge.label}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] text-slate-600">
+                              <span className={entry.channel === 'NON_SAP' ? 'text-indigo-700 font-semibold' : 'text-blue-700 font-semibold'}>
+                                {entry.channel === 'NON_SAP' ? 'Non-SAP' : 'SAP'}
+                              </span>
+                              <span>Tgl: {entry.sj.suratJalanDate ? entry.sj.suratJalanDate.split('T')[0] : '—'}</span>
+                              <span>GI: <b className="font-mono">{entry.sj.giNumber || '—'}</b></span>
+                              <span className="ml-auto text-blue-600 font-bold">{entry.items.length} item ›</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Tabel Rekap Gabungan Semua Material lintas SJ */}
+                    <div className="border-2 border-slate-300 rounded-xl overflow-hidden">
+                      <div className="px-4 py-2.5 bg-slate-100 border-b-2 border-slate-300 flex items-center justify-between">
+                        <span className="font-bold text-slate-800">
+                          Rekap Gabungan Pengambilan ({sjEntries.length} Surat Jalan)
+                        </span>
+                        <span className="text-[10.5px] text-slate-500">
+                          Klik tab SJ di atas untuk melihat rincian per Surat Jalan
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead className="bg-slate-50 border-b-2 border-slate-300 text-slate-700 text-[10px] uppercase font-bold">
+                            <tr className="divide-x divide-slate-300">
+                              <th className="py-2.5 px-2.5 text-center w-9">No</th>
+                              <th className="py-2.5 px-3 min-w-[200px]">No. Material &amp; Nama Material</th>
+                              <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Kebutuhan WO</th>
+                              <th className="py-2.5 px-2.5 text-center whitespace-nowrap bg-blue-50/70 text-blue-900">Reservasi Pengawas</th>
+                              <th className="py-2.5 px-3 text-center whitespace-nowrap bg-emerald-50/70 text-emerald-900">Total Diambil Vendor</th>
+                              <th className="py-2.5 px-2.5 text-center whitespace-nowrap bg-amber-50/60 text-amber-900">Sisa</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {mats.map((m, idx) => {
+                              const keb = m.qtyAllocated || m.qtyReksis || 0;
+                              const res = m.qtyReserved ?? ((m.qtyReservedSap || 0) + (m.qtyReservedNonSap || 0));
+                              const breakdown = getPerSjBreakdown(m.material);
+                              const totalTaken =
+                                breakdown.length > 0
+                                  ? breakdown.reduce((sum, b) => sum + b.qty, 0)
+                                  : (m.qtyTaken || 0);
+                              const sisa = Math.max(0, keb - totalTaken);
+                              const unit = m.unit || 'bh';
+
+                              return (
+                                <tr key={idx} className="hover:bg-slate-50/80 divide-x divide-slate-200">
+                                  <td className="py-2.5 px-2.5 text-center font-mono text-slate-500">{idx + 1}</td>
+                                  <td className="py-2.5 px-3">
+                                    <div className="font-mono font-bold text-indigo-800 text-[11px]">{resolveMaterialNo(m)}</div>
+                                    <div className="text-slate-800 text-[11px] leading-snug mt-0.5">{m.material}</div>
+                                  </td>
+                                  <td className="py-2.5 px-2.5 text-center font-mono font-semibold text-slate-800 whitespace-nowrap">
+                                    {keb} <span className="text-[10px] font-sans text-slate-500">{unit}</span>
+                                  </td>
+                                  <td className="py-2.5 px-2.5 text-center font-mono font-bold text-blue-800 bg-blue-50/30 whitespace-nowrap">
+                                    {res} <span className="text-[10px] font-sans text-blue-600/80">{unit}</span>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-center bg-emerald-50/30">
+                                    <span
+                                      className={`inline-block font-mono font-black px-2 py-0.5 rounded-md border ${
+                                        totalTaken > 0
+                                          ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                          : 'bg-slate-100 text-slate-400 border-slate-200'
+                                      }`}
+                                    >
+                                      {totalTaken} {unit}
+                                    </span>
+                                    {breakdown.length > 0 && (
+                                      <div className="flex flex-wrap justify-center gap-1 mt-1">
+                                        {breakdown.map((b) => (
+                                          <button
+                                            key={b.sjNo}
+                                            type="button"
+                                            onClick={() => setActiveDetailSjTab(b.sjNo)}
+                                            title={`Klik untuk lihat ${b.sjNo}`}
+                                            className="px-1.5 py-0.2 rounded bg-white border border-slate-300 hover:border-blue-400 text-[9.5px] font-mono text-slate-700 cursor-pointer"
+                                          >
+                                            SJ #{b.seq}: <b>{b.qty}</b>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-2.5 text-center font-mono font-bold whitespace-nowrap bg-amber-50/20">
+                                    {sisa === 0 ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        Lunas
+                                      </span>
+                                    ) : (
+                                      <span className="text-amber-800">
+                                        {sisa} <span className="text-[10px] font-sans">{unit}</span>
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                ) : selectedEntry ? (
+                  /* CASE 2: RINCIAN SATU SURAT JALAN TERTENTU */
+                  (() => {
+                    const { seq, sj, channel, items } = selectedEntry;
+                    const badge = statusSjBadge(sj.status);
+                    const sjPhotos = sj.photos || [];
+                    return (
+                      <div className="border-2 border-slate-300 rounded-xl overflow-hidden shadow-2xs">
+                        {/* Header Surat Jalan */}
+                        <div className="px-4 py-3 bg-slate-100 border-b-2 border-slate-300 flex flex-wrap items-center justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold">
+                                Surat Jalan #{seq}
+                              </span>
+                              <span className="font-mono font-extrabold text-blue-800 text-xs bg-white px-2 py-0.5 rounded border border-blue-200">
+                                {sj.suratJalanNumber}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${channel === 'NON_SAP' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                                {channel === 'NON_SAP' ? 'Non-SAP (Pabrikan/Tiang)' : 'SAP (Gudang PLN)'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-0.5">
+                              <span>Tanggal: <b className="text-slate-800">{sj.suratJalanDate ? sj.suratJalanDate.split('T')[0] : '—'}</b></span>
+                              <span>Reservasi: <b className="font-mono text-slate-800">{sj.reservationNumber || detailWo.reservationNumber || '—'}</b></span>
+                              <span>No. GI: <b className="font-mono text-slate-800">{sj.giNumber || detailWo.giNumber || '—'}</b></span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {sjPhotos.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setViewPhoto({ url: sjPhotos[0], title: `Foto Surat Jalan ${sj.suratJalanNumber}` })}
+                                className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Camera className="w-3.5 h-3.5" />
+                                <span>{sjPhotos.length} Foto</span>
+                              </button>
+                            )}
+                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border whitespace-nowrap ${badge.cls}`}>
+                              {badge.label}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Tabel 4 Kolom Utama per Surat Jalan */}
+                        {items.length === 0 ? (
+                          <div className="p-5 text-center text-slate-400 italic text-xs">
+                            Tidak ada rincian material pada Surat Jalan ini.
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs border-collapse">
+                              <thead className="bg-slate-50 border-b-2 border-slate-300 text-slate-700 text-[10px] uppercase font-bold">
+                                <tr className="divide-x divide-slate-300">
+                                  <th className="py-2.5 px-2.5 text-center w-9">No</th>
+                                  <th className="py-2.5 px-3 min-w-[210px]">No. Material &amp; Nama Material</th>
+                                  <th className="py-2.5 px-3 text-center whitespace-nowrap">Kebutuhan WO</th>
+                                  <th className="py-2.5 px-3 text-center whitespace-nowrap bg-blue-50/70 text-blue-900">Qty Reservasi Pengawas</th>
+                                  <th className="py-2.5 px-3 text-center whitespace-nowrap bg-emerald-50/70 text-emerald-900">
+                                    {isMultiSj ? `Diambil di SJ #${seq}` : 'Diambil Vendor'}
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200">
+                                {items.map((it, k) => {
+                                  const matObj = mats.find(
+                                    (m) => m.material.trim().toLowerCase() === it.material.trim().toLowerCase()
+                                  );
+                                  const noMat = resolveMaterialNo(matObj || { material: it.material });
+                                  const kebutuhanWo = matObj ? (matObj.qtyAllocated || matObj.qtyReksis || 0) : 0;
+                                  const qtyReservasi = matObj
+                                    ? channel === 'NON_SAP' && matObj.qtyReservedNonSap !== undefined
+                                      ? matObj.qtyReservedNonSap
+                                      : channel === 'SAP' && matObj.qtyReservedSap !== undefined
+                                      ? matObj.qtyReservedSap
+                                      : (matObj.qtyReserved ?? ((matObj.qtyReservedSap || 0) + (matObj.qtyReservedNonSap || 0)))
+                                    : 0;
+                                  const unit = matObj?.unit || 'bh';
+                                  const breakdown = isMultiSj ? getPerSjBreakdown(it.material) : [];
+                                  const totalAcrossAllSj = breakdown.reduce((sum, b) => sum + b.qty, 0);
+
+                                  return (
+                                    <tr key={k} className="hover:bg-slate-50/80 divide-x divide-slate-200">
+                                      <td className="py-2.5 px-2.5 text-center font-mono text-slate-500">{k + 1}</td>
+                                      <td className="py-2.5 px-3">
+                                        <div className="font-mono font-bold text-indigo-800 text-[11px]">{noMat}</div>
+                                        <div className="text-slate-800 text-[11px] leading-snug mt-0.5">{it.material}</div>
+                                      </td>
+                                      <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-800 whitespace-nowrap">
+                                        {kebutuhanWo} <span className="text-[10px] font-sans text-slate-500">{unit}</span>
+                                      </td>
+                                      <td className="py-2.5 px-3 text-center font-mono font-bold text-blue-800 bg-blue-50/30 whitespace-nowrap">
+                                        {qtyReservasi} <span className="text-[10px] font-sans text-blue-600/80">{unit}</span>
+                                      </td>
+                                      <td className="py-2.5 px-3 text-center bg-emerald-50/40 whitespace-nowrap">
+                                        <span className="inline-block font-mono font-black px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                          {it.qtyTaken} {unit}
+                                        </span>
+                                        {isMultiSj && kebutuhanWo > 0 && (
+                                          <div className="text-[9.5px] font-mono text-slate-500 mt-1">
+                                            Total semua SJ: <b className="text-slate-700">{totalAcrossAllSj}/{kebutuhanWo}</b>
+                                          </div>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : null}
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500">
+                <span>
+                  Total Surat Jalan tercatat: <b className="text-slate-800">{sjEntries.length}</b>
+                  {isMultiSj && ' · Gunakan tab di atas untuk berpindah antar Surat Jalan'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDetailWo(null)}
+                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl cursor-pointer transition"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* MODAL 3: LIGHTBOX PREVIEW FOTO */}
       {/* ========================================================================= */}
       {viewPhoto && (

@@ -140,7 +140,8 @@ export const PAGE_PERMISSIONS: Record<string, Role[]> = {
   kontrak: ['Super Admin', 'Admin Daftung', 'Admin WO'],
   'master-material': ['Super Admin', 'Admin Daftung', 'Admin WO', 'Admin Gudang'],
   pengawas: ['Super Admin', 'Admin Daftung', 'Admin WO'],
-  std: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Pengawas'],
+  khs: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Pengawas'],
+  std: ['Super Admin', 'Admin Survey', 'Admin Daftung', 'Admin WO', 'Pengawas'],
   audit: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval'],
   pengaturan: ['Super Admin', 'Admin Daftung'],
 };
@@ -148,7 +149,7 @@ export const PAGE_PERMISSIONS: Record<string, Role[]> = {
 export function canAccessPage(role: Role, pageId: string): boolean {
   if (role === 'Super Admin') return true;
   const allowed = PAGE_PERMISSIONS[pageId];
-  if (!allowed) return true;
+  if (!allowed) return false;
   return allowed.includes(role);
 }
 

@@ -37,11 +37,11 @@ export function exportSweepingToExcel(data: SweepingExcelExportData, filename?: 
   rows.push([]); // Spasi kosong
 
   // 2. HEADER METADATA PEKERJAAN
-  rows.push(['NAMA PEKERJAAN', `:\t${data.namaPekerjaan || '-'}`]);
-  rows.push(['NO SPK', `:\t${data.noSpk || '-'}`]);
-  rows.push(['TANGGAL', `:\t${data.tanggal || '-'}`]);
-  rows.push(['LOKASI', `:\t${data.lokasi || '-'}`]);
-  rows.push(['PELAKSANA', `:\t${data.pelaksana || '-'}`]);
+  rows.push(['NAMA PEKERJAAN', `: ${data.namaPekerjaan || '-'}`]);
+  rows.push(['NO SPK', `: ${data.noSpk || '-'}`]);
+  rows.push(['TANGGAL', `: ${data.tanggal || '-'}`]);
+  rows.push(['LOKASI', `: ${data.lokasi || '-'}`]);
+  rows.push(['PELAKSANA', `: ${data.pelaksana || '-'}`]);
 
   rows.push([]); // Spasi kosong
 
@@ -158,19 +158,21 @@ export function exportSweepingToExcel(data: SweepingExcelExportData, filename?: 
   });
 
   // 5. BARIS GRAND TOTAL KESELURUHAN
+  const uniqueUnits = Array.from(new Set(data.items.map((it) => (it.unit || 'SET').toUpperCase())));
+  const grandTotalUnit = uniqueUnits.length === 1 ? uniqueUnits[0] : 'VOL';
   const grandTotalRowIndex = rows.length;
   rows.push([
     null,
     'GRAND TOTAL KESELURUHAN',
     grandTotalPick,
-    'BH/SET',
+    grandTotalUnit,
     null,
     null,
     grandTotalInst,
-    'BH/SET',
+    grandTotalUnit,
     null,
     grandTotalRet,
-    'BH/SET',
+    grandTotalUnit,
     null,
     null,
   ]);
@@ -367,7 +369,7 @@ export function exportSavedSweepingToExcel(swp: {
     if (it.volPengambilan > 0 || (it.noTug9 && it.noTug9 !== '—')) {
       g.picks.push({ vol: it.volPengambilan, ref: it.noTug9 || '—', ket: it.ketPengambilan });
     }
-    if (it.volTerpasang > 0 || it.ketTerpasang) {
+    if (it.volTerpasang > 0 || (it.ketTerpasang && it.ketTerpasang !== '—')) {
       g.installed.push({ vol: it.volTerpasang, ket: it.ketTerpasang });
     }
     if (it.volDikembalikan > 0 || (it.noTug10 && it.noTug10 !== '—')) {
@@ -402,7 +404,7 @@ export function exportSavedSweepingToExcel(swp: {
           jabatan1: 'Pemeriksa',
           jabatan2: 'TL Logistik',
           unit: 'UP3 Banten Selatan',
-          nama: 'BUDI ARIWIBOWO ASRI',
+          nama: swp.ttdGudangName || 'BUDI ARIWIBOWO ASRI',
         },
         direksiPengawas: {
           jabatan1: 'Direksi Pengawas',

@@ -12,6 +12,8 @@ import {
   getSurveyPackages,
   listSurveyDocs,
   parseDayaVA,
+  formatDaya,
+  formatDayaInput,
   resolvePerluasan,
   SurveyDocType,
 } from '@/data/surveyRabCalculator';
@@ -93,8 +95,19 @@ export const SurveyView: React.FC = () => {
     setCurrentPage,
     setActiveDaftungTab,
     constructionRules,
+    penyulangs,
+    ulps,
     currentRole
   } = usePromotorStore();
+
+  const activePenyulangs = useMemo(
+    () => (penyulangs || []).filter((p) => p.status === 'AKTIF'),
+    [penyulangs]
+  );
+  const activeUlps = useMemo(
+    () => (ulps || []).filter((u) => u.status === 'AKTIF'),
+    [ulps]
+  );
 
   // Connectivity & Offline (Blankspot) state
   const isOnline = useSyncExternalStore(subscribeOnlineStatus, getOnlineSnapshot, getOnlineServerSnapshot);
@@ -128,6 +141,7 @@ export const SurveyView: React.FC = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDetailMode, setIsDetailMode] = useState(false);
+  const [showExitConfirmModal, setShowExitConfirmModal] = useState(false);
   const [detailSurveyId, setDetailSurveyId] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [selectedRabDoc, setSelectedRabDoc] = useState<{ survey: SurveyRecord; paket: SurveyDocType } | null>(null);
@@ -203,12 +217,12 @@ export const SurveyView: React.FC = () => {
 
 
   // Form Step 2: Data Teknis (Sesuai Isian Excel Baris 21 - 38)
-  const [daya, setDaya] = useState('197,000');
+  const [daya, setDaya] = useState('197.000');
   const [tarif, setTarif] = useState('I2');
-  const [garduInduk, setGarduInduk] = useState('RANGKASBITUNG BARU (ONA)'); // Baris 21
-  const [penyulang, setPenyulang] = useState('CITRA'); // Baris 22
-  const [gardu, setGardu] = useState('MAJA045'); // Baris 23
-  const [ulp, setUlp] = useState('ULP Rangkasbitung'); // Baris 24
+  const [garduInduk, setGarduInduk] = useState(''); // Baris 21
+  const [penyulang, setPenyulang] = useState(''); // Baris 22
+  const [gardu, setGardu] = useState(''); // Baris 23
+  const [ulp, setUlp] = useState(''); // Baris 24
 
   const [perluasanJTM, setPerluasanJTM] = useState(''); // Baris 26
   const [tipeGardu, setTipeGardu] = useState(''); // Baris 27
@@ -404,6 +418,123 @@ export const SurveyView: React.FC = () => {
     showToast(`📍 ${poleId} dipindahkan ke ${lat}, ${lng}`);
   };
 
+  // Mencegah kehilangan data saat user mengklik icon exit (X) sebelum survey disimpan
+  const handleRequestClose = () => {
+    // Mode detail hanya melihat data yang sudah tersimpan permanen
+    if (isDetailMode) {
+      setIsModalOpen(false);
+      return;
+    }
+
+    // Cek apakah ada data yang sudah diisi di wizard survey
+    const hasFilledData = Boolean(
+      (name && name.trim()) ||
+      (namaDasar && namaDasar.trim()) ||
+      (address && address.trim()) ||
+      (location && location.trim()) ||
+      tmPoles.length > 0 ||
+      trPoles.length > 0 ||
+      locationPhotos.length > 0 ||
+      step > 1
+    );
+
+    if (hasFilledData) {
+      setShowExitConfirmModal(true);
+    } else {
+      setIsModalOpen(false);
+    }
+  };
+
+  // User mengonfirmasi keluar dari form dan membatalkan draf
+  const handleConfirmExit = () => {
+    setShowExitConfirmModal(false);
+    setIsModalOpen(false);
+    setStep(1);
+    setName('');
+    setNamaDasar('');
+    setJumlahUnit('');
+    setDayaPerUnit('1.300');
+    setDayaLama('');
+    setTarifLama('');
+    setDayaBaru('1.300');
+    setTarifBaru('R1T');
+    setKampung('');
+    setDesa('');
+    setKecamatan('');
+    setKabupaten('Kabupaten Lebak');
+    setIdpel('');
+    setLocation('');
+    setAddress('');
+    setLatitude('');
+    setLongitude('');
+    setOfficer('Petugas Lapangan');
+    setTmPoles([]);
+    setTrPoles([]);
+    setLocationPhotos([]);
+    showToast('Form survey ditutup & draf baru dibatalkan');
+  };
+
+  // Bangun objek SurveyRecord pratinjau dari isian draf wizard aktif (untuk melihat detail RAB read-only sebelum disimpan)
+  const getDraftPreviewSurvey = (): SurveyRecord => {
+    const finalCustomerName = (name.trim() || computedCustomerName || 'Calon Pelanggan Baru').trim();
+    const finalLocation = (address.trim() || computedLocation || location || 'Wilayah Kerja UP3 Banten Selatan').trim();
+    const latNum = latitude ? parseFloat(latitude) : null;
+    const lngNum = longitude ? parseFloat(longitude) : null;
+    const existing = isDetailMode && detailSurveyId ? surveys.find((x) => x.id === detailSurveyId) : undefined;
+    const coordString = (latitude && longitude) ? `${latitude}, ${longitude}` : (existing?.coordStr || '');
+
+    return {
+      ...(existing || {}),
+      id: detailSurveyId || 'DRAFT-PREVIEW',
+      customerName: finalCustomerName,
+      namaDasar: finalCustomerName,
+      idpel: idpel || existing?.idpel || '',
+      jobType: jobType || 'Pasang Baru',
+      location: finalLocation,
+      address: finalLocation,
+      latitude: latNum,
+      longitude: lngNum,
+      coordStr: coordString,
+      kampung,
+      desa,
+      kecamatan,
+      kabupaten,
+      officerName: officer || existing?.officerName || 'Petugas Survey Lapangan',
+      dayaLama: dayaLama ? formatDaya(dayaLama) : undefined,
+      tarifLama: tarifLama || undefined,
+      dayaBaru: formatDaya(dayaBaru || daya || '1.300'),
+      tarifBaru: tarifBaru || tarif,
+      daya: formatDaya(dayaBaru || daya || '1.300'),
+      tarif: tarifBaru || tarif,
+      garduInduk,
+      penyulang,
+      gardu,
+      ulp: ulp || 'UP3 Banten Selatan',
+      tipePembangunanGardu: tipeGardu,
+      tipeGardu,
+      kapasitasTrafo,
+      jumlahKabelNaik,
+      perluasanJTM: effectivePerluasan.jtm,
+      perluasanJTR: effectivePerluasan.jtr,
+      trafoLama: trafoLama || undefined,
+      trafoBaru: trafoBaru || undefined,
+      jenisPekerjaanGardu: jenisPekerjaanGardu || undefined,
+      jumlahKubikelLBS: jumlahKubikelLBS || undefined,
+      status: existing?.status || 'Draf',
+      poles: allPoles,
+      locationPhotos: locationPhotos.map((lp) => lp.url),
+      createdAt: existing?.createdAt || new Date().toISOString(),
+    };
+  };
+
+  const handleOpenDraftRab = (targetPaket?: SurveyDocType) => {
+    const preview = getDraftPreviewSurvey();
+    const draftPackages = getSurveyPackages(preview);
+    const docs = listSurveyDocs(draftPackages);
+    const chosenPaket = targetPaket || docs[0] || 'paket1';
+    setSelectedRabDoc({ survey: preview, paket: chosenPaket });
+  };
+
   const handleSaveSurvey = () => {
     const finalCustomerName = (name.trim() || computedCustomerName).trim();
     const finalLocation = (address.trim() || computedLocation || location).trim();
@@ -423,16 +554,16 @@ export const SurveyView: React.FC = () => {
       latitude: latNum,
       longitude: lngNum,
       coordStr: coordString,
-      dayaLama: dayaLama || undefined,
+      dayaLama: dayaLama ? formatDaya(dayaLama) : undefined,
       tarifLama: tarifLama || undefined,
-      dayaBaru: dayaBaru || daya,
+      dayaBaru: formatDaya(dayaBaru || daya || '1.300'),
       tarifBaru: tarifBaru || tarif,
       idpel: idpel || undefined,
       location: finalLocation,
       jobType,
       address: finalLocation,
       officerName: officer || 'Petugas Lapangan',
-      daya: dayaBaru || daya,
+      daya: formatDaya(dayaBaru || daya || '1.300'),
       tarif: tarifBaru || tarif,
       garduInduk,
       penyulang,
@@ -482,7 +613,10 @@ export const SurveyView: React.FC = () => {
     setOfficer('');
     setDaya('197,000');
     setTarif('I2');
-    setPenyulang('GI Rangkasbitung Baru (ONA) ; P. Leuwidamar');
+    setGarduInduk('');
+    setPenyulang('');
+    setGardu('');
+    setUlp('');
     setPerluasanJTM('');
     setTipeGardu('');
     setKapasitasTrafo('');
@@ -870,10 +1004,10 @@ export const SurveyView: React.FC = () => {
                           setName(s.customerName);
                           setNamaDasar(s.namaDasar || s.customerName);
                           setJumlahUnit(s.jumlahUnit ? String(s.jumlahUnit) : '');
-                          setDayaPerUnit(s.dayaPerUnit || '1.300');
-                          setDayaLama(s.dayaLama || '');
+                          setDayaPerUnit(formatDaya(s.dayaPerUnit || '1.300'));
+                          setDayaLama(s.dayaLama ? formatDaya(s.dayaLama) : '');
                           setTarifLama(s.tarifLama || '');
-                          setDayaBaru(s.dayaBaru || s.daya || '1.300');
+                          setDayaBaru(formatDaya(s.dayaBaru || s.daya || '1.300'));
                           setTarifBaru(s.tarifBaru || s.tarif || 'R1T');
                           setKampung(s.kampung || '');
                           setDesa(s.desa || '');
@@ -885,9 +1019,12 @@ export const SurveyView: React.FC = () => {
                           setLatitude(s.latitude !== undefined && s.latitude !== null ? String(s.latitude) : '');
                           setLongitude(s.longitude !== undefined && s.longitude !== null ? String(s.longitude) : '');
                           setOfficer(s.officerName || '');
-                          setDaya(s.daya || '197,000');
+                          setDaya(formatDaya(s.daya || '197.000'));
                           setTarif(s.tarif || 'I2');
-                          setPenyulang(s.penyulang || 'GI Rangkasbitung Baru (ONA) ; P. Leuwidamar');
+                          setGarduInduk(s.garduInduk || '');
+                          setPenyulang(s.penyulang || '');
+                          setGardu(s.gardu || '');
+                          setUlp(s.ulp || '');
                           setTipeGardu(s.tipePembangunanGardu || s.tipeGardu || '');
                           setKapasitasTrafo(s.kapasitasTrafo || '');
                           setJumlahKabelNaik(s.jumlahKabelNaik || '');
@@ -926,10 +1063,10 @@ export const SurveyView: React.FC = () => {
                             setName(s.customerName);
                             setNamaDasar(s.namaDasar || s.customerName);
                             setJumlahUnit(s.jumlahUnit ? String(s.jumlahUnit) : '');
-                            setDayaPerUnit(s.dayaPerUnit || '1.300');
-                            setDayaLama(s.dayaLama || '');
+                            setDayaPerUnit(formatDaya(s.dayaPerUnit || '1.300'));
+                            setDayaLama(s.dayaLama ? formatDaya(s.dayaLama) : '');
                             setTarifLama(s.tarifLama || '');
-                            setDayaBaru(s.dayaBaru || s.daya || '1.300');
+                            setDayaBaru(formatDaya(s.dayaBaru || s.daya || '1.300'));
                             setTarifBaru(s.tarifBaru || s.tarif || 'R1T');
                             setKampung(s.kampung || '');
                             setDesa(s.desa || '');
@@ -941,9 +1078,12 @@ export const SurveyView: React.FC = () => {
                             setLatitude(s.latitude !== undefined && s.latitude !== null ? String(s.latitude) : '');
                             setLongitude(s.longitude !== undefined && s.longitude !== null ? String(s.longitude) : '');
                             setOfficer(s.officerName || '');
-                            setDaya(s.daya || '197,000');
+                            setDaya(formatDaya(s.daya || '197.000'));
                             setTarif(s.tarif || 'I2');
-                            setPenyulang(s.penyulang || 'GI Rangkasbitung Baru (ONA) ; P. Leuwidamar');
+                            setGarduInduk(s.garduInduk || '');
+                            setPenyulang(s.penyulang || '');
+                            setGardu(s.gardu || '');
+                            setUlp(s.ulp || '');
                             setTipeGardu(s.tipePembangunanGardu || s.tipeGardu || '');
                             setKapasitasTrafo(s.kapasitasTrafo || '');
                             setJumlahKabelNaik(s.jumlahKabelNaik || '');
@@ -1087,7 +1227,12 @@ export const SurveyView: React.FC = () => {
                     : `Tahap ${step} dari 5: ${step === 1 ? 'Data Pelanggan' : step === 2 ? 'Data Teknis' : step === 3 ? 'Konstruksi JTM' : step === 4 ? 'Konstruksi JTR' : 'Review & Simpan Survey'}`}
                 </p>
               </div>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-700 p-1">
+              <button
+                type="button"
+                onClick={handleRequestClose}
+                className="text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 p-1.5 rounded-lg transition cursor-pointer"
+                title="Tutup Form Survey"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1354,8 +1499,9 @@ export const SurveyView: React.FC = () => {
                           type="text"
                           value={dayaBaru}
                           onChange={(e) => {
-                            setDayaBaru(e.target.value);
-                            setDaya(e.target.value);
+                            const formatted = formatDayaInput(e.target.value);
+                            setDayaBaru(formatted);
+                            setDaya(formatted);
                           }}
                           placeholder="Contoh: 1.300"
                           className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition"
@@ -1387,7 +1533,7 @@ export const SurveyView: React.FC = () => {
                         <input
                           type="text"
                           value={dayaLama}
-                          onChange={(e) => setDayaLama(e.target.value)}
+                          onChange={(e) => setDayaLama(formatDayaInput(e.target.value))}
                           placeholder="Kosongkan jika Pasang Baru"
                           className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition"
                         />
@@ -1454,13 +1600,21 @@ export const SurveyView: React.FC = () => {
                         <label className="block font-semibold text-slate-700 text-xs mb-1">
                           Penyulang <span className="text-rose-500">*</span>
                         </label>
-                        <input
-                          type="text"
+                        <select
                           value={penyulang}
                           onChange={(e) => setPenyulang(e.target.value)}
-                          placeholder="Contoh: CITRA"
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-                        />
+                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
+                        >
+                          <option value="">-- Pilih Penyulang --</option>
+                          {penyulang && !activePenyulangs.some((p) => p.name === penyulang) && (
+                            <option value={penyulang}>{penyulang} (Non-Master / Legacy)</option>
+                          )}
+                          {activePenyulangs.map((p) => (
+                            <option key={p.id} value={p.name}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       {/* Gardu */}
@@ -1487,10 +1641,15 @@ export const SurveyView: React.FC = () => {
                           onChange={(e) => setUlp(e.target.value)}
                           className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
                         >
-                          <option value="ULP Rangkasbitung">ULP Rangkasbitung</option>
-                          <option value="ULP Pandeglang">ULP Pandeglang</option>
-                          <option value="ULP Malingping">ULP Malingping</option>
-                          <option value="ULP Labuan">ULP Labuan</option>
+                          <option value="">-- Pilih ULP --</option>
+                          {ulp && !activeUlps.some((u) => u.name === ulp) && (
+                            <option value={ulp}>{ulp} (Non-Master / Legacy)</option>
+                          )}
+                          {activeUlps.map((u) => (
+                            <option key={u.id} value={u.name}>
+                              {u.name}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     </div>
@@ -2138,26 +2297,36 @@ export const SurveyView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          const newTrPoles: PoleData[] = tmPoles.map((tm, tIdx) => {
-                            const tmLabel = tm.id || `TM ${tIdx + 1}`;
-                            return {
-                              id: `TR (${tmLabel})`,
-                              name: `Tiang TR Terusan ${tmLabel}`,
-                              std: 'Underbuilt TM',
-                              networkType: 'JTR',
-                              poleStatus: tm.poleStatus || 'RENCANA',
-                              poleType: `Terusan ${tmLabel}`,
-                              trConstruction: 'TR - 1B',
-                              lvTwisted: '45 m',
-                              conductorLength: 45,
-                              qty: 1,
-                              coordStr: tm.coordStr || '',
-                              lat: tm.lat,
-                              lng: tm.lng,
-                              note: `Terusan underbuilt dari ${tmLabel}`,
-                              photo: tm.photo || '',
-                            };
-                          });
+                          const existingTrIds = new Set(trPoles.map((p) => p.id));
+                          const newTrPoles: PoleData[] = tmPoles
+                            .filter((tm, tIdx) => {
+                              const tmLabel = tm.id || `TM ${tIdx + 1}`;
+                              return !existingTrIds.has(`TR (${tmLabel})`);
+                            })
+                            .map((tm, tIdx) => {
+                              const tmLabel = tm.id || `TM ${tIdx + 1}`;
+                              return {
+                                id: `TR (${tmLabel})`,
+                                name: `Tiang TR Terusan ${tmLabel}`,
+                                std: 'Underbuilt TM',
+                                networkType: 'JTR',
+                                poleStatus: tm.poleStatus || 'RENCANA',
+                                poleType: `Terusan ${tmLabel}`,
+                                trConstruction: 'TR - 1B',
+                                lvTwisted: '45 m',
+                                conductorLength: 45,
+                                qty: 1,
+                                coordStr: tm.coordStr || '',
+                                lat: tm.lat,
+                                lng: tm.lng,
+                                note: `Terusan underbuilt dari ${tmLabel}`,
+                                photo: tm.photo || '',
+                              };
+                            });
+                          if (newTrPoles.length === 0) {
+                            showToast('ℹ️ Semua tiang JTM sudah disalin ke JTR.');
+                            return;
+                          }
                           setTrPoles((prev) => [...prev, ...newTrPoles]);
                           showToast(`✓ Berhasil menambahkan ${newTrPoles.length} tiang terusan dari JTM ke JTR`);
                         }}
@@ -2490,21 +2659,21 @@ export const SurveyView: React.FC = () => {
                     </div>
                     <div>
                       <span className="text-[11px] text-slate-500 block font-semibold mb-0.5">Unit Layanan Pelanggan (ULP):</span>
-                      <b className="text-slate-800 text-xs block">{ulp || 'ULP Rangkasbitung'}</b>
+                      <b className="text-slate-800 text-xs block">{ulp || '-'}</b>
                     </div>
 
                     {/* Baris 3: Tarif & Daya (3 Kolom Sejajar) */}
                     <div>
                       <span className="text-[11px] text-slate-500 block font-semibold mb-0.5">Daya & Tarif Baru:</span>
-                      <b className="text-blue-700 font-mono text-xs">{dayaBaru || daya} VA ({tarifBaru || tarif})</b>
+                      <b className="text-blue-700 font-mono text-xs">{formatDaya(dayaBaru || daya)} VA ({tarifBaru || tarif})</b>
                     </div>
                     <div>
                       <span className="text-[11px] text-slate-500 block font-semibold mb-0.5">Daya & Tarif Lama:</span>
-                      <b className="text-slate-700 font-mono text-xs">{dayaLama ? `${dayaLama} VA (${tarifLama || '-'})` : '— (Pasang Baru)'}</b>
+                      <b className="text-slate-700 font-mono text-xs">{dayaLama ? `${formatDaya(dayaLama)} VA (${tarifLama || '-'})` : '— (Pasang Baru)'}</b>
                     </div>
                     <div>
                       <span className="text-[11px] text-slate-500 block font-semibold mb-0.5">Unit / Sambungan:</span>
-                      <b className="text-slate-800 text-xs block">{jumlahUnit ? `${jumlahUnit} Unit (${dayaPerUnit} VA)` : '1 Pelanggan'}</b>
+                      <b className="text-slate-800 text-xs block">{jumlahUnit ? `${jumlahUnit} Unit (${formatDaya(dayaPerUnit)} VA)` : '1 Pelanggan'}</b>
                     </div>
                   </div>
 
@@ -2568,8 +2737,8 @@ export const SurveyView: React.FC = () => {
                         jenisPekerjaanGardu && jenisPekerjaanGardu,
                       ].filter(Boolean).join(' • '),
                       paket2: [
-                        parseDayaVA(dayaBaru || daya) >= 53000 && `Daya Baru ${dayaBaru || daya} ≥ 53.000 VA`,
-                        parseDayaVA(dayaLama) >= 53000 && `Daya Lama ${dayaLama} ≥ 53.000 VA`,
+                        parseDayaVA(dayaBaru || daya) >= 53000 && `Daya Baru ${formatDaya(dayaBaru || daya)} ≥ 53.000 VA`,
+                        parseDayaVA(dayaLama) >= 53000 && `Daya Lama ${formatDaya(dayaLama)} ≥ 53.000 VA`,
                         effectivePerluasan.jtr && `Perluasan ${effectivePerluasan.jtr}`,
                         !effectivePerluasan.jtr && trPoles.length > 0 && `${trPoles.length} item konstruksi JTR`,
                       ].filter(Boolean).join(' • '),
@@ -2591,15 +2760,15 @@ export const SurveyView: React.FC = () => {
                               <div key={doc} className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs ${SURVEY_DOC_BADGES[doc].className}`}>
                                 <span className="font-bold">{SURVEY_DOC_BADGES[doc].long}</span>
                                 <span className="text-[11px] opacity-80">{reasons[doc]}</span>
-                                {savedSurvey && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedRabDoc({ survey: savedSurvey, paket: doc })}
-                                    className="ml-1 px-1.5 py-0.5 rounded bg-white/80 border border-current text-[10px] font-bold cursor-pointer"
-                                  >
-                                    Lihat RAB
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenDraftRab(doc)}
+                                  className="ml-1 px-2 py-0.5 rounded bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-[10px] font-bold cursor-pointer transition shadow-2xs flex items-center gap-1"
+                                  title={`Lihat Rincian Dokumen RAB ${SURVEY_DOC_BADGES[doc].long} (Read-Only)`}
+                                >
+                                  <Eye className="w-3 h-3 text-blue-600" />
+                                  <span>Lihat RAB</span>
+                                </button>
                               </div>
                             ))}
                           </div>
@@ -2754,21 +2923,43 @@ export const SurveyView: React.FC = () => {
                   Lanjut Tahap Berikutnya <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               ) : isDetailMode ? (
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer"
-                >
-                  <X className="w-4 h-4" /> Tutup Detail
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDraftRab()}
+                    className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    title="Buka Dokumen Rincian Anggaran Biaya (RAB) lengkap dalam mode Baca (Read-Only)"
+                  >
+                    <Eye className="w-4 h-4 text-blue-600" />
+                    <span>Lihat Detail RAB (Read-Only)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer"
+                  >
+                    <X className="w-4 h-4" /> Tutup Detail
+                  </button>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleSaveSurvey}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer"
-                >
-                  <Check className="w-4 h-4" /> Simpan Survey Lapangan
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDraftRab()}
+                    className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    title="Pratinjau Dokumen RAB resmi PLN (Read-Only) sebelum menyimpan data survey"
+                  >
+                    <Eye className="w-4 h-4 text-blue-600" />
+                    <span>Lihat Detail RAB (Read-Only)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveSurvey}
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" /> Simpan Survey Lapangan
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -2799,6 +2990,53 @@ export const SurveyView: React.FC = () => {
                 className="px-3 py-1 bg-slate-200 text-slate-700 rounded font-semibold text-xs hover:bg-slate-300"
               >
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Alert Konfirmasi Keluar Form Survey (Cegah Data Ter-reset Tidak Sengaja) */}
+      {showExitConfirmModal && (
+        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0 border border-amber-200 shadow-2xs">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="font-black text-slate-900 text-base">
+                  Survey Belum Disimpan!
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Data survey lapangan untuk calon pelanggan{' '}
+                  <b className="text-slate-900">&quot;{name || computedCustomerName || 'Calon Pelanggan'}&quot;</b>{' '}
+                  belum Anda simpan. Jika Anda keluar sekarang, seluruh data teknis,{' '}
+                  <b className="text-blue-700">{allPoles.length} titik tiang</b>, dan kalkulasi RAB yang sudah dibuat akan{' '}
+                  <b className="text-rose-600">ter-reset</b>.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-2">
+              <span className="font-bold">⚠️ Perhatian:</span>
+              <span>Pastikan klik &quot;Simpan Survey Lapangan&quot; jika ingin data tersimpan permanen ke sistem.</span>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowExitConfirmModal(false)}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5"
+              >
+                <span>Batal & Lanjut Mengisi</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmExit}
+                className="px-4 py-2 bg-white hover:bg-rose-50 text-rose-600 hover:text-rose-700 border border-slate-300 hover:border-rose-300 rounded-xl text-xs font-bold transition cursor-pointer"
+              >
+                <span>Keluar & Reset Data</span>
               </button>
             </div>
           </div>

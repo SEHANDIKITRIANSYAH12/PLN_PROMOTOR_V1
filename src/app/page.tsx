@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { usePromotorStore } from '@/store/usePromotorStore';
+import { usePromotorStore, loadStoredUsers } from '@/store/usePromotorStore';
 import { startDbSync, cancelPendingSync } from '@/lib/clientSync';
+import { canAccessPage } from '@/lib/permissions';
 import { Sidebar } from '@/components/Sidebar';
 import { Navbar } from '@/components/Navbar';
 import { DashboardView } from '@/components/DashboardView';
@@ -27,18 +28,28 @@ import { AuditView } from '@/components/AuditView';
 import { PengaturanView } from '@/components/PengaturanView';
 
 export default function Home() {
-  const { currentPage } = usePromotorStore();
+  const { currentPage, currentRole, setCurrentPage } = usePromotorStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Mode rail desktop: sidebar ditutup jadi lajur ikon. Tidak effect drawer mobile.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // Ambil data dari PostgreSQL sekali per sesi. Setelah ini tiap perubahan
-  // store ikut tertulis ke database (mekanismenya di src/lib/clientSync.ts).
-  // Tanpa langkah ini, refresh browser selalu mengembalikan aplikasi ke seed.
+  // Ambil data dari PostgreSQL sekali per sesi & pulihkan daftar user lokal tanpa SSR hydration mismatch.
   useEffect(() => {
+    const storedUsers = loadStoredUsers();
+    if (storedUsers) {
+      usePromotorStore.setState({ users: storedUsers });
+    }
     void startDbSync();
     return () => cancelPendingSync();
   }, []);
+
+  const effectivePage = canAccessPage(currentRole, currentPage) ? currentPage : 'dashboard';
+
+  useEffect(() => {
+    if (!canAccessPage(currentRole, currentPage)) {
+      setCurrentPage('dashboard');
+    }
+  }, [currentRole, currentPage, setCurrentPage]);
 
   return (
     <div className="min-h-screen bg-slate-100 flex">
@@ -56,34 +67,34 @@ export default function Home() {
 
         <main className="flex-1 p-4 lg:p-8 max-w-7xl w-full mx-auto print:p-0 print:m-0 print:max-w-none">
           {/* 1. WORKSPACE */}
-          {currentPage === 'dashboard'        && <DashboardView />}
-          {currentPage === 'survey'           && <SurveyView />}
-          {currentPage === 'pradaftung'       && <PraDaftungView />}
+          {effectivePage === 'dashboard'        && <DashboardView />}
+          {effectivePage === 'survey'           && <SurveyView />}
+          {effectivePage === 'pradaftung'       && <PraDaftungView />}
 
           {/* 2. PELAKSANAAN */}
-          {currentPage === 'wo'               && <WorkOrderView />}
-          {currentPage === 'daftung'          && <DaftungView />}
-          {currentPage === 'persetujuan-wo'   && <PersetujuanWoView />}
-          {currentPage === 'vendor-ambil'     && <VendorPengambilanView />}
-          {currentPage === 'sweeping-material'   && <SweepingMaterialView />}
+          {effectivePage === 'wo'               && <WorkOrderView />}
+          {effectivePage === 'daftung'          && <DaftungView />}
+          {effectivePage === 'persetujuan-wo'   && <PersetujuanWoView />}
+          {effectivePage === 'vendor-ambil'     && <VendorPengambilanView />}
+          {effectivePage === 'sweeping-material'   && <SweepingMaterialView />}
 
           {/* 3. PENGAWASAN & RESERVASI */}
-          {currentPage === 'reservasi-material'  && <ReservasiMaterialView />}
-          {currentPage === 'verifikasi-pengawas' && <VerifikasiPengawasView />}
+          {effectivePage === 'reservasi-material'  && <ReservasiMaterialView />}
+          {effectivePage === 'verifikasi-pengawas' && <VerifikasiPengawasView />}
 
           {/* 4. PERSEDIAAN */}
-          {currentPage === 'stok-gudang'              && <WarehouseView />}
-          {currentPage === 'mutasi-material'          && <MutasiMaterialView />}
-          {currentPage === 'analisis-material'        && <AnalisisKebutuhanMaterialView />}
+          {effectivePage === 'stok-gudang'              && <WarehouseView />}
+          {effectivePage === 'mutasi-material'          && <MutasiMaterialView />}
+          {effectivePage === 'analisis-material'        && <AnalisisKebutuhanMaterialView />}
 
           {/* 5. MASTER DATA & STANDAR */}
-          {currentPage === 'kontrak'         && <ContractView />}
-          {currentPage === 'master-material' && <MasterMaterialView />}
-          {currentPage === 'pengawas'   && <MasterPengawasView />}
-          {currentPage === 'khs'        && <MasterKhsView />}
-          {currentPage === 'std'        && <StandardConstructionView />}
-          {currentPage === 'audit'      && <AuditView />}
-          {currentPage === 'pengaturan' && <PengaturanView />}
+          {effectivePage === 'kontrak'         && <ContractView />}
+          {effectivePage === 'master-material' && <MasterMaterialView />}
+          {effectivePage === 'pengawas'   && <MasterPengawasView />}
+          {effectivePage === 'khs'        && <MasterKhsView />}
+          {effectivePage === 'std'        && <StandardConstructionView />}
+          {effectivePage === 'audit'      && <AuditView />}
+          {effectivePage === 'pengaturan' && <PengaturanView />}
         </main>
       </div>
     </div>

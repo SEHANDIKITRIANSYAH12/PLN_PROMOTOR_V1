@@ -259,6 +259,31 @@ export const ContractView: React.FC = () => {
   // huruf, agar bisa dicocokkan langsung dengan angka di SPK/dokumen RAB.
   const formatRp = (num: number) => `Rp ${Math.round(num || 0).toLocaleString('id-ID')}`;
 
+  // Aturan warna serapan kontrak: < 95% Merah, 95% - 99% Kuning, > 99% Hijau
+  const getUsageColorClasses = (pct: number) => {
+    if (pct > 99) {
+      return {
+        text: 'text-emerald-600',
+        bar: 'bg-emerald-500',
+        badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      };
+    }
+    if (pct >= 95) {
+      return {
+        text: 'text-amber-600',
+        bar: 'bg-amber-500',
+        badge: 'bg-amber-50 text-amber-700 border-amber-200',
+      };
+    }
+    return {
+      text: 'text-rose-600',
+      bar: 'bg-rose-500',
+      badge: 'bg-rose-50 text-rose-700 border-rose-200',
+    };
+  };
+
+  const kpiUsageColors = getUsageColorClasses(kpi.usagePercent);
+
   return (
     <div className="space-y-6">
       {/* Header Halaman */}
@@ -308,13 +333,16 @@ export const ContractView: React.FC = () => {
         <div className="bg-white p-4 rounded-xl border border-slate-200/90 shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
             <span className="font-medium">Realisasi Terpakai WO</span>
-            <TrendingUp className="w-4 h-4 text-blue-600" />
+            <TrendingUp className={`w-4 h-4 ${kpiUsageColors.text}`} />
           </div>
-          <div className="text-xl font-bold text-blue-700">
+          <div className={`text-xl font-bold ${kpiUsageColors.text}`}>
             {formatRp(kpi.usedPagu)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">
-            Terpakai: <span className="font-semibold text-slate-700">{kpi.usagePercent.toFixed(1).replace('.', ',')}%</span>
+          <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
+            <span>Terpakai:</span>
+            <span className={`font-bold px-1.5 py-0.5 rounded border text-[10.5px] ${kpiUsageColors.badge}`}>
+              {kpi.usagePercent.toFixed(1).replace('.', ',')}%
+            </span>
           </div>
         </div>
 
@@ -513,28 +541,15 @@ export const ContractView: React.FC = () => {
                       <td className="py-4 px-3 text-center whitespace-nowrap">
                         {(() => {
                           const pct = nilai > 0 ? (used / nilai) * 100 : 0;
+                          const colors = getUsageColorClasses(pct);
                           return (
                             <div className="inline-flex flex-col items-center min-w-[70px]">
-                              <span
-                                className={`text-xs font-bold ${
-                                  pct >= 90
-                                    ? 'text-rose-600'
-                                    : pct >= 70
-                                    ? 'text-amber-600'
-                                    : 'text-slate-800'
-                                }`}
-                              >
+                              <span className={`text-xs font-bold ${colors.text}`}>
                                 {pct.toFixed(1)}%
                               </span>
                               <div className="w-16 h-1.5 bg-slate-100 rounded-full mt-1 overflow-hidden border border-slate-200">
                                 <div
-                                  className={`h-full rounded-full transition-all duration-300 ${
-                                    pct >= 90
-                                      ? 'bg-rose-500'
-                                      : pct >= 70
-                                      ? 'bg-amber-500'
-                                      : 'bg-blue-600'
-                                  }`}
+                                  className={`h-full rounded-full transition-all duration-300 ${colors.bar}`}
                                   style={{ width: `${Math.min(pct, 100)}%` }}
                                 />
                               </div>

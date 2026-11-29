@@ -19,10 +19,13 @@ import {
   StandardConstructionRules,
   ReservationTransaction,
   VendorPickupTransaction,
-  SweepingRecord
+  SweepingRecord,
+  PenyulangRecord,
+  UlpRecord
 } from '@/types';
-import { SEED_USERS } from '@/lib/permissions';
+import { SEED_USERS, canAccessPage } from '@/lib/permissions';
 import { calculateRabFromSurvey } from '@/data/rabMasterData';
+import { isTiangRabRow } from '@/data/surveyRabCalculator';
 import {
   SEED_CONSTRUCTION_RULES,
   SEED_SURVEYS,
@@ -39,23 +42,113 @@ import {
   SEED_MATERIAL_CONTRACTS,
   SEED_SUPERVISORS,
   SEED_SWEEPINGS,
+  SEED_PENYULANGS,
+  SEED_ULPS,
 } from '@/data/seedData';
 
-function getInitialUsers(): UserProfile[] {
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem('promotor_users');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch {
-      // fallback
+function makeUniqueId(prefix: string, existingIds: Iterable<string>, digits = 4): string {
+  const taken = new Set(existingIds);
+  const mod = 10 ** digits;
+  const seq = Number(String(Date.now()).slice(-digits)) || 1;
+  for (let i = 0; i < mod; i++) {
+    const candidate = `${prefix}-${String((seq + i) % mod).padStart(digits, '0')}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+}
+
+function calcStockStatus(qtySisa: number): 'Aman' | 'Menipis' | 'Kritis' {
+  return qtySisa > 3 ? 'Aman' : qtySisa > 0 ? 'Menipis' : 'Kritis';
+}
+
+function computeWoReservationStatus(
+  w: Pick<WorkOrderRecord, 'isHold' | 'reservationNumber' | 'reservationNumberNonStock'>,
+  mats: WoMaterialItem[],
+  forceHold?: boolean
+): WorkOrderRecord['reservationStatus'] {
+  if (forceHold ?? w.isHold) return 'Hold';
+  const hasResNo = Boolean(w.reservationNumber || w.reservationNumberNonStock);
+  const hasAnyResOrTaken = mats.some((m) => (m.qtyReserved || 0) > 0 || (m.qtyTaken || 0) > 0);
+  if (!hasResNo && !hasAnyResOrTaken) return 'Belum Reservasi';
+  const isAllTaken =
+    mats.length > 0 &&
+    mats.every((m) => !m.isHold && (m.qtyTaken || 0) >= (m.qtyAllocated || m.qtyReksis || 1));
+  if (isAllTaken) return 'Selesai';
+  const hasTakenAny = mats.some((m) => (m.qtyTaken || 0) > 0);
+  if (hasTakenAny) return 'Siap Ambil Sebagian';
+  return 'Siap Ambil';
+}
+
+function validateSweepingItemsBalance(items: SweepingRecord['items']): string | null {
+  if (!items || items.length === 0) {
+    return 'Daftar item Sweeping Material tidak boleh kosong.';
+  }
+  const byMaterial = new Map<string, { pick: number; inst: number; retSisa: number }>();
+  for (const it of items) {
+    const matName = (it.material || '').trim();
+    if (!matName) {
+      return 'Terdapat baris material tanpa nama material. Mohon lengkapi atau hapus baris kosong.';
+    }
+    const pick = Number(it.volPengambilan) || 0;
+    const inst = Number(it.volTerpasang) || 0;
+    const ret = Number(it.volDikembalikan) || 0;
+    if (pick < 0 || inst < 0 || ret < 0) {
+      return `Volume pada material "${matName}" tidak boleh bernilai negatif.`;
+    }
+    if (ret > 0 && (!it.noTug10 || !it.noTug10.trim() || it.noTug10.trim() === '—')) {
+      return `Nomor Slip Retur (TUG-10) wajib diisi untuk material dikembalikan "${matName}".`;
+    }
+    const isPureBongkaran =
+      pick === 0 && inst === 0 && (it.ketDikembalikan || '').toUpperCase().includes('BONGKARAN');
+    if (isPureBongkaran) continue;
+
+    const cur = byMaterial.get(matName) || { pick: 0, inst: 0, retSisa: 0 };
+    cur.pick += pick;
+    cur.inst += inst;
+    cur.retSisa += ret;
+    byMaterial.set(matName, cur);
+  }
+
+  for (const [matName, tot] of byMaterial.entries()) {
+    if (Math.abs(tot.pick - (tot.inst + tot.retSisa)) > 1e-6) {
+      return `Neraca material "${matName}" belum seimbang: Pengambilan (${tot.pick}) harus sama dengan Terpasang (${tot.inst}) + Dikembalikan (${tot.retSisa}).`;
     }
   }
-  return SEED_USERS;
+  return null;
+}
+
+function findMatchingStockIndex(
+  stocks: StockMaterial[],
+  materialCodeMap: Record<string, string>,
+  item: { kode?: string; material: string }
+): number {
+  const rawKode = (item.kode || '').trim();
+  const mappedKode = rawKode ? (materialCodeMap[rawKode] || rawKode) : '';
+  if (mappedKode) {
+    const byCode = stocks.findIndex((st) => st.code.trim() === mappedKode);
+    if (byCode >= 0) return byCode;
+  }
+  const normName = item.material.trim().toLowerCase();
+  if (normName) {
+    return stocks.findIndex((st) => st.name.trim().toLowerCase() === normName);
+  }
+  return -1;
+}
+
+export function loadStoredUsers(): UserProfile[] | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const stored = localStorage.getItem('promotor_users');
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return null;
 }
 
 function persistUsers(users: UserProfile[]) {
@@ -130,7 +223,7 @@ interface PromotorState {
     idpel: string,
     customerName: string,
     customParams?: Omit<ApplyWoInputParams, 'daftungId' | 'idpel' | 'customerName'>
-  ) => void;
+  ) => boolean | void;
   /** `false` berarti sistem menolak persetujuan (WO hilang / pagu tidak cukup). */
   approveWorkOrder: (
     id: string,
@@ -304,6 +397,17 @@ interface PromotorState {
   updateSupervisor: (id: string, updates: Partial<SupervisorRecord>) => void;
   deleteSupervisor: (id: string) => void;
 
+  // Master Penyulang & ULP
+  penyulangs: PenyulangRecord[];
+  addPenyulang: (penyulang: Omit<PenyulangRecord, 'id'>) => void;
+  updatePenyulang: (id: string, updates: Partial<PenyulangRecord>) => void;
+  deletePenyulang: (id: string) => void;
+
+  ulps: UlpRecord[];
+  addUlp: (ulp: Omit<UlpRecord, 'id'>) => void;
+  updateUlp: (id: string, updates: Partial<UlpRecord>) => void;
+  deleteUlp: (id: string) => void;
+
   // Stocks
   stocks: StockMaterial[];
   materialCodeMap: Record<string, string>; // mapping id -> nomorMaterial atau oldCode -> newCode
@@ -355,7 +459,7 @@ interface PromotorState {
   deleteSweeping: (id: string) => void;
 
   // === Vendor Progress Submission & Verifikasi Pengawas ===
-  vendorSubmitProgress: (woId: string, draftItems: WoJasaItem[], vendorLabel: string) => void;
+  vendorSubmitProgress: (woId: string, draftItems: WoJasaItem[], vendorLabel: string, note?: string, photos?: string[]) => void;
   pengawasApproveProgress: (woId: string, verifierName: string, catatan?: string, verifiedJasaItems?: WoJasaItem[]) => void;
   pengawasRejectProgress: (woId: string, verifierName: string, alasan: string) => void;
   pengawasLockProgressJasa: (woId: string, pengawasName: string) => void;
@@ -562,8 +666,8 @@ export const buildWoNumber = (urut: number, bulan: string, kode: string, tahun: 
 
 /**
  * No. urut dasar pertama yang ketiga nomornya (P1, P2, TB) masih bebas.
- * Dijaga agar WO baru tidak pernah berbagi id dengan WO yang sudah ada —
- * satu id untuk dua dokumen akan membuat persetujuan & pagu salahhitung.
+ * Mengambil nomor urut tertinggi yang ada di sistem + 1 agar penomoran WO selalu berurutan (sequential)
+ * dan dijamin tidak pernah bentrok dengan WO manapun yang sudah ada.
  */
 export const nextFreeWoBase = (
   existingIds: string[],
@@ -571,13 +675,24 @@ export const nextFreeWoBase = (
   tahun: string
 ): number => {
   const taken = new Set(existingIds || []);
-  for (let base = 1; base <= 999; base++) {
+  let maxSeq = 0;
+  // Hanya ID berformat standar NNN.BB.WO.KODE.TTTT pada bulan & tahun yang sama yang dihitung,
+  // supaya ID lama/legacy (mis. 537.10.WO.2026) tidak membuat nomor melompat.
+  const pola = /^(\d{3})\.(\d{2})\.WO\.(P1|P2|TB)\.(\d{4})$/;
+  for (const id of existingIds || []) {
+    const m = pola.exec(id || '');
+    if (!m || m[2] !== String(bulan).padStart(2, '0') || m[4] !== String(tahun)) continue;
+    const num = parseInt(m[1], 10);
+    if (num > maxSeq) maxSeq = num;
+  }
+  let base = Math.max(1, maxSeq + 1);
+  while (true) {
     const bebas = ['P1', 'P2', 'TB'].every(
       (kode, i) => !taken.has(buildWoNumber(base + i, bulan, kode, tahun))
     );
     if (bebas) return base;
+    base++;
   }
-  return 1;
 };
 
 export const usePromotorStore = create<PromotorState>((set, get) => ({
@@ -616,10 +731,15 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       }
     }));
   },
-  users: getInitialUsers(),
-  currentUser: getInitialUsers()[0] || SEED_USERS[0],
+  users: SEED_USERS,
+  currentUser: SEED_USERS[0],
   currentRole: 'Super Admin',
-  setCurrentUser: (user) => set({ currentUser: user, currentRole: user.role }),
+  setCurrentUser: (user) =>
+    set((state) => ({
+      currentUser: user,
+      currentRole: user.role,
+      currentPage: canAccessPage(user.role, state.currentPage) ? state.currentPage : 'dashboard',
+    })),
   setCurrentRole: (role) => {
     const match = get().users.find((u) => u.role === role) || {
       id: `usr-${role.toLowerCase().replace(/\s+/g, '')}`,
@@ -628,7 +748,11 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       role,
       status: 'AKTIF' as const,
     };
-    set({ currentRole: role, currentUser: match });
+    set((state) => ({
+      currentRole: role,
+      currentUser: match,
+      currentPage: canAccessPage(role, state.currentPage) ? state.currentPage : 'dashboard',
+    }));
   },
   addUser: (userData) => {
     const newId = `usr-${Date.now()}`;
@@ -674,7 +798,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     set({
       activeRabSurveyId: surveyId,
       activeRabPaket: paket,
-      currentPage: 'rab',
+      currentPage: 'survey',
     });
   },
 
@@ -702,7 +826,8 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
   addSurvey: (data) => {
     const isOffline = Boolean(data.isOfflineDraft);
-    const newId = isOffline ? `SRV-OFFLINE-${String(Date.now()).slice(-4)}` : `SRV-${String(Date.now()).slice(-4)}`;
+    const existingIds = get().surveys.map((s) => s.id);
+    const newId = makeUniqueId(isOffline ? 'SRV-OFFLINE' : 'SRV', existingIds, 4);
     const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
     const newRecord: SurveyRecord = {
       ...data,
@@ -829,6 +954,18 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   deleteSurvey: (id) => {
+    const hasActiveWo = get().workOrders.some(
+      (w) => w.surveyId === id || w.daftungId === id
+    );
+    if (hasActiveWo) {
+      get().showToast(`⚠️ Tidak dapat menghapus survey ${id}: Work Order resmi telah diterbitkan.`);
+      return;
+    }
+    const hasLinkedDaftung = get().daftungs.some((d) => d.surveyId === id);
+    if (hasLinkedDaftung) {
+      get().showToast(`⚠️ Tidak dapat menghapus survey ${id}: Data sudah terdaftar di Daftung.`);
+      return;
+    }
     set((state) => ({
       surveys: state.surveys.filter((s) => s.id !== id),
     }));
@@ -869,19 +1006,44 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   deleteDaftung: (id) => {
+    const targetDaftung = get().daftungs.find((d) => d.id === id);
+    const hasActiveWo = get().workOrders.some(
+      (w) =>
+        w.daftungId === id ||
+        w.surveyId === id ||
+        (!!targetDaftung?.surveyId && (w.surveyId === targetDaftung.surveyId || w.daftungId === targetDaftung.surveyId))
+    );
+    if (hasActiveWo) {
+      get().showToast(`⚠️ Tidak dapat menghapus Daftung ${id}: Work Order resmi telah diterbitkan.`);
+      return;
+    }
     set((state) => ({
       daftungs: state.daftungs.filter((d) => d.id !== id),
+      surveys: targetDaftung?.surveyId
+        ? state.surveys.map((s) =>
+            s.id === targetDaftung.surveyId && s.status === 'Terverifikasi'
+              ? { ...s, status: 'Masuk Antrean AP2T' as const }
+              : s
+          )
+        : state.surveys,
     }));
     get().addAudit(`Hapus data Daftung ${id}`, id, 'Daftung');
     get().showToast(`✓ Data Daftung ${id} berhasil dihapus`);
   },
 
   revertDaftungToAp2t: (id) => {
+    const hasActiveWo = get().workOrders.some(
+      (w) => w.daftungId === id
+    );
+    if (hasActiveWo) {
+      get().showToast(`⚠️ Tidak dapat mengembalikan Daftung ${id} ke AP2T karena Work Order telah diterbitkan.`);
+      return;
+    }
     const daftung = get().daftungs.find((d) => d.id === id);
     if (!daftung) return;
 
     const existingSurvey = get().surveys.find(
-      (s) => s.id === daftung.surveyId || s.idpel === daftung.idpel || s.customerName === daftung.customerName
+      (s) => s.id === daftung.surveyId || s.customerName === daftung.customerName
     );
 
     set((state) => {
@@ -923,117 +1085,115 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     let newWos: WorkOrderRecord[] = [];
     const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
-    // Nomor WO dipakai sebagai id record. Bila nomor yang sama dipakai dua dokumen,
-    // satu persetujuan akan mengubah dua WO sekaligus dan realisasi pagu salahhitung.
-    const nomorDiajukan = [
-      customParams?.paket1?.enabled ? customParams.paket1.noWorkOrder?.trim() : '',
-      customParams?.paket2?.enabled ? customParams.paket2.noWorkOrder?.trim() : '',
-      customParams?.woTiang?.enabled ? customParams.woTiang.noWorkOrder?.trim() : '',
-    ].filter(Boolean) as string[];
-    const bentrok = nomorDiajukan.filter((no) =>
-      get().workOrders.some((w) => w.id === no && w.daftungId !== daftungId)
-    );
-    if (bentrok.length > 0) {
-      get().addAudit(
-        `Penerbitan WO untuk ${customerName} DITOLAK sistem: nomor ${bentrok.join(', ')} sudah dipakai WO lain.`,
-        daftungId,
-        'Work Order'
-      );
-      get().showToast(
-        `⚠ Nomor WO ${bentrok.join(', ')} sudah dipakai. Ubah No. Urut WO lalu ajukan lagi.`
-      );
-      return;
-    }
+    // Nomor WO dikelola berurutan (sequential) dan dijamin 100% unik tanpa bentrok
+    const currentMonth = String(new Date().getMonth() + 1).padStart(2, '0');
+    const currentYear = String(new Date().getFullYear());
+    let nextSeq = nextFreeWoBase(get().workOrders.map((w) => w.id), currentMonth, currentYear);
+    const existingIds = new Set(get().workOrders.map((w) => w.id));
 
-    // Temukan survey terkait dari daftungId / idpel / customerName
+    // Helper penjaminan keunikan: jika nomor WO belum terpakai atau milik revisi survey yang sama, pakai.
+    // Jika sudah dipakai pelanggan lain, alokasikan nomor urut berikutnya secara otomatis agar penomoran berurutan.
+    const assignUniqueWoNo = (requestedNo: string | undefined, kode: 'P1' | 'P2' | 'TB'): string => {
+      let finalNo = (requestedNo || '').trim();
+      const isOwnedByCurrent = get().workOrders.some(
+        (w) =>
+          w.id === finalNo &&
+          w.daftungId === daftungId &&
+          (w.status === 'Dikembalikan' || w.status === 'Draf' || w.approvalStatus === 'REJECTED' || w.approvalStatus === 'DRAFT')
+      );
+      if (!finalNo || (existingIds.has(finalNo) && !isOwnedByCurrent)) {
+        while (existingIds.has(buildWoNumber(nextSeq, currentMonth, kode, currentYear))) {
+          nextSeq++;
+        }
+        finalNo = buildWoNumber(nextSeq, currentMonth, kode, currentYear);
+        nextSeq++;
+      }
+      existingIds.add(finalNo);
+      return finalNo;
+    };
+
+    // Temukan survey terkait: pass 1 berdasarkan ID exact, pass 2 fallback nama persis (tanpa .includes())
     const currentState = get();
-    const targetDaftung = currentState.daftungs.find((d) => d.id === daftungId || d.idpel === idpel);
-    const matchedSurvey = currentState.surveys.find(
-      (s) =>
-        s.id === daftungId ||
-        (targetDaftung?.surveyId && s.id === targetDaftung.surveyId) ||
-        (idpel && s.idpel === idpel) ||
-        s.customerName.toLowerCase() === customerName.toLowerCase() ||
-        s.customerName.toLowerCase().includes(customerName.toLowerCase()) ||
-        customerName.toLowerCase().includes(s.customerName.toLowerCase())
-    );
+    const targetDaftung = currentState.daftungs.find((d) => d.id === daftungId);
+    const normCustName = (customerName || '').trim().toLowerCase();
+    const matchedSurvey =
+      currentState.surveys.find(
+        (s) => s.id === daftungId || (!!targetDaftung?.surveyId && s.id === targetDaftung.surveyId)
+      ) ||
+      (normCustName
+        ? currentState.surveys.find((s) => s.customerName.trim().toLowerCase() === normCustName)
+        : undefined);
 
     // Hitung Material murni dari data survey (HANYA Kelompok Material fisik yang diambil di Gudang PLN)
     let p1Materials: WoMaterialItem[] = [];
     let p2Materials: WoMaterialItem[] = [];
+    let tiangRabMaterials: WoMaterialItem[] = [];
     // Hitung Kelompok Jasa murni dari data survey untuk monitoring progres fisik konstruksi
     let p1JasaItems: WoJasaItem[] = [];
     let p2JasaItems: WoJasaItem[] = [];
+    let tiangRabJasa: WoJasaItem[] = [];
+
+    const splitTiangToSeparateWo = Boolean(customParams?.woTiang?.enabled);
+
+    const buildJasaItems = (
+      rows: ReturnType<typeof calculateRabFromSurvey>,
+      prefix: string
+    ): WoJasaItem[] => {
+      const totalVal = rows.reduce((acc, r) => acc + r.rencanaVol * (r.hargaSatuan || 0), 0);
+      return rows.map((r, idx) => {
+        const itemVal = r.rencanaVol * (r.hargaSatuan || 0);
+        const bobot =
+          totalVal > 0
+            ? Math.round((itemVal / totalVal) * 1000) / 10
+            : rows.length > 0
+            ? Math.round((100 / rows.length) * 10) / 10
+            : 0;
+        return {
+          id: r.id || `${prefix}-jsa-${idx + 1}`,
+          kode: r.kode || r.id,
+          subKategori: r.subSection,
+          deskripsi: r.desc,
+          qtyTarget: r.rencanaVol,
+          qtyRealisasi: 0,
+          unit: r.sat || 'kms',
+          hargaSatuan: r.hargaSatuan,
+          bobotPersen: bobot,
+          progresPersen: 0,
+        };
+      });
+    };
+
+    const mapMaterialRows = (rows: ReturnType<typeof calculateRabFromSurvey>): WoMaterialItem[] =>
+      rows.map((r) => ({
+        material: r.desc,
+        qtyReksis: r.rencanaVol,
+        qtyAllocated: r.rencanaVol,
+        unit: r.sat || 'Buah',
+        kategori: r.subSection || r.section || 'KELOMPOK MATERIAL',
+        hargaSatuan: r.hargaSatuan,
+        kode: r.kode,
+      }));
 
     // Survey tanpa tiang tetap dihitung (mis. hanya mutasi trafo / gardu / box APP).
     if (matchedSurvey) {
       const p1Rab = calculateRabFromSurvey(matchedSurvey, 'paket1', currentState.customKhsPrices);
-      p1Materials = p1Rab
-        .filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL')
-        .map((r) => ({
-          material: r.desc,
-          qtyReksis: r.rencanaVol,
-          qtyAllocated: r.rencanaVol,
-          unit: r.sat || 'Buah',
-          kategori: r.subSection || r.section || 'KELOMPOK MATERIAL',
-          hargaSatuan: r.hargaSatuan,
-          kode: r.kode,
-        }));
-
-      const p1RawJasa = p1Rab.filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'JASA');
-      const p1TotalJasaVal = p1RawJasa.reduce((acc, r) => acc + (r.rencanaVol * (r.hargaSatuan || 0)), 0);
-      p1JasaItems = p1RawJasa.map((r, idx) => {
-        const itemVal = r.rencanaVol * (r.hargaSatuan || 0);
-        const bobot = p1TotalJasaVal > 0 
-          ? Math.round((itemVal / p1TotalJasaVal) * 1000) / 10 
-          : (p1RawJasa.length > 0 ? Math.round((100 / p1RawJasa.length) * 10) / 10 : 0);
-        return {
-          id: r.id || `p1-jsa-${idx + 1}`,
-          kode: r.kode || r.id,
-          subKategori: r.subSection,
-          deskripsi: r.desc,
-          qtyTarget: r.rencanaVol,
-          qtyRealisasi: 0,
-          unit: r.sat || 'kms',
-          hargaSatuan: r.hargaSatuan,
-          bobotPersen: bobot,
-          progresPersen: 0,
-        };
-      });
-
       const p2Rab = calculateRabFromSurvey(matchedSurvey, 'paket2', currentState.customKhsPrices);
-      p2Materials = p2Rab
-        .filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL')
-        .map((r) => ({
-          material: r.desc,
-          qtyReksis: r.rencanaVol,
-          qtyAllocated: r.rencanaVol,
-          unit: r.sat || 'Buah',
-          kategori: r.subSection || r.section || 'KELOMPOK MATERIAL',
-          hargaSatuan: r.hargaSatuan,
-          kode: r.kode,
-        }));
 
-      const p2RawJasa = p2Rab.filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'JASA');
-      const p2TotalJasaVal = p2RawJasa.reduce((acc, r) => acc + (r.rencanaVol * (r.hargaSatuan || 0)), 0);
-      p2JasaItems = p2RawJasa.map((r, idx) => {
-        const itemVal = r.rencanaVol * (r.hargaSatuan || 0);
-        const bobot = p2TotalJasaVal > 0 
-          ? Math.round((itemVal / p2TotalJasaVal) * 1000) / 10 
-          : (p2RawJasa.length > 0 ? Math.round((100 / p2RawJasa.length) * 10) / 10 : 0);
-        return {
-          id: r.id || `p2-jsa-${idx + 1}`,
-          kode: r.kode || r.id,
-          subKategori: r.subSection,
-          deskripsi: r.desc,
-          qtyTarget: r.rencanaVol,
-          qtyRealisasi: 0,
-          unit: r.sat || 'kms',
-          hargaSatuan: r.hargaSatuan,
-          bobotPersen: bobot,
-          progresPersen: 0,
-        };
-      });
+      const p1AllMatRows = p1Rab.filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL');
+      const p1AllJasaRows = p1Rab.filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'JASA');
+      const p2AllMatRows = p2Rab.filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL');
+      const p2AllJasaRows = p2Rab.filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'JASA');
+
+      // Bila WO Tiang diaktifkan, pisahkan baris tiang murni (isTiangRabRow) ke WO Tiang agar tidak double-count
+      p1Materials = mapMaterialRows(splitTiangToSeparateWo ? p1AllMatRows.filter((r) => !isTiangRabRow(r)) : p1AllMatRows);
+      p1JasaItems = buildJasaItems(splitTiangToSeparateWo ? p1AllJasaRows.filter((r) => !isTiangRabRow(r)) : p1AllJasaRows, 'p1');
+      p2Materials = mapMaterialRows(splitTiangToSeparateWo ? p2AllMatRows.filter((r) => !isTiangRabRow(r)) : p2AllMatRows);
+      p2JasaItems = buildJasaItems(splitTiangToSeparateWo ? p2AllJasaRows.filter((r) => !isTiangRabRow(r)) : p2AllJasaRows, 'p2');
+
+      const tiangMatRows = [...p1AllMatRows, ...p2AllMatRows].filter((r) => isTiangRabRow(r));
+      const tiangJasaRows = [...p1AllJasaRows, ...p2AllJasaRows].filter((r) => isTiangRabRow(r));
+      tiangRabMaterials = mapMaterialRows(tiangMatRows);
+      tiangRabJasa = buildJasaItems(tiangJasaRows, 'tb');
     }
 
     if (customParams) {
@@ -1051,9 +1211,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       const finalJumlahKabel = customParams?.technicalData?.jumlahKabelNaik || matchedSurvey?.jumlahKabelNaik;
 
       if (customParams.paket1?.enabled) {
+        const p1No = assignUniqueWoNo(customParams.paket1.noWorkOrder, 'P1');
         newWos.push({
-          id: customParams.paket1.noWorkOrder || '537.10.WO.2026',
-          noWorkOrder: customParams.paket1.noWorkOrder || '537.10.WO.2026',
+          id: p1No,
+          noWorkOrder: p1No,
           customerName: finalCustomerName,
           idpel: finalIdpel,
           daya: finalDaya,
@@ -1077,9 +1238,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           supervisor1: customParams.paket1.pengawas1 || 'Hasian Sitorus (TC Lola Konstruksi)',
           supervisor2: customParams.paket1.pengawas2 || 'Daud Febrizer (TL Teknik ULP Rangkasbitung)',
           progress: 0,
-          status: 'Draf',
-          approvalStatus: 'DRAFT',
+          status: 'Menunggu Persetujuan Asman',
+          approvalStatus: 'PENDING',
           appliedAt: nowStr,
+          submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
           approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
@@ -1096,9 +1258,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       }
 
       if (customParams.paket2?.enabled) {
+        const p2No = assignUniqueWoNo(customParams.paket2.noWorkOrder, 'P2');
         newWos.push({
-          id: customParams.paket2.noWorkOrder || '538.10.WO.2026',
-          noWorkOrder: customParams.paket2.noWorkOrder || '538.10.WO.2026',
+          id: p2No,
+          noWorkOrder: p2No,
           customerName: finalCustomerName,
           idpel: finalIdpel,
           daya: finalDaya,
@@ -1122,9 +1285,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           supervisor1: customParams.paket2.pengawas1 || 'Winnetou Chandra Sadli (Officer Kinerja Konstruksi)',
           supervisor2: customParams.paket2.pengawas2 || '',
           progress: 0,
-          status: 'Draf',
-          approvalStatus: 'DRAFT',
+          status: 'Menunggu Persetujuan Asman',
+          approvalStatus: 'PENDING',
           appliedAt: nowStr,
+          submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
           approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
@@ -1141,28 +1305,13 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       }
 
       if (customParams.woTiang?.enabled) {
-        let tiangMaterials = customParams.woTiang.materials || [...p1Materials, ...p2Materials].filter(
-          (m) => m.material.toLowerCase().includes('tiang') || m.kategori?.toLowerCase().includes('tiang')
-        );
-        if (tiangMaterials.length === 0) {
-          tiangMaterials = [
-            { kode: "M-TNG-9-200", material: "Tiang Beton 9 Meter / 200 daN", kategori: "TIANG BETON", qtyReksis: 2, qtyAllocated: 2, qtyReserved: 0, qtyTaken: 0, qtyInstalled: 0, qtyReturned: 0, isTaken: false, unit: "Batang" },
-            { kode: "M-TNG-12-350", material: "Tiang Beton 12 Meter / 350 daN", kategori: "TIANG BETON", qtyReksis: 1, qtyAllocated: 1, qtyReserved: 0, qtyTaken: 0, qtyInstalled: 0, qtyReturned: 0, isTaken: false, unit: "Batang" },
-          ];
-        }
-        let tiangJasa = customParams.woTiang.jasaItems || [...p1JasaItems, ...p2JasaItems].filter(
-          (j) => j.deskripsi.toLowerCase().includes('tiang')
-        );
-        if (tiangJasa.length === 0) {
-          tiangJasa = [
-            { kode: "JSA-TNG-09", deskripsi: "Pendirian & Penanaman Tiang Beton 9 Meter", qtyTarget: 2, qtyRealisasi: 0, unit: "btg", bobotPersen: 60, progresPersen: 0 },
-            { kode: "JSA-TNG-12", deskripsi: "Pendirian & Penanaman Tiang Beton 12 Meter", qtyTarget: 1, qtyRealisasi: 0, unit: "btg", bobotPersen: 40, progresPersen: 0 },
-          ];
-        }
+        const tiangMaterials = customParams.woTiang.materials || tiangRabMaterials;
+        const tiangJasa = customParams.woTiang.jasaItems || tiangRabJasa;
 
+        const tbNo = assignUniqueWoNo(customParams.woTiang.noWorkOrder, 'TB');
         newWos.push({
-          id: customParams.woTiang.noWorkOrder || '003.11.WO.TB.2026',
-          noWorkOrder: customParams.woTiang.noWorkOrder || '003.11.WO.TB.2026',
+          id: tbNo,
+          noWorkOrder: tbNo,
           customerName: finalCustomerName,
           idpel: finalIdpel,
           daya: finalDaya,
@@ -1188,9 +1337,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           supervisor1: customParams.woTiang.pengawas1 || 'Hasian Sitorus (TC Lola Konstruksi)',
           supervisor2: customParams.woTiang.pengawas2 || '',
           progress: 0,
-          status: 'Draf',
-          approvalStatus: 'DRAFT',
+          status: 'Menunggu Persetujuan Asman',
+          approvalStatus: 'PENDING',
           appliedAt: nowStr,
+          submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
           approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
@@ -1218,9 +1368,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           supervisor1: 'Hasian Sitorus (TC Lola Konstruksi)',
           supervisor2: 'Daud Febrizer (TL Teknik ULP Rangkasbitung)',
           progress: 0,
-          status: 'Draf',
-          approvalStatus: 'DRAFT',
+          status: 'Menunggu Persetujuan Asman',
+          approvalStatus: 'PENDING',
           appliedAt: nowStr,
+          submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
           approverName: 'WEGIG DIDIK KURNIAWAN',
@@ -1241,9 +1392,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           supervisor1: 'Winnetou Chandra Sadli (Officer Kinerja Konstruksi)',
           supervisor2: '',
           progress: 0,
-          status: 'Draf',
-          approvalStatus: 'DRAFT',
+          status: 'Menunggu Persetujuan Asman',
+          approvalStatus: 'PENDING',
           appliedAt: nowStr,
+          submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
           approverName: 'WEGIG DIDIK KURNIAWAN',
@@ -1258,15 +1410,28 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     }
 
     const count = newWos.length;
+    if (count === 0) {
+      get().showToast('⚠ Tidak ada paket pekerjaan yang diaktifkan untuk penerbitan Work Order.');
+      return false;
+    }
     const woLabels = newWos.map((w) => w.id).join(' & ');
-    const oldWoIds = get().workOrders.filter((w) => w.daftungId === daftungId).map((w) => w.id);
+    // Hanya WO yang memang boleh digantikan (ditolak / draf, atau nomornya sama persis).
+    // WO yang sudah disetujui / berjalan milik pelanggan yang sama TIDAK boleh terhapus.
+    const newIds = new Set(newWos.map((w) => w.id));
+    const bolehDigantikan = (w: WorkOrderRecord) =>
+      w.daftungId === daftungId &&
+      (newIds.has(w.id) ||
+        w.status === 'Dikembalikan' ||
+        w.status === 'Draf' ||
+        w.approvalStatus === 'REJECTED' ||
+        w.approvalStatus === 'DRAFT');
+    const oldWoIds = get().workOrders.filter(bolehDigantikan).map((w) => w.id);
 
     set((state) => ({
-      // Jika sebelumnya pernah ada WO untuk daftung ini (misal ditolak/dikembalikan), hanya gantikan transaksi WO terkait
       reservationTransactions: state.reservationTransactions.filter((tx) => !oldWoIds.includes(tx.woId)),
       vendorPickupTransactions: state.vendorPickupTransactions.filter((tx) => !oldWoIds.includes(tx.woId)),
 
-      workOrders: [...newWos, ...state.workOrders.filter((w) => w.daftungId !== daftungId)],
+      workOrders: [...newWos, ...state.workOrders.filter((w) => !bolehDigantikan(w))],
       daftungs: state.daftungs.map((d) => 
         d.id === daftungId 
           ? { ...d, woIssued: `${count} Diajukan ke Asman`, status: 'Menunggu Approval' as const, rejectionReason: undefined } 
@@ -1276,6 +1441,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     }));
     get().addAudit(`Permohonan Apply WO Daftung ${daftungId} berhasil dibuat (${count} WO: ${woLabels}), menunggu persetujuan Asman`, daftungId, 'Work Order');
     get().showToast(`✓ Permohonan ${count} Work Order (${woLabels}) berhasil diajukan. Menunggu persetujuan Asman Konstruksi.`);
+    return true;
   },
 
   approveWorkOrder: (id, approverData) => {
@@ -1313,28 +1479,17 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     set((state) => {
       const targetWo = state.workOrders.find((w) => w.id === id);
       targetDaftungId = targetWo?.daftungId;
-
-      const updatedWos = state.workOrders.map((w) => {
-        if (w.id === id) {
-          return {
-            ...w,
-            status: 'Konstruksi' as const,
-            approvalStatus: 'APPROVED' as const,
-            approvedAt: nowStr,
-            approverName: approverData?.name || w.approverName || 'WEGIG DIDIK KURNIAWAN',
-            approverRole: approverData?.role || w.approverRole || 'ASMAN KONSTRUKSI',
-            approverSignature: approverData?.signature || w.approverSignature,
-            catatan: approverData?.catatan || w.catatan,
-          };
-        }
-        return w;
-      });
+      const targetSurveyId = targetWo?.surveyId || targetDaftungId;
 
       // Sinkronkan status Daftung atau daftarkan otomatis ke Daftung resmi jika belum ada
       let updatedDaftungs = [...state.daftungs];
       const existingDf = state.daftungs.find(
-        (d) => (targetDaftungId && d.id === targetDaftungId) || (targetWo && d.idpel === targetWo.idpel)
+        (d) =>
+          (!!targetDaftungId && (d.id === targetDaftungId || d.surveyId === targetDaftungId)) ||
+          (!!targetSurveyId && d.surveyId === targetSurveyId)
       );
+
+      let resolvedDfId = existingDf?.id || targetDaftungId;
 
       if (existingDf) {
         updatedDaftungs = updatedDaftungs.map((d) => {
@@ -1343,30 +1498,60 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
               ...d,
               status: 'WO Terbit' as const,
               woIssued: 'WO Terbit',
+              rejectionReason: undefined,
             };
           }
           return d;
         });
       } else if (targetWo) {
-        const matchedSrv = state.surveys.find((s) => s.idpel === targetWo.idpel || s.id === targetWo.daftungId);
+        const matchedSrv = state.surveys.find((s) => s.id === targetWo.surveyId || s.id === targetWo.daftungId);
         const newDfId = generateDaftungId(updatedDaftungs);
+        resolvedDfId = newDfId;
         const newDaftungItem: DaftungRecord = {
           id: newDfId,
-          idpel: targetWo.idpel,
+          idpel: targetWo.idpel || '',
           customerName: targetWo.customerName,
-          source: targetWo.id,
+          source: matchedSrv ? `REKSIS dari ${matchedSrv.id}` : targetWo.id,
           woIssued: 'WO Terbit',
-          nidi: true,
-          slo: true,
+          nidi: Boolean(matchedSrv?.nidi ?? true),
+          slo: Boolean(matchedSrv?.slo ?? true),
           status: 'WO Terbit',
-          surveyId: matchedSrv?.id || targetWo.daftungId,
-          daya: matchedSrv?.dayaBaru || matchedSrv?.daya || '160.000 VA',
-          tarif: matchedSrv?.tarifBaru || matchedSrv?.tarif || 'S3',
-          ulp: matchedSrv?.ulp || 'UP3 Banten Selatan',
-          location: matchedSrv?.location || 'Wilayah Kerja UP3 Banten Selatan',
+          surveyId: matchedSrv?.id || targetWo.surveyId || targetWo.daftungId,
+          daya: matchedSrv?.dayaBaru || matchedSrv?.daya || targetWo.daya || '-',
+          tarif: matchedSrv?.tarifBaru || matchedSrv?.tarif || targetWo.tarif || '-',
+          ulp: matchedSrv?.ulp || targetWo.ulp || 'UP3 Banten Selatan',
+          location: matchedSrv?.location || targetWo.location || 'Wilayah Kerja UP3 Banten Selatan',
         };
         updatedDaftungs = [newDaftungItem, ...updatedDaftungs];
       }
+
+      const updatedWos = state.workOrders.map((w) => {
+        const isSameCustomerGroup =
+          w.id === id ||
+          (!!targetSurveyId && (w.surveyId === targetSurveyId || w.daftungId === targetSurveyId));
+        if (w.id === id) {
+          return {
+            ...w,
+            daftungId: resolvedDfId || w.daftungId,
+            status: 'Konstruksi' as const,
+            approvalStatus: 'APPROVED' as const,
+            rejectionReason: undefined,
+            approvedAt: nowStr,
+            approverName: approverData?.name || w.approverName || 'WEGIG DIDIK KURNIAWAN',
+            approverRole: approverData?.role || w.approverRole || 'ASMAN KONSTRUKSI',
+            approverSignature: approverData?.signature || w.approverSignature,
+            catatan: approverData?.catatan || w.catatan,
+          };
+        }
+        // Tautkan juga WO saudara dari survey yang sama ke Daftung resmi yang baru dibuat
+        if (isSameCustomerGroup && resolvedDfId && w.daftungId !== resolvedDfId) {
+          return {
+            ...w,
+            daftungId: resolvedDfId,
+          };
+        }
+        return w;
+      });
 
       return {
         workOrders: updatedWos,
@@ -1381,6 +1566,9 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
   rejectWorkOrder: (id, reason) => {
     set((state) => {
+      const targetWo = state.workOrders.find((w) => w.id === id);
+      const targetDaftungId = targetWo?.daftungId;
+
       const updatedWos = state.workOrders.map((w) => {
         if (w.id === id) {
           return {
@@ -1393,8 +1581,27 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
         return w;
       });
 
+      // Sinkronkan status Daftung jika ada (hanya ubah ke Perlu Revisi bila tidak ada WO saudara lain yang sudah APPROVED)
+      let updatedDaftungs = state.daftungs;
+      if (targetDaftungId) {
+        const hasOtherApproved = updatedWos.some(
+          (w) =>
+            w.id !== id &&
+            (w.daftungId === targetDaftungId || (!!targetWo?.surveyId && w.surveyId === targetWo.surveyId)) &&
+            w.approvalStatus === 'APPROVED'
+        );
+        if (!hasOtherApproved) {
+          updatedDaftungs = updatedDaftungs.map((d) =>
+            d.id === targetDaftungId || (!!targetWo?.surveyId && d.surveyId === targetWo.surveyId)
+              ? { ...d, status: 'Perlu Revisi' as const, rejectionReason: reason, woIssued: 'Ditolak Asman' }
+              : d
+          );
+        }
+      }
+
       return {
         workOrders: updatedWos,
+        daftungs: updatedDaftungs,
       };
     });
 
@@ -1404,6 +1611,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
   resubmitWorkOrder: (id, updates) => {
     set((state) => {
+      const targetWo = state.workOrders.find((w) => w.id === id);
       const updatedWos = state.workOrders.map((w) => {
         if (w.id === id) {
           return {
@@ -1411,14 +1619,32 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
             ...updates,
             status: 'Menunggu Persetujuan Asman' as const,
             approvalStatus: 'PENDING' as const,
+            rejectionReason: undefined,
             appliedAt: new Date().toISOString(),
           };
         }
         return w;
       });
 
+      const updatedDaftungs = state.daftungs.map((d) => {
+        if (
+          targetWo &&
+          (d.id === targetWo.daftungId || (!!targetWo.surveyId && d.surveyId === targetWo.surveyId)) &&
+          d.status === 'Perlu Revisi'
+        ) {
+          return {
+            ...d,
+            status: 'Menunggu Approval' as const,
+            rejectionReason: undefined,
+            woIssued: 'Menunggu Persetujuan',
+          };
+        }
+        return d;
+      });
+
       return {
         workOrders: updatedWos,
+        daftungs: updatedDaftungs,
       };
     });
 
@@ -1638,6 +1864,11 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
   reassignSupervisor: (woId, supervisorType, newSupervisorName, reason, changedBy) => {
     const nowStr = new Date().toLocaleString('id-ID');
+    const currentWo = get().workOrders.find((w) => w.id === woId);
+    const prevSupBefore =
+      supervisorType === '1'
+        ? (currentWo?.supervisor1 || currentWo?.supervisor || '—')
+        : (currentWo?.supervisor2 || '—');
     set((state) => ({
       workOrders: state.workOrders.map((w) => {
         if (w.id !== woId) return w;
@@ -1660,7 +1891,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       }),
     }));
     get().addAudit(
-      `${changedBy} MENGALIHKAN Pengawas ${supervisorType} WO ${woId} dari "${supervisorType === '1' ? (get().workOrders.find(w => w.id === woId)?.supervisor1 || '—') : (get().workOrders.find(w => w.id === woId)?.supervisor2 || '—')}" ke "${newSupervisorName}" — Alasan: ${reason}`,
+      `${changedBy} MENGALIHKAN Pengawas ${supervisorType} WO ${woId} dari "${prevSupBefore}" ke "${newSupervisorName}" — Alasan: ${reason}`,
       woId,
       'Work Order'
     );
@@ -1700,20 +1931,45 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
   reserveMaterialWo: (woId, reservationNumber, reservationDate, updatedMaterials, isHold, holdReason, notes, reservationNumberNonStock) => {
     const targetWo = get().workOrders.find((w) => w.id === woId);
+    if (!targetWo) return;
+    if (targetWo.approvalStatus && targetWo.approvalStatus !== 'APPROVED') {
+      get().showToast(`⚠️ WO ${woId} belum disetujui Asman — reservasi material tidak dapat diterbitkan.`);
+      return;
+    }
     const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-    const trxId = `TRX-RES-${Date.now().toString().slice(-6)}`;
+    const trxId = makeUniqueId('TRX-RES', get().reservationTransactions.map((t) => t.id), 6);
+
+    // Pertahankan field pengambilan/verifikasi/realisasi dari state WO eksisting agar tidak pernah tertimpa
+    const prevMatsMap = new Map((targetWo.materials || []).map((pm) => [pm.material, pm]));
+    const matsToRecord = (updatedMaterials || targetWo.materials || []).map((m) => {
+      const prev = prevMatsMap.get(m.material);
+      if (!prev) return m;
+      return {
+        ...prev,
+        ...m,
+        qtyTaken: m.qtyTaken !== undefined ? m.qtyTaken : prev.qtyTaken,
+        qtyTakenSap: m.qtyTakenSap !== undefined ? m.qtyTakenSap : prev.qtyTakenSap,
+        qtyTakenNonSap: m.qtyTakenNonSap !== undefined ? m.qtyTakenNonSap : prev.qtyTakenNonSap,
+        isTaken: m.isTaken !== undefined ? m.isTaken : prev.isTaken,
+        takenAt: m.takenAt !== undefined ? m.takenAt : prev.takenAt,
+        isVerified: m.isVerified !== undefined ? m.isVerified : prev.isVerified,
+        verificationNote: m.verificationNote !== undefined ? m.verificationNote : prev.verificationNote,
+        qtyInstalled: m.qtyInstalled !== undefined ? m.qtyInstalled : prev.qtyInstalled,
+        qtyReturned: m.qtyReturned !== undefined ? m.qtyReturned : prev.qtyReturned,
+        vendorNotes: m.vendorNotes !== undefined ? m.vendorNotes : prev.vendorNotes,
+      };
+    });
 
     // Buat histori transaksi reservasi pengawas
-    const matsToRecord = updatedMaterials || targetWo?.materials || [];
     const newTrx: ReservationTransaction = {
       id: trxId,
       woId,
-      noWorkOrder: targetWo?.noWorkOrder || woId,
+      noWorkOrder: targetWo.noWorkOrder || woId,
       date: reservationDate || nowStr,
-      supervisorName: targetWo?.supervisor || 'Pengawas Lapangan',
-      vendorName: targetWo?.vendor || 'Vendor Rekanan',
-      customerName: targetWo?.customerName || '-',
-      category: targetWo?.category || 'WO',
+      supervisorName: targetWo.supervisor || 'Pengawas Lapangan',
+      vendorName: targetWo.vendor || 'Vendor Rekanan',
+      customerName: targetWo.customerName || '-',
+      category: targetWo.category || 'WO',
       reservationNumberStock: reservationNumber || undefined,
       reservationNumberNonStock: reservationNumberNonStock || undefined,
       notes: notes,
@@ -1741,49 +1997,84 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       }),
     };
 
-    set((state) => ({
-      workOrders: state.workOrders.map((w) => {
-        if (w.id !== woId) return w;
-        const finalMats = updatedMaterials || w.materials || [];
-        const hasAnySapRes = finalMats.some((m) => (m.qtyReservedSap || 0) > 0);
-        const hasAnyNonSapRes = finalMats.some((m) => (m.qtyReservedNonSap || 0) > 0);
-        const finalResNo = reservationNumber || (hasAnySapRes ? w.reservationNumber : undefined) || undefined;
-        const finalResNoNonStock = reservationNumberNonStock || (hasAnyNonSapRes ? w.reservationNumberNonStock : undefined) || undefined;
-        const primaryResNo = finalResNo || finalResNoNonStock || `RES/UP3-BTS/${new Date().getFullYear()}/${woId.split('.').pop() || '001'}`;
+    set((state) => {
+      // Sinkronkan qtyAlokasi & qtySisa di gudang berdasarkan delta sisa reservasi SAP yang belum diambil
+      const updatedStocks = [...state.stocks];
+      const prevMats = targetWo.materials || [];
+      for (const m of matsToRecord) {
+        const prev = prevMats.find((pm) => pm.material === m.material);
+        const prevTakenSap = prev?.qtyTakenSap ?? 0;
+        const nextTakenSap = m.qtyTakenSap ?? prevTakenSap;
+        const prevSapTotal = prev?.qtyReservedSap ?? (prev?.stockType === 'STOK' ? (prev?.qtyReserved || 0) : 0);
+        const nextSapTotal = m.qtyReservedSap ?? (m.stockType === 'STOK' ? (m.qtyReserved || 0) : 0);
+        const prevPendingSap = (targetWo.isHold || prev?.isHold) ? 0 : Math.max(0, prevSapTotal - prevTakenSap);
+        const nextPendingSap = (isHold || m.isHold) ? 0 : Math.max(0, nextSapTotal - nextTakenSap);
+        const delta = nextPendingSap - prevPendingSap;
+        if (delta === 0) continue;
+        const idx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, m);
+        if (idx >= 0) {
+          const st = updatedStocks[idx];
+          const nextAlok = Math.max(0, st.qtyAlokasi + delta);
+          const nextSisa = Math.max(0, st.qtyFisik - nextAlok);
+          updatedStocks[idx] = {
+            ...st,
+            qtyAlokasi: nextAlok,
+            qtySisa: nextSisa,
+            status: calcStockStatus(nextSisa),
+            lastUpdatedAt: nowStr,
+          };
+        }
+      }
 
-        const isAllTaken = finalMats.length > 0 && finalMats.every((m) => !m.isHold && (m.qtyTaken || 0) >= (m.qtyAllocated || m.qtyReksis || 1));
-        const hasTakenAny = finalMats.some((m) => (m.qtyTaken || 0) > 0);
-        const nextResStatus = isHold
-          ? ('Hold' as const)
-          : isAllTaken
-          ? ('Selesai' as const)
-          : hasTakenAny
-          ? ('Siap Ambil Sebagian' as const)
-          : ('Siap Ambil' as const);
+      return {
+        stocks: updatedStocks,
+        workOrders: state.workOrders.map((w) => {
+          if (w.id !== woId) return w;
+          const finalMats = matsToRecord;
+          const hasAnySapRes = finalMats.some((m) => (m.qtyReservedSap || 0) > 0 || (m.qtyTakenSap || 0) > 0);
+          const hasAnyNonSapRes = finalMats.some((m) => (m.qtyReservedNonSap || 0) > 0 || (m.qtyTakenNonSap || 0) > 0);
+          const finalResNo = hasAnySapRes ? (reservationNumber || w.reservationNumber || undefined) : undefined;
+          const finalResNoNonStock = hasAnyNonSapRes ? (reservationNumberNonStock || w.reservationNumberNonStock || undefined) : undefined;
+          const primaryResNo = finalResNo || finalResNoNonStock || `RES/UP3-BTS/${new Date().getFullYear()}/${woId.split('.').pop() || '001'}`;
 
-        return {
-          ...w,
-          reservationNumber: finalResNo,
-          reservationNumberNonStock: finalResNoNonStock,
-          reservationDate,
-          reservationStatus: nextResStatus,
-          isHold: Boolean(isHold),
-          holdReason: isHold ? holdReason : undefined,
-          reservationNotes: notes,
-          reservationNotesNonStock: undefined,
-          materials: finalMats,
-          reservationLink: `https://promotor.pln.co.id/r/${primaryResNo.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-        };
-      }),
-      reservationTransactions: [newTrx, ...state.reservationTransactions],
-    }));
+          const nextResStatus = computeWoReservationStatus(
+            {
+              isHold: Boolean(isHold),
+              reservationNumber: finalResNo,
+              reservationNumberNonStock: finalResNoNonStock,
+            },
+            finalMats,
+            Boolean(isHold)
+          );
+
+          return {
+            ...w,
+            reservationNumber: finalResNo,
+            reservationNumberNonStock: finalResNoNonStock,
+            reservationDate,
+            reservationStatus: nextResStatus,
+            isHold: Boolean(isHold),
+            holdReason: isHold ? holdReason : undefined,
+            reservationNotes: notes,
+            reservationNotesNonStock: undefined,
+            materials: finalMats,
+            reservationLink: `https://promotor.pln.co.id/r/${primaryResNo.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+          };
+        }),
+        reservationTransactions: [newTrx, ...state.reservationTransactions],
+      };
+    });
     if (isHold) {
       get().addAudit(`Pengawas menahan (HOLD) Reservasi Material WO ${woId}: ${holdReason || '-'}`, woId, 'Reservasi Material');
       get().showToast(`⚠️ Reservasi WO ${woId} ditahan (HOLD): ${holdReason || '-'}`);
     } else {
-      const resLabel = [reservationNumber && `SAP: ${reservationNumber}`, reservationNumberNonStock && `Non-SAP: ${reservationNumberNonStock}`].filter(Boolean).join(' & ');
-      get().addAudit(`Pengawas menerbitkan Reservasi Material (${resLabel}) untuk WO ${woId}`, woId, 'Reservasi Material');
-      get().showToast(`✓ Reservasi (${resLabel}) berhasil diterbitkan. Status: Siap Ambil oleh Vendor.`);
+      const updatedWo = get().workOrders.find((w) => w.id === woId);
+      const resLabel = [
+        updatedWo?.reservationNumber && `SAP: ${updatedWo.reservationNumber}`,
+        updatedWo?.reservationNumberNonStock && `Non-SAP: ${updatedWo.reservationNumberNonStock}`,
+      ].filter(Boolean).join(' & ');
+      get().addAudit(`Pengawas menerbitkan Reservasi Material (${resLabel || '-'}) untuk WO ${woId}`, woId, 'Reservasi Material');
+      get().showToast(`✓ Reservasi (${resLabel || woId}) berhasil diterbitkan. Status: Siap Ambil oleh Vendor.`);
     }
   },
 
@@ -1798,14 +2089,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           return m;
         });
 
-        // Hitung status penahanan dan pengambilan
-        const hasUnheldToTake = updatedMats.some((m) => !m.isHold && (!m.isTaken || (m.qtyTaken || 0) === 0));
-        const hasTakenAny = updatedMats.some((m) => m.isTaken && (m.qtyTaken || 0) > 0);
-        let nextResStatus = w.reservationStatus;
-        if (hasUnheldToTake) {
-          nextResStatus = hasTakenAny ? ('Siap Ambil Sebagian' as const) : ('Siap Ambil' as const);
-        }
-
+        const nextResStatus = computeWoReservationStatus(w, updatedMats);
         return { ...w, materials: updatedMats, reservationStatus: nextResStatus };
       }),
     }));
@@ -1814,76 +2098,194 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   replaceMaterialWo: (woId, originalMaterial, replacementMaterial, qty, reason) => {
+    const targetWo = get().workOrders.find((w) => w.id === woId);
+    const origItem = (targetWo?.materials || []).find((m) => m.material === originalMaterial);
+    if (origItem && (origItem.qtyTaken || 0) > 0) {
+      get().showToast(
+        `⚠️ Material "${originalMaterial}" sudah diambil dari gudang (${origItem.qtyTaken} ${origItem.unit || 'bh'}). Gunakan mekanisme Retur TUG-10, bukan substitusi.`
+      );
+      return;
+    }
+
     const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' });
-    set((state) => ({
-      workOrders: state.workOrders.map((w) => {
-        if (w.id !== woId) return w;
-        const currentSubs = w.materialSubstitutions || [];
-        const updatedMats = (w.materials || []).map((m) => {
-          if (m.material === originalMaterial) {
-            return {
-              ...m,
-              material: replacementMaterial,
-              originalMaterialName: originalMaterial,
-              isReplaced: true,
-              qtyAllocated: qty,
-              qtyReksis: qty,
-              verificationNote: `Diganti dari ${originalMaterial}: ${reason}`,
+    set((state) => {
+      const updatedStocks = [...state.stocks];
+      const replacementStockIdx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, {
+        material: replacementMaterial,
+      });
+      const matchedStock = replacementStockIdx >= 0 ? updatedStocks[replacementStockIdx] : undefined;
+
+      // Rekonsiliasi qtyAlokasi bila item asal sudah pernah direservasi jalur SAP
+      if (targetWo && !targetWo.isHold && origItem && !origItem.isHold) {
+        const prevSapPending = Math.max(0, (origItem.qtyReservedSap || 0) - (origItem.qtyTakenSap || 0));
+        if (prevSapPending > 0) {
+          const oldIdx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, origItem);
+          if (oldIdx >= 0) {
+            const oldSt = updatedStocks[oldIdx];
+            const nextAlok = Math.max(0, oldSt.qtyAlokasi - prevSapPending);
+            const nextSisa = Math.max(0, oldSt.qtyFisik - nextAlok);
+            updatedStocks[oldIdx] = {
+              ...oldSt,
+              qtyAlokasi: nextAlok,
+              qtySisa: nextSisa,
+              status: calcStockStatus(nextSisa),
+              lastUpdatedAt: nowStr,
             };
           }
-          return m;
-        });
+          if (replacementStockIdx >= 0) {
+            const newSt = updatedStocks[replacementStockIdx];
+            const newPending = Math.min(qty, prevSapPending);
+            const nextAlok = Math.max(0, newSt.qtyAlokasi + newPending);
+            const nextSisa = Math.max(0, newSt.qtyFisik - nextAlok);
+            updatedStocks[replacementStockIdx] = {
+              ...newSt,
+              qtyAlokasi: nextAlok,
+              qtySisa: nextSisa,
+              status: calcStockStatus(nextSisa),
+              lastUpdatedAt: nowStr,
+            };
+          }
+        }
+      }
 
-        return {
-          ...w,
-          materials: updatedMats,
-          materialSubstitutions: [
-            ...currentSubs,
-            {
-              originalMaterial,
-              replacementMaterial,
-              qty,
-              reason,
-              timestamp: nowStr,
-            },
-          ],
-        };
-      }),
-    }));
+      return {
+        stocks: updatedStocks,
+        workOrders: state.workOrders.map((w) => {
+          if (w.id !== woId) return w;
+          const currentSubs = w.materialSubstitutions || [];
+          const updatedMats = (w.materials || []).map((m) => {
+            if (m.material === originalMaterial) {
+              const nextResSap = m.qtyReservedSap !== undefined ? Math.min(qty, m.qtyReservedSap) : undefined;
+              const nextResNonSap = m.qtyReservedNonSap !== undefined ? Math.min(Math.max(0, qty - (nextResSap || 0)), m.qtyReservedNonSap) : undefined;
+              const nextRes = m.qtyReserved !== undefined ? (nextResSap || 0) + (nextResNonSap || 0) : undefined;
+              return {
+                ...m,
+                material: replacementMaterial,
+                kode: matchedStock?.code || m.kode,
+                unit: matchedStock?.unit || m.unit,
+                originalMaterialName: originalMaterial,
+                isReplaced: true,
+                qtyAllocated: qty,
+                qtyReksis: qty,
+                qtyReservedSap: nextResSap,
+                qtyReservedNonSap: nextResNonSap,
+                qtyReserved: nextRes,
+                verificationNote: `Diganti dari ${originalMaterial}: ${reason}`,
+              };
+            }
+            return m;
+          });
+
+          return {
+            ...w,
+            materials: updatedMats,
+            materialSubstitutions: [
+              ...currentSubs,
+              {
+                originalMaterial,
+                replacementMaterial,
+                qty,
+                reason,
+                timestamp: nowStr,
+              },
+            ],
+          };
+        }),
+      };
+    });
     get().addAudit(`Pengawas mengganti material ${originalMaterial} -> ${replacementMaterial} (Qty: ${qty}) untuk WO ${woId}`, woId, 'Reservasi Material');
     get().showToast(`✓ Material berhasil diganti menjadi ${replacementMaterial}`);
   },
 
   holdMaterialWo: (woId, holdReason) => {
-    set((state) => ({
-      workOrders: state.workOrders.map((w) => {
-        if (w.id !== woId) return w;
-        return {
-          ...w,
-          reservationStatus: 'Hold' as const,
-          isHold: true,
-          holdReason,
-        };
-      }),
-    }));
+    const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+    set((state) => {
+      const targetWo = state.workOrders.find((w) => w.id === woId);
+      const updatedStocks = [...state.stocks];
+      // Lepaskan sementara alokasi sisa SAP yang belum diambil selama WO di-HOLD
+      if (targetWo && !targetWo.isHold) {
+        for (const m of targetWo.materials || []) {
+          if (m.isHold) continue;
+          const pendingSap = Math.max(0, (m.qtyReservedSap || 0) - (m.qtyTakenSap || 0));
+          if (pendingSap <= 0) continue;
+          const idx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, m);
+          if (idx >= 0) {
+            const st = updatedStocks[idx];
+            const nextAlok = Math.max(0, st.qtyAlokasi - pendingSap);
+            const nextSisa = Math.max(0, st.qtyFisik - nextAlok);
+            updatedStocks[idx] = {
+              ...st,
+              qtyAlokasi: nextAlok,
+              qtySisa: nextSisa,
+              status: calcStockStatus(nextSisa),
+              lastUpdatedAt: nowStr,
+            };
+          }
+        }
+      }
+      return {
+        stocks: updatedStocks,
+        workOrders: state.workOrders.map((w) => {
+          if (w.id !== woId) return w;
+          return {
+            ...w,
+            reservationStatus: 'Hold' as const,
+            isHold: true,
+            holdReason,
+          };
+        }),
+      };
+    });
     get().addAudit(`Pengawas menahan (HOLD) WO ${woId}: ${holdReason}`, woId, 'Reservasi Material');
     get().showToast(`⚠️ WO ${woId} berstatus HOLD: ${holdReason}`);
   },
 
   unholdMaterialWo: (woId) => {
-    set((state) => ({
-      workOrders: state.workOrders.map((w) => {
-        if (w.id !== woId) return w;
-        return {
-          ...w,
-          reservationStatus: 'Siap Ambil' as const,
-          isHold: false,
-          holdReason: undefined,
-        };
-      }),
-    }));
+    const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+    set((state) => {
+      const targetWo = state.workOrders.find((w) => w.id === woId);
+      const updatedStocks = [...state.stocks];
+      if (targetWo && targetWo.isHold) {
+        for (const m of targetWo.materials || []) {
+          if (m.isHold) continue;
+          const pendingSap = Math.max(0, (m.qtyReservedSap || 0) - (m.qtyTakenSap || 0));
+          if (pendingSap <= 0) continue;
+          const idx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, m);
+          if (idx >= 0) {
+            const st = updatedStocks[idx];
+            const nextAlok = Math.max(0, st.qtyAlokasi + pendingSap);
+            const nextSisa = Math.max(0, st.qtyFisik - nextAlok);
+            updatedStocks[idx] = {
+              ...st,
+              qtyAlokasi: nextAlok,
+              qtySisa: nextSisa,
+              status: calcStockStatus(nextSisa),
+              lastUpdatedAt: nowStr,
+            };
+          }
+        }
+      }
+      return {
+        stocks: updatedStocks,
+        workOrders: state.workOrders.map((w) => {
+          if (w.id !== woId) return w;
+          const nextStatus = computeWoReservationStatus(
+            { ...w, isHold: false },
+            w.materials || [],
+            false
+          );
+          return {
+            ...w,
+            reservationStatus: nextStatus,
+            isHold: false,
+            holdReason: undefined,
+          };
+        }),
+      };
+    });
+    const refreshed = get().workOrders.find((w) => w.id === woId);
     get().addAudit(`Pengawas membuka status HOLD WO ${woId}`, woId, 'Reservasi Material');
-    get().showToast(`✓ WO ${woId} telah dibuka dari HOLD (Siap Ambil)`);
+    get().showToast(`✓ WO ${woId} telah dibuka dari HOLD (${refreshed?.reservationStatus || 'Siap Ambil'})`);
   },
 
   vendorConfirmMaterialTaken: (
@@ -1899,7 +2301,16 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   ) => {
     const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
     const targetWo = get().workOrders.find((w) => w.id === woId);
-    const pkpTrxId = `TRX-PKP-${Date.now().toString().slice(-6)}`;
+    if (!targetWo) return;
+    if (targetWo.isHold || targetWo.reservationStatus === 'Hold') {
+      get().showToast(`⚠️ Pengambilan ditolak: WO ${woId} sedang berstatus HOLD oleh Pengawas.`);
+      return;
+    }
+    if (targetWo.progressJasaLocked || targetWo.status === 'Closeout') {
+      get().showToast(`🔒 WO ${woId} sudah Closeout — pengambilan material baru terkunci.`);
+      return;
+    }
+    const pkpTrxId = makeUniqueId('TRX-PKP', get().vendorPickupTransactions.map((t) => t.id), 6);
 
     const sjList: string[] = (Array.isArray(photoUrl)
       ? photoUrl
@@ -1910,7 +2321,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     );
 
     const allBatchItems = materialsTaken.map((t) => {
-      const orig = (targetWo?.materials || []).find((m) => m.material === t.material);
+      const orig = (targetWo.materials || []).find((m) => m.material === t.material);
       const isTiang = (orig?.kategori || '').toUpperCase().includes('TIANG') ||
         t.material.toLowerCase().includes('pole;concrete') ||
         t.material.toLowerCase().startsWith('tiang beton') ||
@@ -1935,157 +2346,196 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     });
 
     // Hanya catat material yang benar-benar diambil pada batch Surat Jalan ini (qtyTakenCurrent > 0).
-    // Jika semua 0 (mis. hanya edit nomor SJ tanpa tambah volume), fallback ke item yang sudah pernah diambil.
+    // Jika semua 0 (mis. hanya edit metadata SJ yang sudah ada), pertahankan item SJ eksisting tanpa potong stok 2x!
     const activeBatchItems = allBatchItems.filter((it) => it.qtyTakenCurrent > 0);
+    const existingSameTx = get().vendorPickupTransactions.find(
+      (tx) => tx.woId === woId && tx.suratJalanNumber === sjNumber
+    );
     const trxItems = activeBatchItems.length > 0
       ? activeBatchItems
+      : existingSameTx?.items && existingSameTx.items.length > 0
+      ? existingSameTx.items
       : allBatchItems
           .filter((it) => it.totalTakenAccumulated > 0)
           .map((it) => ({ ...it, qtyTakenCurrent: it.totalTakenAccumulated }));
 
     const newPickupTrx: VendorPickupTransaction = {
-      id: pkpTrxId,
+      id: existingSameTx?.id || pkpTrxId,
       woId,
-      noWorkOrder: targetWo?.noWorkOrder || woId,
+      noWorkOrder: targetWo.noWorkOrder || woId,
       date: sjDate || nowStr,
-      vendorName: targetWo?.vendor || 'Vendor Rekanan',
-      supervisorName: targetWo?.supervisor || 'Pengawas Lapangan',
-      customerName: targetWo?.customerName || '-',
+      vendorName: targetWo.vendor || 'Vendor Rekanan',
+      supervisorName: targetWo.supervisor || 'Pengawas Lapangan',
+      customerName: targetWo.customerName || '-',
       suratJalanNumber: sjNumber,
-      reservationNumber: reservationNumber !== undefined ? reservationNumber : targetWo?.reservationNumber,
-      giNumber: giNumber !== undefined ? giNumber : targetWo?.giNumber,
+      reservationNumber: reservationNumber !== undefined ? reservationNumber : targetWo.reservationNumber,
+      giNumber: giNumber !== undefined ? giNumber : targetWo.giNumber,
       suratJalanPhotos: sjList,
       notes: notes,
       items: trxItems,
     };
 
-    set((state) => ({
-      vendorPickupTransactions: [
-        newPickupTrx,
-        ...state.vendorPickupTransactions.filter(
-          (tx) => !(tx.woId === woId && tx.suratJalanNumber === sjNumber)
-        ),
-      ],
-      workOrders: state.workOrders.map((w) => {
-        if (w.id !== woId) return w;
-        const updatedMats = (w.materials || []).map((m) => {
-          const match = materialsTaken.find((t) => t.material === m.material);
-          if (m.isHold) {
-            return {
-              ...m,
-              isTaken: false,
-              qtyTaken: 0,
-            };
-          }
-          if (match) {
-            const taken = match.qtyTaken;
-            const hasTaken = taken > 0;
-            // Item yang volumenya tidak berubah di batch ini mempertahankan status verifikasi sebelumnya
-            const isUnchanged = (m.qtyTaken || 0) === taken && Boolean(m.isVerified);
-            return {
-              ...m,
-              isTaken: hasTaken,
-              qtyTaken: taken,
-              qtyTakenSap: match.qtyTakenSap !== undefined ? match.qtyTakenSap : m.qtyTakenSap,
-              qtyTakenNonSap: match.qtyTakenNonSap !== undefined ? match.qtyTakenNonSap : m.qtyTakenNonSap,
-              takenAt: hasTaken ? (m.takenAt || nowStr) : undefined,
-              isVerified: isUnchanged ? true : false,
-            };
-          }
-          return m;
-        });
+    set((state) => {
+      // Kurangi stok fisik & lepaskan alokasi HANYA untuk activeBatchItems (hindari double-deduction saat edit metadata SJ)
+      const updatedStocks = [...state.stocks];
+      for (const it of activeBatchItems) {
+        if (it.categoryType !== 'STOK' || it.qtyTakenCurrent <= 0) continue;
+        const idx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, it);
+        if (idx >= 0) {
+          const st = updatedStocks[idx];
+          const nextFisik = Math.max(0, st.qtyFisik - it.qtyTakenCurrent);
+          const nextAlok = Math.max(0, st.qtyAlokasi - it.qtyTakenCurrent);
+          const nextSisa = Math.max(0, nextFisik - nextAlok);
+          updatedStocks[idx] = {
+            ...st,
+            qtyFisik: nextFisik,
+            qtyAlokasi: nextAlok,
+            qtySisa: nextSisa,
+            status: calcStockStatus(nextSisa),
+            lastUpdatedAt: nowStr,
+          };
+        }
+      }
 
-        const hasHeld = updatedMats.some((m) => m.isHold);
-        const hasRemainingToTake = updatedMats.some((m) => {
-          if (m.isHold) return true;
-          const fullReq = m.qtyAllocated || m.qtyReksis || 1;
-          return (m.qtyTaken || 0) < fullReq;
-        });
-        const isAllTakenByVendor = !hasRemainingToTake && !hasHeld;
+      return {
+        stocks: updatedStocks,
+        vendorPickupTransactions: [
+          newPickupTrx,
+          ...state.vendorPickupTransactions.filter(
+            (tx) => !(tx.woId === woId && tx.suratJalanNumber === sjNumber)
+          ),
+        ],
+        workOrders: state.workOrders.map((w) => {
+          if (w.id !== woId) return w;
+          const updatedMats = (w.materials || []).map((m) => {
+            if (m.isHold) {
+              // Pertahankan qtyTaken dari tahap sebelumnya bila sisa item ditahan di tahap berikutnya
+              return m;
+            }
+            const match = materialsTaken.find((t) => t.material === m.material);
+            if (match) {
+              const taken = match.qtyTaken;
+              const hasTaken = taken > 0;
+              // Item yang volumenya tidak berubah di batch ini mempertahankan status verifikasi sebelumnya
+              const isUnchanged = (m.qtyTaken || 0) === taken && Boolean(m.isVerified);
+              return {
+                ...m,
+                isTaken: hasTaken,
+                qtyTaken: taken,
+                qtyTakenSap: match.qtyTakenSap !== undefined ? match.qtyTakenSap : m.qtyTakenSap,
+                qtyTakenNonSap: match.qtyTakenNonSap !== undefined ? match.qtyTakenNonSap : m.qtyTakenNonSap,
+                takenAt: hasTaken ? (m.takenAt || nowStr) : undefined,
+                isVerified: isUnchanged ? true : false,
+              };
+            }
+            return m;
+          });
 
-        const curMilestones = w.milestones || {
-          material: 0,
-          konstruksi: 0,
-          konduktor: 0,
-          gardu: 0,
-          komisioning: 0,
-          energize: 0,
-        };
-
-        // Progres material HANYA bertambah dari material yang SUDAH diverifikasi pengawas (isVerified === true)
-        const verifiedMats = updatedMats.filter((m) => m.isVerified && !m.isHold);
-        let matProgress = 0;
-        if (updatedMats.length > 0 && verifiedMats.length > 0) {
-          const hasRemainingToVerify = updatedMats.some((m) => {
-            if (m.isHold || !m.isVerified) return true;
+          const hasHeld = updatedMats.some((m) => m.isHold);
+          const hasRemainingToTake = updatedMats.some((m) => {
+            if (m.isHold) return true;
             const fullReq = m.qtyAllocated || m.qtyReksis || 1;
             return (m.qtyTaken || 0) < fullReq;
           });
-          const isAllVerifiedAndCompleted = !hasRemainingToVerify && !hasHeld;
+          const isAllTakenByVendor = !hasRemainingToTake && !hasHeld;
 
-          const totalFulfillment = updatedMats.reduce((sum, m) => {
-            if (m.isHold || !m.isVerified) return sum;
-            const fullReq = m.qtyAllocated || m.qtyReksis || 1;
-            const taken = m.qtyTaken || 0;
-            return sum + (fullReq > 0 ? Math.min(1, taken / fullReq) : 0);
-          }, 0);
-          const calculatedMatProgress = Math.round((totalFulfillment / updatedMats.length) * 100);
-          matProgress = isAllVerifiedAndCompleted ? 100 : Math.min(99, calculatedMatProgress);
-        }
+          const curMilestones = w.milestones || {
+            material: 0,
+            konstruksi: 0,
+            konduktor: 0,
+            gardu: 0,
+            komisioning: 0,
+            energize: 0,
+          };
 
-        const prevSjList = w.suratJalanList || (w.suratJalanNumber ? [{
-          suratJalanNumber: w.suratJalanNumber,
-          suratJalanDate: w.suratJalanDate || nowStr,
-          reservationNumber: w.reservationNumber,
-          giNumber: w.giNumber,
-          photos: w.suratJalanPhotos || (w.suratJalanPhoto ? [w.suratJalanPhoto] : []),
-          notes: w.vendorReceiptNotes,
-          status: w.sjVerificationStatus === 'SESUAI' ? ('SESUAI' as const) : ('BELUM_DIPERIKSA' as const),
-        }] : []);
+          // Progres material HANYA bertambah dari material yang SUDAH diverifikasi pengawas (isVerified === true)
+          const verifiedMats = updatedMats.filter((m) => m.isVerified && !m.isHold);
+          let matProgress = 0;
+          if (updatedMats.length > 0 && verifiedMats.length > 0) {
+            const hasRemainingToVerify = updatedMats.some((m) => {
+              if (m.isHold || !m.isVerified) return true;
+              const fullReq = m.qtyAllocated || m.qtyReksis || 1;
+              return (m.qtyTaken || 0) < fullReq;
+            });
+            const isAllVerifiedAndCompleted = !hasRemainingToVerify && !hasHeld;
 
-        const newSjEntry = {
-          suratJalanNumber: sjNumber,
-          suratJalanDate: sjDate || nowStr,
-          reservationNumber: reservationNumber !== undefined ? reservationNumber : w.reservationNumber,
-          giNumber: giNumber !== undefined ? giNumber : w.giNumber,
-          photos: sjList,
-          receiptPhotos: rcList,
-          notes: notes,
-          items: trxItems.map((it) => ({
-            material: it.material,
-            qtyTaken: it.qtyTakenCurrent,
-          })),
-          status: 'BELUM_DIPERIKSA' as const,
-        };
-        const updatedSjList = [newSjEntry, ...prevSjList.filter((s) => s.suratJalanNumber !== sjNumber)];
+            const totalFulfillment = updatedMats.reduce((sum, m) => {
+              if (m.isHold || !m.isVerified) return sum;
+              const fullReq = m.qtyAllocated || m.qtyReksis || 1;
+              const taken = m.qtyTaken || 0;
+              return sum + (fullReq > 0 ? Math.min(1, taken / fullReq) : 0);
+            }, 0);
+            const calculatedMatProgress = Math.round((totalFulfillment / updatedMats.length) * 100);
+            matProgress = isAllVerifiedAndCompleted ? 100 : Math.min(99, calculatedMatProgress);
+          }
 
-        const overallProgress = Math.round((matProgress + (w.progressJasa || 0)) / 2);
+          const prevSjList = w.suratJalanList || (w.suratJalanNumber ? [{
+            suratJalanNumber: w.suratJalanNumber,
+            suratJalanDate: w.suratJalanDate || nowStr,
+            reservationNumber: w.reservationNumber,
+            giNumber: w.giNumber,
+            photos: w.suratJalanPhotos || (w.suratJalanPhoto ? [w.suratJalanPhoto] : []),
+            notes: w.vendorReceiptNotes,
+            status: w.sjVerificationStatus === 'SESUAI' ? ('SESUAI' as const) : ('BELUM_DIPERIKSA' as const),
+          }] : []);
 
-        return {
-          ...w,
-          suratJalanNumber: sjNumber,
-          suratJalanDate: sjDate || nowStr,
-          suratJalanPhoto: sjList[0] || undefined,
-          suratJalanPhotos: sjList,
-          suratJalanList: updatedSjList,
-          giNumber: giNumber !== undefined ? giNumber : w.giNumber,
-          receiptPhotos: rcList,
-          vendorReceiptConfirmed: true,
-          vendorReceiptDate: nowStr,
-          vendorReceiptNotes: notes,
-          reservationStatus: isAllTakenByVendor ? ('Selesai' as const) : ('Siap Ambil Sebagian' as const),
-          ...applyWoStatus(w, 'Verifikasi SJ'),
-          sjVerificationStatus: 'BELUM_DIPERIKSA' as const,
-          materials: updatedMats,
-          progress: overallProgress,
-          progressMaterial: matProgress,
-          milestones: {
-            ...curMilestones,
-            material: matProgress,
-          },
-        };
-      }),
-    }));
+          const existingSameSj = prevSjList.find((s) => s.suratJalanNumber === sjNumber);
+          const sjItems = activeBatchItems.length > 0
+            ? activeBatchItems.map((it) => ({
+                material: it.material,
+                qtyTaken: it.qtyTakenCurrent,
+                qtyVendorClaim: it.qtyTakenCurrent,
+              }))
+            : existingSameSj?.items && existingSameSj.items.length > 0
+            ? existingSameSj.items
+            : trxItems.map((it) => ({
+                material: it.material,
+                qtyTaken: it.qtyTakenCurrent,
+                qtyVendorClaim: it.qtyTakenCurrent,
+              }));
+
+          const newSjEntry = {
+            suratJalanNumber: sjNumber,
+            suratJalanDate: sjDate || nowStr,
+            channel: (materialsTaken.find((t) => t.channel)?.channel ?? existingSameSj?.channel) as 'SAP' | 'NON_SAP' | undefined,
+            reservationNumber: reservationNumber !== undefined ? reservationNumber : w.reservationNumber,
+            giNumber: giNumber !== undefined ? giNumber : w.giNumber,
+            photos: sjList.length > 0 ? sjList : (existingSameSj?.photos || []),
+            receiptPhotos: rcList.length > 0 ? rcList : (existingSameSj?.receiptPhotos || []),
+            notes: notes,
+            items: sjItems,
+            status: 'BELUM_DIPERIKSA' as const,
+          };
+          const updatedSjList = [newSjEntry, ...prevSjList.filter((s) => s.suratJalanNumber !== sjNumber)];
+
+          const overallProgress = Math.round((matProgress + (w.progressJasa || 0)) / 2);
+
+          return {
+            ...w,
+            suratJalanNumber: sjNumber,
+            suratJalanDate: sjDate || nowStr,
+            suratJalanPhoto: sjList[0] || w.suratJalanPhoto || undefined,
+            suratJalanPhotos: sjList.length > 0 ? sjList : w.suratJalanPhotos,
+            suratJalanList: updatedSjList,
+            giNumber: giNumber !== undefined ? giNumber : w.giNumber,
+            receiptPhotos: rcList.length > 0 ? rcList : w.receiptPhotos,
+            vendorReceiptConfirmed: true,
+            vendorReceiptDate: nowStr,
+            vendorReceiptNotes: notes,
+            reservationStatus: isAllTakenByVendor ? ('Selesai' as const) : ('Siap Ambil Sebagian' as const),
+            ...applyWoStatus(w, 'Verifikasi SJ'),
+            sjVerificationStatus: 'BELUM_DIPERIKSA' as const,
+            materials: updatedMats,
+            progress: overallProgress,
+            progressMaterial: matProgress,
+            milestones: {
+              ...curMilestones,
+              material: matProgress,
+            },
+          };
+        }),
+      };
+    });
     get().addAudit(`Vendor mengonfirmasi penerimaan material & Surat Jalan ${sjNumber} (No. Reservasi: ${reservationNumber || '-'}, No. GI: ${giNumber || '-'}) untuk WO ${woId}`, woId, 'Menu Vendor');
     get().showToast(`✓ Material diterima & Surat Jalan ${sjNumber} tersimpan. Menunggu verifikasi Pengawas.`);
   },
@@ -2104,13 +2554,56 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
         }
       });
 
+      // Rekonsiliasi stok fisik gudang (SAP) secara idempoten bila fisik diterima berbeda dari klaim SJ sebelumnya
+      const updatedStocks = [...state.stocks];
+      if (targetWo) {
+        const prevSjObj = (targetWo.suratJalanList || []).find((s) => s.suratJalanNumber === targetSjNo);
+        const prevTxObj = state.vendorPickupTransactions.find(
+          (tx) => tx.woId === woId && (!targetSjNo || tx.suratJalanNumber === targetSjNo)
+        );
+        const sjIsNonSap = Boolean(
+          prevSjObj?.channel === 'NON_SAP' ||
+          (prevSjObj?.reservationNumber && targetWo.reservationNumberNonStock && prevSjObj.reservationNumber === targetWo.reservationNumberNonStock) ||
+          (targetSjNo && targetSjNo.toLowerCase().includes('nonsap'))
+        );
+
+        if (!sjIsNonSap) {
+          for (const v of verifiedMaterials) {
+            const origMat = (targetWo.materials || []).find((m) => m.material === v.material);
+            const prevSjItem = prevSjObj?.items?.find((it) => it.material === v.material);
+            const prevTxItem = prevTxObj?.items?.find((it) => it.material === v.material);
+            const prevRecorded = prevSjItem?.qtyTaken ?? prevTxItem?.qtyTakenCurrent ?? v.qtyVendorClaim ?? v.qtyTaken;
+            const unusedDelta = prevRecorded - v.qtyTaken; // >0 = dikembalikan ke stok fisik & alokasi; <0 = dipotong tambahan
+            if (unusedDelta === 0) continue;
+            const idx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, {
+              kode: origMat?.kode,
+              material: v.material,
+            });
+            if (idx >= 0) {
+              const st = updatedStocks[idx];
+              const nextFisik = Math.max(0, st.qtyFisik + unusedDelta);
+              const nextAlok = Math.max(0, st.qtyAlokasi + unusedDelta);
+              const nextSisa = Math.max(0, nextFisik - nextAlok);
+              updatedStocks[idx] = {
+                ...st,
+                qtyFisik: nextFisik,
+                qtyAlokasi: nextAlok,
+                qtySisa: nextSisa,
+                status: calcStockStatus(nextSisa),
+                lastUpdatedAt: nowStr,
+              };
+            }
+          }
+        }
+      }
+
       // 1. Update status & item fisik pada transaksi vendorPickupTransactions
       const updatedPickupTxs = state.vendorPickupTransactions.map((tx) => {
         if (tx.woId === woId && (!targetSjNo || tx.suratJalanNumber === targetSjNo)) {
           const updatedTxItems = (tx.items || []).map((it) => {
             const match = verifiedMaterials.find((v) => v.material === it.material);
             if (!match) return it;
-            const delta = match.qtyTaken - (match.qtyVendorClaim ?? it.qtyTakenCurrent);
+            const delta = match.qtyTaken - it.qtyTakenCurrent;
             return {
               ...it,
               qtyTakenCurrent: match.qtyTaken,
@@ -2156,16 +2649,26 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           const prevItems = matchedExisting?.items || matchedTx?.items?.map((it) => ({
             material: it.material,
             qtyTaken: it.qtyTakenCurrent,
+            qtyVendorClaim: it.qtyTakenCurrent,
           }));
+          const prevClaimMap = new Map(
+            (prevItems || []).map((pi) => [pi.material, pi.qtyVendorClaim ?? pi.qtyTaken])
+          );
           const updatedSjItems = isTarget
             ? verifiedMaterials
                 .filter((v) => (v.qtyVendorClaim || 0) > 0 || v.qtyTaken > 0)
-                .map((v) => ({ material: v.material, qtyTaken: v.qtyTaken, note: v.note }))
+                .map((v) => ({
+                  material: v.material,
+                  qtyTaken: v.qtyTaken,
+                  qtyVendorClaim: v.qtyVendorClaim ?? prevClaimMap.get(v.material) ?? v.qtyTaken,
+                  note: v.note,
+                }))
             : prevItems;
 
           return {
             suratJalanNumber: sjNo,
             suratJalanDate: matchedExisting?.suratJalanDate || matchedTx?.date || w.suratJalanDate || nowStr,
+            channel: matchedExisting?.channel,
             reservationNumber: matchedExisting?.reservationNumber || matchedTx?.reservationNumber || w.reservationNumber,
             giNumber: matchedExisting?.giNumber || matchedTx?.giNumber || w.giNumber,
             photos: matchedExisting?.photos || matchedTx?.suratJalanPhotos || w.suratJalanPhotos || [],
@@ -2187,11 +2690,27 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
         // Deteksi apakah SJ yang diverifikasi ini adalah jalur Non-SAP
         const targetSjObj = updatedSjList.find((s) => s.suratJalanNumber === targetSjNo);
         const isNonSapSj = Boolean(
+          targetSjObj?.channel === 'NON_SAP' ||
           (targetSjObj?.reservationNumber && w.reservationNumberNonStock && targetSjObj.reservationNumber === w.reservationNumberNonStock) ||
           (targetSjNo && targetSjNo.toLowerCase().includes('nonsap'))
         );
 
-        // Akumulasi qtyTaken secara benar (tidak menimpa pengambilan tahap sebelumnya dengan angka SJ tahap ini saja!)
+        // Akumulasi qtyTaken secara idempoten (hindari double-delta saat re-verifikasi multi-SJ)
+        const reconciledSjList = updatedSjList.map((sj) => {
+          if (sj.suratJalanNumber !== targetSjNo) return sj;
+          const updatedSjItems = (sj.items || []).map((it) => {
+            const vMatch = verifiedMaterials.find((v) => v.material === it.material);
+            return vMatch
+              ? {
+                  ...it,
+                  qtyTaken: vMatch.qtyTaken,
+                  qtyVendorClaim: it.qtyVendorClaim ?? vMatch.qtyVendorClaim ?? it.qtyTaken,
+                }
+              : it;
+          });
+          return { ...sj, items: updatedSjItems };
+        });
+
         const updatedMats = (w.materials || []).map((m) => {
           const match = verifiedMaterials.find(
             (v) => v.material === m.material && ((v.qtyVendorClaim !== undefined ? v.qtyVendorClaim > 0 : false) || v.qtyTaken > 0)
@@ -2201,15 +2720,37 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
             const delta = match.qtyTaken - claim;
             const isItemSelisih = delta !== 0;
 
-            // Jika WO hanya punya 1 SJ, pakai langsung match.qtyTaken; jika multi-SJ bertahap, sesuaikan total akumulasi dengan delta
-            const prevTotalTaken = m.qtyTaken !== undefined && (m.qtyTaken || 0) >= claim ? (m.qtyTaken || 0) : claim;
-            const newTotalTaken = updatedSjList.length <= 1
+            const hasSjBreakdown = reconciledSjList.length > 0 && reconciledSjList.some((sj) => (sj.items || []).some((it) => it.material === m.material));
+            const sumAcrossSj = reconciledSjList.reduce((acc, sj) => {
+              const found = (sj.items || []).find((it) => it.material === m.material);
+              return acc + (found ? Number(found.qtyTaken) || 0 : 0);
+            }, 0);
+
+            const newTotalTaken = reconciledSjList.length <= 1
               ? match.qtyTaken
-              : Math.max(0, prevTotalTaken + delta);
+              : hasSjBreakdown
+              ? sumAcrossSj
+              : Math.max(0, (m.qtyTaken || claim) + delta);
 
             let nextTakenSap = m.qtyTakenSap;
             let nextTakenNonSap = m.qtyTakenNonSap;
-            if (delta !== 0) {
+            if (hasSjBreakdown) {
+              let sapSum = 0;
+              let nonSapSum = 0;
+              for (const sj of reconciledSjList) {
+                const found = (sj.items || []).find((it) => it.material === m.material);
+                if (!found) continue;
+                const sjIsNonSap = Boolean(
+                  sj.channel === 'NON_SAP' ||
+                  (sj.reservationNumber && w.reservationNumberNonStock && sj.reservationNumber === w.reservationNumberNonStock) ||
+                  (sj.suratJalanNumber && sj.suratJalanNumber.toLowerCase().includes('nonsap'))
+                );
+                if (sjIsNonSap) nonSapSum += Number(found.qtyTaken) || 0;
+                else sapSum += Number(found.qtyTaken) || 0;
+              }
+              if (nextTakenSap !== undefined) nextTakenSap = sapSum;
+              if (nextTakenNonSap !== undefined) nextTakenNonSap = nonSapSum;
+            } else if (delta !== 0) {
               if (isNonSapSj && nextTakenNonSap !== undefined) {
                 nextTakenNonSap = Math.max(0, nextTakenNonSap + delta);
               } else if (!isNonSapSj && nextTakenSap !== undefined) {
@@ -2285,12 +2826,13 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           sjVerifiedAt: nowStr,
           sjVerifiedBy: verifierName,
           sjVerificationNotes: notes,
-          suratJalanList: updatedSjList,
+          suratJalanList: reconciledSjList,
           materials: updatedMats,
         };
       });
 
       return {
+        stocks: updatedStocks,
         workOrders: updatedWos,
         vendorPickupTransactions: updatedPickupTxs,
       };
@@ -2320,13 +2862,65 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   vendorSubmitRealization: (woId, items, vendorNotes, slipReturNumber, slipReturDate, slipReturPhotos) => {
+    const targetWo = get().workOrders.find((w) => w.id === woId);
+    if (!targetWo) return;
+    if (targetWo.progressJasaLocked || targetWo.status === 'Closeout') {
+      get().showToast(`🔒 WO ${woId} sudah Closeout/terkunci — realisasi material & retur tidak dapat diubah.`);
+      return;
+    }
+    if (targetWo.returStatus === 'RETUR_DISETUJUI') {
+      get().showToast(`🔒 Retur TUG-10 WO ${woId} sudah disetujui Gudang dan stok fisik telah masuk — tidak dapat diajukan ulang.`);
+      return;
+    }
+    if (targetWo.sjVerificationStatus !== 'SESUAI') {
+      get().showToast(`⚠️ Surat Jalan (TUG-9) harus diverifikasi SESUAI oleh Pengawas terlebih dahulu sebelum melaporkan realisasi / retur TUG-10.`);
+      return;
+    }
+
+    const takenMats = (targetWo.materials || []).filter((m) => (m.qtyTaken || 0) > 0);
+    if (takenMats.length === 0) {
+      get().showToast(`⚠️ Belum ada material yang diambil (TUG-9) pada WO ${woId}.`);
+      return;
+    }
+
+    for (const m of takenMats) {
+      const match = items.find((it) => it.material === m.material);
+      if (!match) continue;
+      const taken = m.qtyTaken || 0;
+      const inst = Number(match.qtyInstalled) || 0;
+      const ret = Number(match.qtyReturned) || 0;
+      if (inst < 0 || ret < 0 || Math.abs(inst + ret - taken) > 1e-6) {
+        get().showToast(
+          `⚠️ Neraca material "${m.material}" tidak valid: Terpasang (${inst}) + Retur (${ret}) harus sama persis dengan Qty Diambil (${taken}).`
+        );
+        return;
+      }
+    }
+
+    const hasAnyReturned = items.some((it) => {
+      const m = takenMats.find((tm) => tm.material === it.material);
+      return Boolean(m) && (Number(it.qtyReturned) || 0) > 0;
+    });
+
+    if (hasAnyReturned && !(slipReturNumber || targetWo.slipReturNumber || '').trim()) {
+      get().showToast('⚠️ Nomor Slip Retur (TUG-10) wajib diisi untuk sisa material yang dikembalikan ke gudang.');
+      return;
+    }
+
     const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-    const hasAnyReturned = items.some((it) => (it.qtyReturned || 0) > 0);
 
     set((state) => ({
       workOrders: state.workOrders.map((w) => {
         if (w.id !== woId) return w;
         const updatedMats = (w.materials || []).map((m) => {
+          const taken = m.qtyTaken || 0;
+          if (taken <= 0) {
+            return {
+              ...m,
+              qtyInstalled: 0,
+              qtyReturned: 0,
+            };
+          }
           const match = items.find((it) => it.material === m.material);
           if (match) {
             return {
@@ -2344,40 +2938,75 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           vendorRealizationSubmitted: true,
           vendorRealizationDate: nowStr,
           vendorRealizationNotes: vendorNotes,
-          slipReturNumber: slipReturNumber || w.slipReturNumber,
-          slipReturDate: slipReturDate || (hasAnyReturned ? nowStr : w.slipReturDate),
-          slipReturPhotos: slipReturPhotos || w.slipReturPhotos,
-          returStatus: hasAnyReturned ? ('MENUNGGU_VERIFIKASI_GUDANG' as const) : w.returStatus,
+          pengawasRealizationVerified: false,
+          pengawasRealizationVerifiedAt: undefined,
+          slipReturNumber: hasAnyReturned ? (slipReturNumber || w.slipReturNumber) : undefined,
+          slipReturDate: hasAnyReturned ? (slipReturDate || nowStr) : undefined,
+          slipReturPhotos: hasAnyReturned ? (slipReturPhotos || w.slipReturPhotos) : [],
+          returStatus: hasAnyReturned ? ('MENUNGGU_VERIFIKASI_PENGAWAS' as const) : undefined,
+          returRejectedAt: undefined,
+          returRejectedBy: undefined,
+          returRejectionReason: undefined,
           materials: updatedMats,
         };
       }),
     }));
     get().addAudit(`Vendor mengirim konfirmasi realisasi material terpasang & retur untuk WO ${woId}${hasAnyReturned ? ` (Slip Retur: ${slipReturNumber || '-'})` : ''}`, woId, 'Menu Vendor');
-    get().showToast(`✓ Realisasi material terpasang & retur berhasil dikirim.${hasAnyReturned ? ' Berkas Slip Retur TUG-10 diteruskan ke Gudang.' : ''}`);
+    get().showToast(
+      `✓ Realisasi material berhasil dikirim dan menunggu pengesahan Pengawas.${hasAnyReturned ? ' Slip Retur TUG-10 akan diteruskan ke Gudang setelah disahkan Pengawas.' : ''}`
+    );
   },
 
   adminGudangApproveRetur: (woId, adminName, notes) => {
+    const existingWo = get().workOrders.find((w) => w.id === woId);
+    if (!existingWo) return;
+    if (existingWo.returStatus === 'RETUR_DISETUJUI') {
+      get().showToast(`ℹ️ Retur material WO ${woId} sudah pernah disetujui sebelumnya.`);
+      return;
+    }
+    if (existingWo.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS' || !existingWo.pengawasRealizationVerified) {
+      get().showToast(`⚠️ Retur TUG-10 WO ${woId} harus diverifikasi & disahkan oleh Pengawas Lapangan terlebih dahulu sebelum diterima Gudang.`);
+      return;
+    }
+    if (existingWo.returStatus !== 'MENUNGGU_VERIFIKASI_GUDANG') {
+      get().showToast(`⚠️ Tidak ada pengajuan retur aktif yang siap disetujui untuk WO ${woId}.`);
+      return;
+    }
     const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
     set((state) => {
       const targetWo = state.workOrders.find((w) => w.id === woId);
-      if (!targetWo) return state;
+      if (!targetWo || targetWo.returStatus !== 'MENUNGGU_VERIFIKASI_GUDANG') return state;
 
-      // Tambah stok fisik gudang untuk setiap material yang diretur
+      // Tambah stok fisik gudang HANYA sebesar porsi material jalur SAP (maksimal sebesar qtyTakenSap)
       const returnedItems = (targetWo.materials || []).filter((m) => (m.qtyReturned || 0) > 0);
-      const updatedStocks = state.stocks.map((stock) => {
-        const matchItem = returnedItems.find(
-          (m) => (m.kode && m.kode.trim() === stock.code.trim()) || m.material.toLowerCase() === stock.name.toLowerCase()
-        );
-        if (matchItem && matchItem.qtyReturned) {
-          const addedQty = Number(matchItem.qtyReturned) || 0;
-          return {
+      const updatedStocks = [...state.stocks];
+      for (const matchItem of returnedItems) {
+        const isTiang =
+          (matchItem.kategori || '').toUpperCase().includes('TIANG') ||
+          matchItem.material.toLowerCase().includes('pole;concrete') ||
+          matchItem.material.toLowerCase().startsWith('tiang beton') ||
+          (matchItem.material.toLowerCase().includes('tiang') && !matchItem.material.toLowerCase().includes('serandang')) ||
+          Boolean(matchItem.kode && matchItem.kode.toLowerCase().includes('tng'));
+        const maxSapTaken = matchItem.qtyTakenSap !== undefined
+          ? matchItem.qtyTakenSap
+          : (matchItem.stockType === 'NON_STOK' || isTiang ? 0 : (matchItem.qtyTaken || 0));
+        const addedQty = Math.max(0, Math.min(Number(matchItem.qtyReturned) || 0, maxSapTaken));
+        if (addedQty <= 0) continue;
+
+        const idx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, matchItem);
+        if (idx >= 0) {
+          const stock = updatedStocks[idx];
+          const nextFisik = stock.qtyFisik + addedQty;
+          const nextSisa = Math.max(0, nextFisik - stock.qtyAlokasi);
+          updatedStocks[idx] = {
             ...stock,
-            qtyFisik: stock.qtyFisik + addedQty,
-            qtySisa: stock.qtySisa + addedQty,
+            qtyFisik: nextFisik,
+            qtySisa: nextSisa,
+            status: calcStockStatus(nextSisa),
+            lastUpdatedAt: nowStr,
           };
         }
-        return stock;
-      });
+      }
 
       const updatedWorkOrders = state.workOrders.map((w) => {
         if (w.id !== woId) return w;
@@ -2405,12 +3034,19 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   adminGudangRejectRetur: (woId, adminName, reason) => {
+    const existingWo = get().workOrders.find((w) => w.id === woId);
+    if (!existingWo) return;
+    if (existingWo.returStatus === 'RETUR_DISETUJUI') {
+      get().showToast(`🔒 Retur WO ${woId} sudah disetujui dan stok telah masuk — tidak dapat ditolak surut.`);
+      return;
+    }
     const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
     set((state) => ({
       workOrders: state.workOrders.map((w) => {
         if (w.id !== woId) return w;
         return {
           ...w,
+          pengawasRealizationVerified: false,
           returStatus: 'RETUR_DITOLAK' as const,
           returRejectedAt: nowStr,
           returRejectedBy: adminName,
@@ -2419,24 +3055,52 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       }),
     }));
     get().addAudit(`Admin Gudang (${adminName}) menolak retur material WO ${woId}: ${reason}`, woId, 'Gudang & Persediaan');
-    get().showToast(`⚠️ Pengajuan retur WO ${woId} ditolak.`);
+    get().showToast(`⚠️ Pengajuan retur WO ${woId} ditolak. Vendor dapat merevisi pengajuan TUG-10.`);
   },
 
   pengawasVerifyRealization: (woId, verifiedItems, notes, verifierName) => {
-    const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-    set((state) => {
-      let hasRetur = false;
-      let hasSelisih = false;
+    const targetWo = get().workOrders.find((w) => w.id === woId);
+    if (!targetWo) return;
+    if (targetWo.returStatus === 'RETUR_DISETUJUI') {
+      get().showToast(`ℹ️ Retur material WO ${woId} sudah disetujui Gudang — data realisasi terkunci.`);
+      return;
+    }
+    if (targetWo.sjVerificationStatus !== 'SESUAI') {
+      get().showToast(`⚠️ Verifikasi Surat Jalan (TUG-9) harus berstatus SESUAI sebelum mengesahkan realisasi material.`);
+      return;
+    }
 
+    for (const m of targetWo.materials || []) {
+      const taken = m.qtyTaken || 0;
+      if (taken <= 0) continue;
+      const match = verifiedItems.find((it) => it.material === m.material);
+      if (!match) continue;
+      if (match.qtyInstalled < 0 || match.qtyReturned < 0 || Math.abs(match.qtyInstalled + match.qtyReturned - taken) > 1e-6) {
+        get().showToast(
+          `⚠️ Neraca material "${m.material}" tidak valid: Terpasang (${match.qtyInstalled}) + Retur (${match.qtyReturned}) harus sama dengan Qty Diambil (${taken}).`
+        );
+        return;
+      }
+    }
+
+    const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+    let finalHasRetur = false;
+    set((state) => {
       const updatedWos = state.workOrders.map((w) => {
         if (w.id !== woId) return w;
+        let hasRetur = false;
         const updatedMats = (w.materials || []).map((m) => {
+          const taken = m.qtyTaken || 0;
+          if (taken <= 0) {
+            return {
+              ...m,
+              qtyInstalled: 0,
+              qtyReturned: 0,
+            };
+          }
           const match = verifiedItems.find((it) => it.material === m.material);
           if (match) {
-            const taken = m.qtyTaken || m.qtyAllocated || m.qtyReksis;
             if (match.qtyReturned > 0) hasRetur = true;
-            if (match.qtyInstalled + match.qtyReturned !== taken) hasSelisih = true;
-
             return {
               ...m,
               qtyInstalled: match.qtyInstalled,
@@ -2445,23 +3109,24 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
               verificationNote: match.verificationNote || (match.qtyReturned > 0 ? `Retur gudang: ${match.qtyReturned} ${m.unit}` : 'Terpasang 100%'),
             };
           }
+          if ((m.qtyReturned || 0) > 0) hasRetur = true;
           return m;
         });
 
-        let newStatus: 'SESUAI' | 'ADA_SELISIH' | 'RETUR_GUDANG' = 'SESUAI';
-        if (hasSelisih) {
-          newStatus = 'ADA_SELISIH';
-        } else if (hasRetur) {
-          newStatus = 'RETUR_GUDANG';
-        }
+        finalHasRetur = hasRetur;
 
+        // PENTING: Jangan menimpa sjVerificationStatus (milik TUG-9 Surat Jalan)!
+        // Teruskan pengajuan retur yang telah disahkan Pengawas ke Admin Gudang (MENUNGGU_VERIFIKASI_GUDANG).
         return {
           ...w,
           pengawasRealizationVerified: true,
           pengawasRealizationVerifiedAt: nowStr,
           pengawasRealizationVerifiedBy: verifierName,
           pengawasRealizationNotes: notes,
-          sjVerificationStatus: newStatus,
+          returStatus: hasRetur ? ('MENUNGGU_VERIFIKASI_GUDANG' as const) : undefined,
+          slipReturNumber: hasRetur ? w.slipReturNumber : undefined,
+          slipReturDate: hasRetur ? w.slipReturDate : undefined,
+          slipReturPhotos: hasRetur ? w.slipReturPhotos : [],
           materials: updatedMats,
         };
       });
@@ -2469,7 +3134,11 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       return { workOrders: updatedWos };
     });
     get().addAudit(`Pengawas ${verifierName} mengesahkan realisasi material & retur WO ${woId}`, woId, 'Menu Pengawas');
-    get().showToast(`✓ Realisasi material terpasang & retur WO ${woId} berhasil disahkan Pengawas.`);
+    get().showToast(
+      finalHasRetur
+        ? `✓ Realisasi & Slip Retur TUG-10 WO ${woId} disahkan Pengawas dan diteruskan ke Admin Gudang.`
+        : `✓ Realisasi material terpasang 100% (Nihil Retur) WO ${woId} berhasil disahkan Pengawas.`
+    );
   },
 
   toggleMaterialTaken: (woId, materialName, isTaken) => {
@@ -2586,9 +3255,77 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   deleteWorkOrder: (id) => {
-    set((state) => ({
-      workOrders: state.workOrders.filter((w) => w.id !== id),
-    }));
+    const target = get().workOrders.find((w) => w.id === id);
+    if (!target) return;
+
+    // 1. Hanya Super Admin, Admin WO, dan Admin Daftung yang berwenang menghapus WO
+    const role = get().currentRole;
+    if (role !== 'Super Admin' && role !== 'Admin WO' && role !== 'Admin Daftung') {
+      get().showToast(`⚠️ Role ${role} tidak memiliki otoritas untuk menghapus Work Order.`);
+      return;
+    }
+
+    // 2. Proteksi jika material sudah diambil (qtyTaken > 0)
+    const hasTaken = (target.materials || []).some((m) => (m.qtyTaken || 0) > 0);
+    if (hasTaken) {
+      get().showToast(`⚠️ Tidak dapat menghapus WO ${id}: Material sudah diambil oleh vendor (TUG-9). Batalkan via Sweeping/Retur.`);
+      return;
+    }
+
+    // 3. Proteksi jika Surat Jalan resmi sudah terbit
+    if (target.suratJalanNumber || (target.suratJalanList && target.suratJalanList.length > 0)) {
+      get().showToast(`⚠️ Tidak dapat menghapus WO ${id}: Surat Jalan sudah terbit dan tercatat di Gudang.`);
+      return;
+    }
+
+    // 4. Proteksi jika status sudah Closeout
+    if (target.status === 'Closeout' || target.progressJasaLocked) {
+      get().showToast(`⚠️ Tidak dapat menghapus WO ${id}: Work Order sudah Closeout dan terkunci permanen untuk audit.`);
+      return;
+    }
+
+    set((state) => {
+      const remainingWos = state.workOrders.filter((w) => w.id !== id);
+      const remainingResTx = state.reservationTransactions.filter((t) => t.woId !== id);
+      // Lepaskan alokasi stok SAP bila WO sempat direservasi namun belum diambil
+      const updatedStocks = [...state.stocks];
+      for (const m of target.materials || []) {
+        const resSap = m.qtyReservedSap ?? (m.stockType === 'STOK' ? (m.qtyReserved || 0) : 0);
+        if (resSap <= 0) continue;
+        const idx = findMatchingStockIndex(updatedStocks, state.materialCodeMap, m);
+        if (idx >= 0) {
+          const st = updatedStocks[idx];
+          const nextAlok = Math.max(0, st.qtyAlokasi - resSap);
+          const nextSisa = Math.max(0, st.qtyFisik - nextAlok);
+          updatedStocks[idx] = {
+            ...st,
+            qtyAlokasi: nextAlok,
+            qtySisa: nextSisa,
+            status: calcStockStatus(nextSisa),
+          };
+        }
+      }
+      // Sinkronkan status Daftung bila semua WO miliknya telah terhapus
+      const updatedDaftungs = state.daftungs.map((d) => {
+        const isLinked =
+          d.id === target.daftungId ||
+          (!!target.surveyId && d.surveyId === target.surveyId);
+        if (!isLinked) return d;
+        const stillHasWo = remainingWos.some(
+          (w) => w.daftungId === d.id || (!!d.surveyId && (w.surveyId === d.surveyId || w.daftungId === d.surveyId))
+        );
+        if (!stillHasWo) {
+          return { ...d, status: 'Siap Apply' as const, woIssued: 'Belum dibuat' };
+        }
+        return d;
+      });
+      return {
+        workOrders: remainingWos,
+        reservationTransactions: remainingResTx,
+        stocks: updatedStocks,
+        daftungs: updatedDaftungs,
+      };
+    });
     get().addAudit(`Hapus Work Order ${id}`, id, 'Work Order');
     get().showToast(`✓ Work Order ${id} berhasil dihapus`);
   },
@@ -2601,31 +3338,31 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       const cleanedWos = state.workOrders.map((w) => {
         if (!targetIds.has(w.id)) return w;
         const sjList = w.suratJalanList || [];
-        if (sjList.length <= 2) return w;
+        if (sjList.length <= 1) return w;
 
-        // Pisahkan menjadi kelompok Non-SAP (Tiang) dan SAP (Gudang PLN)
-        const isNonSap = (s: { reservationNumber?: string; suratJalanNumber?: string }) => Boolean(
-          (s.reservationNumber && w.reservationNumberNonStock && s.reservationNumber === w.reservationNumberNonStock) ||
-          (s.suratJalanNumber && s.suratJalanNumber.toLowerCase().includes('nonsap'))
-        );
+        // Hanya gabungkan dokumen dengan nomor Surat Jalan yang SAMA PERSIS (duplikat),
+        // JANGAN pernah menghapus Surat Jalan bertahap (SJ #1, SJ #2, dst) yang berbeda nomor!
+        const byNo = new Map<string, NonNullable<WorkOrderRecord['suratJalanList']>[number]>();
+        for (const s of sjList) {
+          const key = (s.suratJalanNumber || '').trim();
+          if (!key) continue;
+          const prev = byNo.get(key);
+          if (!prev) {
+            byNo.set(key, s);
+          } else {
+            const pickBetter = prev.status === 'SESUAI' ? prev : s.status === 'SESUAI' ? s : prev;
+            byNo.set(key, {
+              ...s,
+              ...pickBetter,
+              photos: (pickBetter.photos && pickBetter.photos.length > 0) ? pickBetter.photos : (prev.photos || s.photos || []),
+              receiptPhotos: (pickBetter.receiptPhotos && pickBetter.receiptPhotos.length > 0) ? pickBetter.receiptPhotos : (prev.receiptPhotos || s.receiptPhotos || []),
+              items: (pickBetter.items && pickBetter.items.length > 0) ? pickBetter.items : (prev.items || s.items),
+            });
+          }
+        }
 
-        const sapList = sjList.filter((s) => !isNonSap(s));
-        const nonSapList = sjList.filter((s) => isNonSap(s));
-
-        // Prioritaskan yang sudah diverifikasi SESUAI, atau yang terbaru
-        const primarySap = sapList.find((s) => s.status === 'SESUAI') || sapList[0] || (w.suratJalanNumber ? {
-          suratJalanNumber: w.suratJalanNumber,
-          suratJalanDate: w.suratJalanDate || '',
-          reservationNumber: w.reservationNumber,
-          giNumber: w.giNumber,
-          photos: w.suratJalanPhotos || [],
-          status: w.sjVerificationStatus || 'BELUM_DIPERIKSA',
-        } : null);
-
-        const primaryNonSap = nonSapList.find((s) => s.status === 'SESUAI') || nonSapList[0] || null;
-
-        const consolidatedList = [primarySap, primaryNonSap].filter(Boolean) as NonNullable<WorkOrderRecord['suratJalanList']>;
-        const primarySjNo = primarySap?.suratJalanNumber || primaryNonSap?.suratJalanNumber || w.suratJalanNumber;
+        const consolidatedList = Array.from(byNo.values());
+        const primarySjNo = consolidatedList[0]?.suratJalanNumber || w.suratJalanNumber;
 
         return {
           ...w,
@@ -2634,16 +3371,14 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
         };
       });
 
-      // Bersihkan juga vendorPickupTransactions untuk WO tersebut
-      const validSjNumbersAcrossWos = new Set<string>();
-      cleanedWos.forEach((w) => {
-        (w.suratJalanList || []).forEach((s) => validSjNumbersAcrossWos.add(s.suratJalanNumber));
-        if (w.suratJalanNumber) validSjNumbersAcrossWos.add(w.suratJalanNumber);
-      });
-
+      // Deduplikasi vendorPickupTransactions hanya untuk pasangan (woId, suratJalanNumber) yang duplikat
+      const seenTxKeys = new Set<string>();
       const cleanedTxs = state.vendorPickupTransactions.filter((tx) => {
         if (!targetIds.has(tx.woId)) return true;
-        return validSjNumbersAcrossWos.has(tx.suratJalanNumber);
+        const key = `${tx.woId}::${(tx.suratJalanNumber || '').trim()}`;
+        if (seenTxKeys.has(key)) return false;
+        seenTxKeys.add(key);
+        return true;
       });
 
       return {
@@ -2651,7 +3386,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
         vendorPickupTransactions: cleanedTxs,
       };
     });
-    get().showToast('✓ Dokumen Surat Jalan berhasil dirapikan menjadi 2 jalur resmi (SAP & Non-SAP).');
+    get().showToast('✓ Dokumen Surat Jalan duplikat berhasil dirapikan tanpa menghapus riwayat pengambilan bertahap.');
   },
 
 
@@ -2669,7 +3404,8 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   updateStock: (oldCode, updates) => {
-    const targetNewCode = updates.newCode ? updates.newCode.trim() : (updates.code ? updates.code.trim() : oldCode);
+    const { newCode, ...restUpdates } = updates;
+    const targetNewCode = newCode ? newCode.trim() : (restUpdates.code ? restUpdates.code.trim() : oldCode);
     set((state) => {
       const newMap = { ...state.materialCodeMap };
       if (targetNewCode && targetNewCode !== oldCode) {
@@ -2679,7 +3415,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
         materialCodeMap: newMap,
         stocks: state.stocks.map((s) => {
           if (s.code === oldCode) {
-            const updated = { ...s, ...updates, code: targetNewCode };
+            const updated = { ...s, ...restUpdates, code: targetNewCode };
             const qtyFisik = updated.qtyFisik ?? s.qtyFisik;
             const qtySap = updated.qtySap !== undefined ? updated.qtySap : (s.qtySap ?? qtyFisik);
             const qtyMrwi = updated.qtyMrwi !== undefined ? updated.qtyMrwi : (s.qtyMrwi ?? 0);
@@ -2884,11 +3620,129 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     get().showToast(`✓ Pengawas berhasil dihapus`);
   },
 
+  // Master Penyulang & ULP
+  penyulangs: SEED_PENYULANGS,
+
+  addPenyulang: (penyulang) => {
+    const cleanName = penyulang.name.trim();
+    if (!cleanName) {
+      get().showToast('⚠️ Nama Penyulang wajib diisi');
+      return;
+    }
+    const exists = get().penyulangs.some(
+      (p) => p.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (exists) {
+      get().showToast(`⚠️ Penyulang "${cleanName}" sudah ada di master data`);
+      return;
+    }
+    const newId = makeUniqueId('pyl', get().penyulangs.map((p) => p.id), 4);
+    set((state) => ({
+      penyulangs: [{ ...penyulang, id: newId, name: cleanName }, ...state.penyulangs],
+    }));
+    get().addAudit(`Tambah Master Penyulang ${cleanName}`, newId, 'Master Penyulang & ULP');
+    get().showToast(`✓ Penyulang ${cleanName} berhasil ditambahkan`);
+  },
+
+  updatePenyulang: (id, updates) => {
+    const cleanName = updates.name !== undefined ? updates.name.trim() : undefined;
+    if (cleanName !== undefined && !cleanName) {
+      get().showToast('⚠️ Nama Penyulang tidak boleh kosong');
+      return;
+    }
+    if (cleanName) {
+      const exists = get().penyulangs.some(
+        (p) => p.id !== id && p.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (exists) {
+        get().showToast(`⚠️ Penyulang "${cleanName}" sudah terdaftar`);
+        return;
+      }
+    }
+    set((state) => ({
+      penyulangs: state.penyulangs.map((p) =>
+        p.id === id ? { ...p, ...updates, ...(cleanName !== undefined ? { name: cleanName } : {}) } : p
+      ),
+    }));
+    get().addAudit(`Perbarui Master Penyulang ${cleanName || id}`, id, 'Master Penyulang & ULP');
+    get().showToast('✓ Data Penyulang berhasil diperbarui');
+  },
+
+  deletePenyulang: (id) => {
+    const p = get().penyulangs.find((item) => item.id === id);
+    set((state) => ({
+      penyulangs: state.penyulangs.filter((item) => item.id !== id),
+    }));
+    get().addAudit(`Hapus Master Penyulang ${p?.name || id}`, id, 'Master Penyulang & ULP');
+    get().showToast('✓ Penyulang berhasil dihapus');
+  },
+
+  ulps: SEED_ULPS,
+
+  addUlp: (ulp) => {
+    const cleanName = ulp.name.trim();
+    if (!cleanName) {
+      get().showToast('⚠️ Nama ULP wajib diisi');
+      return;
+    }
+    const exists = get().ulps.some(
+      (u) => u.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (exists) {
+      get().showToast(`⚠️ ULP "${cleanName}" sudah ada di master data`);
+      return;
+    }
+    const newId = makeUniqueId('ulp', get().ulps.map((u) => u.id), 4);
+    set((state) => ({
+      ulps: [{ ...ulp, id: newId, name: cleanName }, ...state.ulps],
+    }));
+    get().addAudit(`Tambah Master ULP ${cleanName}`, newId, 'Master Penyulang & ULP');
+    get().showToast(`✓ ${cleanName} berhasil ditambahkan`);
+  },
+
+  updateUlp: (id, updates) => {
+    const cleanName = updates.name !== undefined ? updates.name.trim() : undefined;
+    if (cleanName !== undefined && !cleanName) {
+      get().showToast('⚠️ Nama ULP tidak boleh kosong');
+      return;
+    }
+    if (cleanName) {
+      const exists = get().ulps.some(
+        (u) => u.id !== id && u.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (exists) {
+        get().showToast(`⚠️ ULP "${cleanName}" sudah terdaftar`);
+        return;
+      }
+    }
+    set((state) => ({
+      ulps: state.ulps.map((u) =>
+        u.id === id ? { ...u, ...updates, ...(cleanName !== undefined ? { name: cleanName } : {}) } : u
+      ),
+    }));
+    get().addAudit(`Perbarui Master ULP ${cleanName || id}`, id, 'Master Penyulang & ULP');
+    get().showToast('✓ Data ULP berhasil diperbarui');
+  },
+
+  deleteUlp: (id) => {
+    const u = get().ulps.find((item) => item.id === id);
+    set((state) => ({
+      ulps: state.ulps.filter((item) => item.id !== id),
+    }));
+    get().addAudit(`Hapus Master ULP ${u?.name || id}`, id, 'Master Penyulang & ULP');
+    get().showToast('✓ Data ULP berhasil dihapus');
+  },
+
   // Sweeping Material State & Actions
   sweepings: SEED_SWEEPINGS,
 
   addSweeping: (record) => {
-    const newId = `swp-${Date.now().toString().slice(-4)}`;
+    const balanceError = validateSweepingItemsBalance(record.items || []);
+    if (balanceError) {
+      get().showToast(`⚠️ ${balanceError}`);
+      return '';
+    }
+    const newId = makeUniqueId('swp', get().sweepings.map((s) => s.id), 4);
     const newRecord = {
       ...record,
       id: newId,
@@ -2904,9 +3758,71 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
   updateSweeping: (id, updates) => {
     const swp = get().sweepings.find((s) => s.id === id);
+    const role = get().currentRole;
+    if (!swp) return;
+
+    // Dokumen yang sudah disetujui Gudang terkunci; hanya Super Admin yang boleh mengubah.
+    if (swp.status === 'DISETUJUI_GUDANG' && role !== 'Super Admin') {
+      get().showToast('⚠️ Sweeping sudah disetujui Gudang dan terkunci. Hanya Super Admin yang dapat membukanya.');
+      return;
+    }
+
+    const nextItems = updates.items || swp.items || [];
+    if (updates.items || (updates.status && updates.status !== 'DRAFT')) {
+      const balanceError = validateSweepingItemsBalance(nextItems);
+      if (balanceError) {
+        get().showToast(`⚠️ ${balanceError}`);
+        return;
+      }
+    }
+
+    const finalUpdates = { ...updates };
+    if (updates.status && updates.status !== swp.status) {
+      if (updates.status === 'DIVERIFIKASI_PENGAWAS') {
+        if (role !== 'Pengawas' && role !== 'Super Admin') {
+          get().showToast('⚠️ Verifikasi sweeping hanya dapat dilakukan oleh Pengawas.');
+          return;
+        }
+        if (!finalUpdates.ttdPengawasName && !swp.ttdPengawasName) {
+          finalUpdates.ttdPengawasName = get().currentUser?.name || '';
+        }
+      }
+      if (updates.status === 'DISETUJUI_GUDANG') {
+        if (role !== 'Admin Gudang' && role !== 'Super Admin') {
+          get().showToast('⚠️ Persetujuan sweeping hanya dapat dilakukan oleh Admin Gudang.');
+          return;
+        }
+        const targets = get().workOrders.filter((w) => (swp.woIds || []).includes(w.id));
+        const returPending = targets.find(
+          (w) =>
+            w.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS' ||
+            w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' ||
+            w.returStatus === 'RETUR_DITOLAK'
+        );
+        if (returPending) {
+          get().showToast(
+            `⚠️ WO ${returPending.id} masih memiliki pengajuan retur (TUG-10) berstatus ${returPending.returStatus}. Selesaikan dulu sebelum menyetujui sweeping.`
+          );
+          return;
+        }
+        const sjNotReady = targets.find(
+          (w) => (w.suratJalanNumber || w.vendorReceiptConfirmed) && w.sjVerificationStatus !== 'SESUAI'
+        );
+        if (sjNotReady) {
+          get().showToast(
+            `⚠️ WO ${sjNotReady.id} memiliki Surat Jalan (TUG-9) yang belum berstatus SESUAI (${sjNotReady.sjVerificationStatus || 'BELUM_DIPERIKSA'}).`
+          );
+          return;
+        }
+        if (!finalUpdates.ttdGudangName && !swp.ttdGudangName) {
+          finalUpdates.ttdGudangName = get().currentUser?.name || '';
+        }
+      }
+    }
+
     set((state) => {
       let updatedWos = state.workOrders;
-      if (updates.status === 'DISETUJUI_GUDANG' && swp) {
+      if (finalUpdates.status === 'DISETUJUI_GUDANG' && swp) {
         const targetWoIds = swp.woIds || [];
         updatedWos = updatedWos.map((w) => {
           if (!targetWoIds.includes(w.id)) return w;
@@ -2922,7 +3838,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       }
 
       return {
-        sweepings: state.sweepings.map((s) => (s.id === id ? { ...s, ...updates } : s)),
+        sweepings: state.sweepings.map((s) => (s.id === id ? { ...s, ...finalUpdates } : s)),
         workOrders: updatedWos,
       };
     });
@@ -2932,6 +3848,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
   deleteSweeping: (id) => {
     const swp = get().sweepings.find((s) => s.id === id);
+    if (swp?.status === 'DISETUJUI_GUDANG' && get().currentRole !== 'Super Admin') {
+      get().showToast('⚠️ Sweeping yang sudah disetujui Gudang tidak dapat dihapus.');
+      return;
+    }
     set((state) => ({
       sweepings: state.sweepings.filter((s) => s.id !== id),
     }));
@@ -2940,7 +3860,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   // === Vendor Submit Progress (draft, belum resmi) ===
-  vendorSubmitProgress: (woId, draftItems, vendorLabel) => {
+  vendorSubmitProgress: (woId, draftItems, vendorLabel, note, photos) => {
     // Pengawas bisa mengunci progres jasa; setelah terkunci vendor tidak boleh kirim lagi.
     const target = get().workOrders.find((w) => w.id === woId);
     if (target?.progressJasaLocked) {
@@ -2963,13 +3883,15 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
               progressStatus: 'MENUNGGU_VERIFIKASI_PROGRESS' as const,
               progressSubmittedAt: new Date().toISOString(),
               progressSubmittedBy: vendorLabel,
+              progressSubmittedNote: note || wo.progressSubmittedNote,
+              progressPhotos: photos && photos.length > 0 ? photos : wo.progressPhotos,
               progressRejectedReason: undefined,
             }
           : wo
       ),
     }));
     get().addAudit(
-      `Vendor ${vendorLabel} mengajukan update progress jasa WO ${woId} → Menunggu Verifikasi Pengawas`,
+      `Vendor ${vendorLabel} mengajukan update progress jasa WO ${woId} → Menunggu Verifikasi Pengawas${note ? ` — Catatan: ${note}` : ''}`,
       woId,
       'Progress Jasa'
     );
@@ -3028,7 +3950,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
         w.id === woId
           ? {
               ...w,
-              pendingJasaItems: undefined,           // Clear draft
+              // Tetap pertahankan pendingJasaItems agar vendor tidak perlu input dari awal saat merevisi
               progressStatus: 'DITOLAK' as const,
               progressVerifiedAt: new Date().toISOString(),
               progressVerifiedBy: verifierName,
@@ -3058,10 +3980,51 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       );
       return;
     }
-    // Pengembalian retur material yang masih menggantung di gudang
+    const mats = target.materials || [];
+    const hasAnyTaken = mats.some((m) => (m.qtyTaken || 0) > 0);
+    const hasAnySj = Boolean(target.suratJalanNumber || (target.suratJalanList && target.suratJalanList.length > 0));
+    if ((hasAnyTaken || hasAnySj) && target.sjVerificationStatus !== 'SESUAI') {
+      get().showToast(
+        `⚠️ Surat Jalan (TUG-9) WO ${woId} belum disahkan SESUAI oleh Pengawas. Selesaikan verifikasi SJ sebelum Closeout.`
+      );
+      return;
+    }
+    if (hasAnyTaken && !target.vendorRealizationSubmitted) {
+      get().showToast(
+        `⚠️ Vendor belum melaporkan Realisasi Material Terpasang / Retur (TUG-10) untuk WO ${woId}.`
+      );
+      return;
+    }
+    if (hasAnyTaken && !target.pengawasRealizationVerified) {
+      get().showToast(
+        `⚠️ Realisasi material terpasang & retur WO ${woId} belum disahkan oleh Pengawas sebelum Closeout.`
+      );
+      return;
+    }
+    if (target.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS') {
+      get().showToast(
+        `⚠️ WO ${woId} masih memiliki pengajuan retur TUG-10 yang menunggu pengesahan Pengawas.`
+      );
+      return;
+    }
     if (target.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG') {
       get().showToast(
-        `⚠️ WO ${woId} masih memiliki pengajuan retur material ke gudang yang menunggu verifikasi. Tunggu persetujuan gudang sebelum Closeout.`
+        `⚠️ WO ${woId} masih memiliki pengajuan retur material ke gudang yang menunggu verifikasi Admin Gudang. Tunggu persetujuan gudang sebelum Closeout.`
+      );
+      return;
+    }
+    if (target.returStatus === 'RETUR_DITOLAK') {
+      get().showToast(
+        `⚠️ Slip Retur (TUG-10) WO ${woId} berstatus DITOLAK Gudang. Selesaikan revisi retur sebelum Closeout.`
+      );
+      return;
+    }
+    const unbalancedMat = mats.find(
+      (m) => (m.qtyTaken || 0) > 0 && Math.abs((m.qtyInstalled || 0) + (m.qtyReturned || 0) - (m.qtyTaken || 0)) > 1e-6
+    );
+    if (unbalancedMat) {
+      get().showToast(
+        `⚠️ Neraca material "${unbalancedMat.material}" belum klop (Diambil ${unbalancedMat.qtyTaken} ≠ Terpasang ${unbalancedMat.qtyInstalled || 0} + Retur ${unbalancedMat.qtyReturned || 0}).`
       );
       return;
     }

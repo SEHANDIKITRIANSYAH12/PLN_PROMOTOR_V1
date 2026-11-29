@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   FileCheck2,
   Search,
@@ -64,17 +64,7 @@ export const VerifikasiPengawasView: React.FC = () => {
   const [rejectModalWo, setRejectModalWo] = useState<WorkOrderRecord | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState<string>('');
 
-  // Otomatis konsolidasi riwayat Surat Jalan duplikat berlebih (> 2) saat halaman dimuat
-  useEffect(() => {
-    workOrders.forEach((w) => {
-      const sjCount = (w.suratJalanList || []).length;
-      const txCount = vendorPickupTransactions.filter((tx) => tx.woId === w.id).length;
-      if (sjCount > 2 || txCount > 2) {
-        cleanupDuplicateSuratJalan(w.id);
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const canVerifyAsPengawas = currentRole === 'Super Admin' || currentRole === 'Pengawas' || currentRole === 'Admin WO';
 
   // --------------------------------------------------------------------------
   // Helper: Kelompok Jasa & Perhitungan Progres Riil per WO
@@ -85,16 +75,16 @@ export const VerifikasiPengawasView: React.FC = () => {
       return wo.pendingJasaItems;
     }
 
-    // 2. Jika WO sudah memiliki jasaItems resmi dengan detail lengkap (lebih dari 2 item)
-    //    atau volumenya sudah direvisi Asman, pakai data WO
-    if (wo.jasaItems && (wo.jasaItems.length > 2 || (wo.volumeEditedAt && wo.jasaItems.length > 0))) {
+    // 2. Jika WO sudah memiliki jasaItems resmi, pakai data WO
+    if (wo.jasaItems && wo.jasaItems.length > 0) {
       return wo.jasaItems;
     }
 
-    // 2. Hubungkan dengan survey terkait untuk mengambil Kelompok Jasa murni dari Dokumen WO / RAB
-    const matchedSurvey = surveys.find(
-      (s) => s.id === wo.surveyId || s.id === wo.daftungId || s.idpel === wo.idpel || s.customerName === wo.customerName
-    ) || surveys[0];
+    // 3. Hubungkan dengan survey terkait untuk mengambil Kelompok Jasa murni dari Dokumen WO / RAB (tanpa fallback ke surveys[0])
+    const normCust = (wo.customerName || '').trim().toLowerCase();
+    const matchedSurvey =
+      surveys.find((s) => (!!wo.surveyId && s.id === wo.surveyId) || (!!wo.daftungId && s.id === wo.daftungId)) ||
+      (normCust ? surveys.find((s) => s.customerName.trim().toLowerCase() === normCust) : undefined);
 
     if (matchedSurvey) {
       const isPaket2 = wo.category === 'WO Paket 2';
@@ -339,13 +329,15 @@ export const VerifikasiPengawasView: React.FC = () => {
 
     const resNoForSj = specificTx?.reservationNumber || specificSj?.reservationNumber || '';
     const isNonSapSj = Boolean(
+      specificSj?.channel === 'NON_SAP' ||
       (resNoForSj && wo.reservationNumberNonStock && resNoForSj === wo.reservationNumberNonStock) ||
       (sjNumber && sjNumber.toLowerCase().includes('nonsap'))
     );
     const isSapSj = Boolean(
-      !isNonSapSj &&
+      specificSj?.channel === 'SAP' ||
+      (!isNonSapSj &&
       ((resNoForSj && wo.reservationNumber && resNoForSj === wo.reservationNumber) ||
-        (sjNumber && sjNumber.toLowerCase().includes('sap')))
+        (sjNumber && sjNumber.toLowerCase().includes('sap'))))
     );
 
     const allItems = (wo.materials || []).map((m) => {
@@ -362,9 +354,11 @@ export const VerifikasiPengawasView: React.FC = () => {
       const takenNonSap = m.qtyTakenNonSap !== undefined ? m.qtyTakenNonSap : (isTiang ? (m.qtyTaken || 0) : Math.max(0, (m.qtyTaken || 0) - takenSap));
 
       let vendorClaim = 0;
+      let currentVerifiedTaken: number | undefined;
       if (specificSj && specificSj.items && specificSj.items.length > 0) {
         const found = specificSj.items.find((it) => it.material === m.material);
-        vendorClaim = found ? found.qtyTaken : 0;
+        vendorClaim = found ? (found.qtyVendorClaim ?? found.qtyTaken) : 0;
+        currentVerifiedTaken = found ? found.qtyTaken : 0;
       } else if (specificTx) {
         const found = specificTx.items.find((it) => it.material === m.material);
         vendorClaim = found ? found.qtyTakenCurrent : 0;
@@ -392,7 +386,7 @@ export const VerifikasiPengawasView: React.FC = () => {
         unit: m.unit || 'Buah',
         qtyAllocated: alloc,
         qtyVendorClaim: vendorClaim,
-        qtyTaken: vendorClaim,
+        qtyTaken: currentVerifiedTaken !== undefined ? currentVerifiedTaken : vendorClaim,
         note: m.verificationNote || '',
       };
     });
@@ -447,6 +441,10 @@ export const VerifikasiPengawasView: React.FC = () => {
 
   const handleSaveVerifSj = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canVerifyAsPengawas) {
+      showToast('⚠️ Hanya Pengawas / Admin WO / Super Admin yang berwenang memverifikasi Surat Jalan.');
+      return;
+    }
     if (!verifSjWo) return;
 
     const currentWoId = verifSjWo.id;
@@ -599,10 +597,11 @@ export const VerifikasiPengawasView: React.FC = () => {
 
     const matProg = calculateMaterialProgress(progressWo);
     const jasaProg = progressVal;
+    const overallProg = Math.round((matProg + jasaProg) / 2);
 
     updateWoProgress(
       progressWo.id,
-      jasaProg,
+      overallProg,
       progressNote.trim(),
       matProg,
       jasaProg,
@@ -614,6 +613,10 @@ export const VerifikasiPengawasView: React.FC = () => {
   };
 
   const handleApproveProgressVendor = () => {
+    if (!canVerifyAsPengawas) {
+      showToast('⚠️ Hanya Pengawas / Admin WO / Super Admin yang berwenang menyetujui progres jasa.');
+      return;
+    }
     if (!progressWo) return;
     const verifierOfficer = progressWo.supervisor1 || progressWo.supervisor || 'Hasian Sitorus (TC Lola Konstruksi)';
     pengawasApproveProgress(progressWo.id, verifierOfficer, progressNote.trim(), progressJasaItems);
@@ -621,12 +624,20 @@ export const VerifikasiPengawasView: React.FC = () => {
   };
 
   const handleOpenRejectModal = () => {
+    if (!canVerifyAsPengawas) {
+      showToast('⚠️ Hanya Pengawas / Admin WO / Super Admin yang berwenang menolak progres jasa.');
+      return;
+    }
     setRejectModalWo(progressWo);
     setRejectReasonInput('');
   };
 
   const handleConfirmReject = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canVerifyAsPengawas) {
+      showToast('⚠️ Hanya Pengawas / Admin WO / Super Admin yang berwenang menolak progres jasa.');
+      return;
+    }
     if (!rejectModalWo) return;
     if (!rejectReasonInput.trim()) {
       showToast('Harap masukkan alasan penolakan progres');
@@ -646,10 +657,11 @@ export const VerifikasiPengawasView: React.FC = () => {
     setVerifRealizationOfficer(wo.supervisor1 || wo.supervisor || 'Hasian Sitorus (TC Lola Konstruksi)');
     setVerifRealizationNotes(wo.pengawasRealizationNotes || '');
 
-    const items = (wo.materials || []).map((m) => {
-      const taken = m.qtyTaken || m.qtyAllocated || m.qtyReksis || 1;
+    const takenMats = (wo.materials || []).filter((m) => (m.qtyTaken || 0) > 0);
+    const items = takenMats.map((m) => {
+      const taken = m.qtyTaken || 0;
       const vInstalled = m.qtyInstalled !== undefined ? m.qtyInstalled : taken;
-      const vReturned = m.qtyReturned !== undefined ? m.qtyReturned : 0;
+      const vReturned = m.qtyReturned !== undefined ? m.qtyReturned : Math.max(0, taken - vInstalled);
 
       return {
         material: m.material,
@@ -667,7 +679,21 @@ export const VerifikasiPengawasView: React.FC = () => {
 
   const handleSaveRealization = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canVerifyAsPengawas) {
+      showToast('⚠️ Hanya Pengawas / Admin WO / Super Admin yang berwenang mengesahkan realisasi material & retur.');
+      return;
+    }
     if (!verifRealizationWo) return;
+
+    const unbalanced = verifRealizationItems.find(
+      (it) => Math.abs((it.qtyInstalled || 0) + (it.qtyReturned || 0) - (it.qtyTaken || 0)) > 1e-6
+    );
+    if (unbalanced) {
+      showToast(
+        `⚠️ Neraca material "${unbalanced.material}" belum sesuai: Terpasang (${unbalanced.qtyInstalled}) + Retur (${unbalanced.qtyReturned}) harus = Diambil (${unbalanced.qtyTaken}).`
+      );
+      return;
+    }
 
     pengawasVerifyRealization(
       verifRealizationWo.id,
@@ -681,7 +707,6 @@ export const VerifikasiPengawasView: React.FC = () => {
       verifRealizationOfficer
     );
 
-    showToast(`✅ Berita Acara Realisasi & Retur untuk ${verifRealizationWo.id} berhasil disahkan!`);
     setVerifRealizationWo(null);
   };
 
@@ -1240,6 +1265,16 @@ export const VerifikasiPengawasView: React.FC = () => {
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                 <span>SJ Sesuai ✓</span>
                               </button>
+                            ) : sjHasSelisih ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenVerifSj(wo)}
+                                className="w-full py-1.5 px-2 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1 transition shadow-2xs cursor-pointer whitespace-nowrap"
+                                title="Terdapat selisih fisik vs klaim Surat Jalan. Klik untuk meninjau ulang."
+                              >
+                                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                <span>SJ Selisih !</span>
+                              </button>
                             ) : (
                               <button
                                 type="button"
@@ -1282,22 +1317,6 @@ export const VerifikasiPengawasView: React.FC = () => {
                               <span>Update Progres %</span>
                             </button>
                           )}
-
-                          {/* Tombol Hapus WO dengan Alert Konfirmasi */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`⚠️ PERINGATAN HAPUS:\nApakah Anda yakin ingin menghapus Work Order:\n"${wo.noWorkOrder || wo.id}" (${wo.customerName})?\n\nData yang dihapus tidak dapat dipulihkan.`)) {
-                                deleteWorkOrder(wo.id);
-                                showToast(`✓ WO ${wo.noWorkOrder || wo.id} berhasil dihapus.`);
-                              }
-                            }}
-                            className="w-full py-1 px-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[10px] font-bold transition flex items-center justify-center gap-1 cursor-pointer"
-                            title="Hapus data Work Order ini"
-                          >
-                            <Trash2 className="w-3 h-3 text-rose-600" />
-                            <span>Hapus WO</span>
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -1389,20 +1408,22 @@ export const VerifikasiPengawasView: React.FC = () => {
                           <span>Pilih Dokumen Surat Jalan</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          {allSjNumbers.length > 2 && (
+                          {allSjNumbers.length > 1 && (
                             <button
                               type="button"
                               onClick={() => {
-                                if (confirm(`Konsolidasikan Surat Jalan WO ${verifSjWo.id}? Sistem akan merapikan riwayat dokumen berlebih menjadi 2 jalur resmi: 1 Surat Jalan SAP (Gudang PLN) dan 1 Surat Jalan Non-SAP (Tiang).`)) {
-                                  cleanupDuplicateSuratJalan(verifSjWo.id);
-                                  handleOpenVerifSj(verifSjWo);
+                                if (confirm(`Bersihkan duplikat Surat Jalan pada WO ${verifSjWo.id}? Dokumen dengan nomor Surat Jalan yang sama akan digabung tanpa menghapus Surat Jalan bertahap yang berbeda.`)) {
+                                  const targetId = verifSjWo.id;
+                                  cleanupDuplicateSuratJalan(targetId);
+                                  const freshWo = usePromotorStore.getState().workOrders.find((w) => w.id === targetId);
+                                  if (freshWo) handleOpenVerifSj(freshWo);
                                 }
                               }}
                               className="px-2.5 py-0.5 rounded-full text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 flex items-center gap-1 cursor-pointer transition shadow-2xs"
-                              title="Klik untuk merapikan riwayat surat jalan duplikat/berlebih"
+                              title="Klik untuk membersihkan nomor surat jalan yang duplikat"
                             >
                               <RotateCcw className="w-3 h-3 text-amber-700" />
-                              <span>Rapikan Dokumen (Konsolidasi SAP & Non-SAP)</span>
+                              <span>Rapikan Dokumen Duplikat</span>
                             </button>
                           )}
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-slate-600 bg-white border border-slate-200">
@@ -1788,7 +1809,7 @@ export const VerifikasiPengawasView: React.FC = () => {
                     <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
                       <Clock className="w-4 h-4" />
                     </div>
-                    <div className="space-y-1 flex-1">
+                    <div className="space-y-2 flex-1">
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <span className="font-bold text-amber-950 text-sm">
                           Laporan Progres dari Rekanan Vendor: {progressWo.vendor}
@@ -1799,6 +1820,39 @@ export const VerifikasiPengawasView: React.FC = () => {
                           </span>
                         )}
                       </div>
+                      
+                      {/* Catatan Lapangan dari Vendor */}
+                      {progressWo.progressSubmittedNote && (
+                        <div className="p-2.5 bg-white/80 border border-amber-200 rounded-lg">
+                          <span className="text-[11px] font-bold text-amber-900 block mb-0.5">Catatan / Laporan Lapangan Vendor:</span>
+                          <p className="text-[11.5px] text-slate-800 italic">
+                            &quot;{progressWo.progressSubmittedNote}&quot;
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Foto Dokumentasi dari Vendor */}
+                      {progressWo.progressPhotos && progressWo.progressPhotos.length > 0 && (
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-bold text-amber-900 block">Foto Dokumentasi Lapangan:</span>
+                          <div className="flex flex-wrap gap-2">
+                            {progressWo.progressPhotos.map((photo, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setPreviewPhotoModal(photo)}
+                                className="group relative w-16 h-16 rounded-lg border border-amber-300 overflow-hidden bg-white hover:ring-2 hover:ring-amber-500 transition cursor-pointer"
+                              >
+                                <img src={photo} alt={`Dokumentasi ${idx + 1}`} className="w-full h-full object-cover" />
+                                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[10px] transition">
+                                  <Eye className="w-4 h-4" />
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       <p className="text-[11.5px] text-amber-900 leading-relaxed">
                         Vendor telah mengisi volume realisasi fisik di bawah ini. Sebagai Pengawas Lapangan, silakan periksa kesesuaian fisik pekerjaan. Anda dapat mengoreksi volume jika ada yang belum sesuai, lalu klik <b>Setujui & Sahkan Progres</b> atau <b>Tolak Pengajuan</b> jika diperlukan revisi oleh vendor.
                       </p>
@@ -2238,8 +2292,12 @@ export const VerifikasiPengawasView: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  disabled={!isJasaLocked && hasPendingVendor}
+                  disabled={!canVerifyAsPengawas || (!isJasaLocked && hasPendingVendor)}
                   onClick={() => {
+                    if (!canVerifyAsPengawas) {
+                      showToast('⚠️ Hanya Pengawas / Admin WO / Super Admin yang berwenang mengunci atau membuka Closeout.');
+                      return;
+                    }
                     if (isJasaLocked) {
                       pengawasUnlockProgressJasa(liveWo.id, lockedByLabel);
                       return;

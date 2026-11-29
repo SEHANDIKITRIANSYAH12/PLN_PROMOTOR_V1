@@ -23,7 +23,8 @@ import { RabDocumentModal } from '@/components/RabDocumentModal';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
 
 export const PersetujuanWoView: React.FC = () => {
-  const { workOrders, approveWorkOrder, rejectWorkOrder, setCurrentPage } = usePromotorStore();
+  const { workOrders, approveWorkOrder, rejectWorkOrder, setCurrentPage, currentRole } = usePromotorStore();
+  const canApproveWo = currentRole === 'Super Admin' || currentRole === 'Approval';
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedWoForRab, setSelectedWoForRab] = useState<WorkOrderRecord | null>(null);
   
@@ -58,10 +59,12 @@ export const PersetujuanWoView: React.FC = () => {
     return idx === -1 ? WO_ORDER.length : idx;
   };
 
-  const rabSiblingWos = (wo: WorkOrderRecord) =>
-    pending
-      .filter((w) => (w.idpel || w.customerName) === (wo.idpel || wo.customerName))
+  const rabSiblingWos = (wo: WorkOrderRecord) => {
+    const key = wo.surveyId || wo.daftungId || wo.customerName.trim().toLowerCase();
+    return pending
+      .filter((w) => (w.surveyId || w.daftungId || w.customerName.trim().toLowerCase()) === key)
       .sort((a, b) => woRank(a.category) - woRank(b.category));
+  };
 
   const handleOpenApproveModal = (wo: WorkOrderRecord) => {
     setApprovingWo(wo);
@@ -277,26 +280,30 @@ export const PersetujuanWoView: React.FC = () => {
                             <span>RAB</span>
                           </button>
                           
-                          {/* 2. Tombol Tanda Tangan & Setujui */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenApproveModal(wo)}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                            title="Tanda Tangani dan Sahkan Work Order"
-                          >
-                            <PenTool className="w-3.5 h-3.5 stroke-[2.2]" />
-                            <span>Setujui</span>
-                          </button>
-                          
-                          {/* 3. Tombol Tolak / Kembalikan */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenReject(wo.id)}
-                            className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200/80 hover:border-rose-200 transition cursor-pointer"
-                            title="Kembalikan WO ke Admin (Minta Revisi)"
-                          >
-                            <XCircle className="w-4 h-4" />
-                          </button>
+                          {/* 2. Tombol Tanda Tangan & Setujui (khusus Approval / Super Admin) */}
+                          {canApproveWo && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenApproveModal(wo)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                title="Tanda Tangani dan Sahkan Work Order"
+                              >
+                                <PenTool className="w-3.5 h-3.5 stroke-[2.2]" />
+                                <span>Setujui</span>
+                              </button>
+                              
+                              {/* 3. Tombol Tolak / Kembalikan */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenReject(wo.id)}
+                                className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200/80 hover:border-rose-200 transition cursor-pointer"
+                                title="Kembalikan WO ke Admin (Minta Revisi)"
+                              >
+                                <XCircle className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

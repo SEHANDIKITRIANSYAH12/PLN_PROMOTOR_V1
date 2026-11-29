@@ -20,7 +20,7 @@ import {
 import { Pagination } from '@/components/Pagination';
 
 export const MasterPengawasView: React.FC = () => {
-  const { supervisors, addSupervisor, updateSupervisor, deleteSupervisor, showToast } = usePromotorStore();
+  const { supervisors, addSupervisor, updateSupervisor, deleteSupervisor, ulps, showToast } = usePromotorStore();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
@@ -514,10 +514,9 @@ export const MasterPengawasView: React.FC = () => {
                   />
                   <datalist id="units-list">
                     <option value="UP3 Banten Selatan" />
-                    <option value="ULP Rangkasbitung" />
-                    <option value="ULP Malingping" />
-                    <option value="ULP Pandeglang" />
-                    <option value="ULP Labuan" />
+                    {(ulps || []).filter((u) => u.status === 'AKTIF').map((u) => (
+                      <option key={u.id} value={u.name} />
+                    ))}
                   </datalist>
                 </div>
               </div>

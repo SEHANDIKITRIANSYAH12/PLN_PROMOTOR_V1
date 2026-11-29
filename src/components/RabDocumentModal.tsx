@@ -10,6 +10,7 @@ import {
   calculateTiangRabFromSurvey,
   getHeaderDepth,
   SurveyDocType,
+  formatDaya,
 } from '@/data/surveyRabCalculator';
 import { usePromotorStore, isWoEditable } from '@/store/usePromotorStore';
 import {
@@ -20,7 +21,8 @@ import {
   Save,
   Trash2,
   CheckCircle2,
-  RotateCcw
+  RotateCcw,
+  Eye
 } from 'lucide-react';
 import { SignaturePadModal } from './SignaturePadModal';
 
@@ -174,14 +176,11 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
     // Ambil versi terbaru dari store agar koreksi AP2T (nama, daya, alamat) langsung tampil.
     if (propSurvey) return surveys.find((s) => s.id === propSurvey.id) || propSurvey;
     if (woData) {
-      const found = surveys.find(
-        (s) =>
-          (woData.surveyId && s.id === woData.surveyId) ||
-          (woData.idpel && s.idpel === woData.idpel) ||
-          s.customerName.toLowerCase() === woData.customerName.toLowerCase() ||
-          s.customerName.toLowerCase().includes(woData.customerName.toLowerCase()) ||
-          woData.customerName.toLowerCase().includes(s.customerName.toLowerCase())
-      );
+      const normWoName = (woData.customerName || '').trim().toLowerCase();
+      const found =
+        (woData.surveyId ? surveys.find((s) => s.id === woData.surveyId) : undefined) ||
+        (woData.daftungId ? surveys.find((s) => s.id === woData.daftungId) : undefined) ||
+        (normWoName ? surveys.find((s) => s.customerName.trim().toLowerCase() === normWoName) : undefined);
       if (found) return found;
       // Fallback virtual survey from woData
       return {
@@ -199,13 +198,14 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
   }, [propSurvey, woData, surveys]);
 
   // Perubahan daya menampilkan daya & tarif lama di samping yang baru.
-  const dayaBaruVal = survey?.dayaBaru || survey?.daya || '-';
+  const rawDayaBaru = survey?.dayaBaru || survey?.daya;
+  const dayaBaruVal = rawDayaBaru ? `${formatDaya(rawDayaBaru)} VA` : '-';
   const tarifBaruVal = survey?.tarifBaru || survey?.tarif || '-';
   const dayaTarifRows: Array<[string, string]> = survey?.dayaLama || survey?.tarifLama
     ? [
         ['Daya Baru', dayaBaruVal],
         ['Tarif Baru', tarifBaruVal],
-        ['Daya Lama', survey.dayaLama || '-'],
+        ['Daya Lama', survey.dayaLama ? `${formatDaya(survey.dayaLama)} VA` : '-'],
         ['Tarif Lama', survey.tarifLama || '-'],
       ]
     : [
@@ -275,16 +275,18 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
     // Pencocokan di bawah hanya untuk mode RAB hasil survey (tanpa woData); kalau
     // tidak dikunci, WO Tiang akan tertukar dengan WO Paket 2 milik pelanggan sama.
     if (woData) return woData;
-    const found = workOrders.find(
-      (w) =>
-        w.category === targetCategory &&
-        Boolean(
-          survey &&
-          (w.idpel === survey.idpel ||
-            w.customerName.toLowerCase().includes(survey.customerName.toLowerCase()) ||
-            survey.customerName.toLowerCase().includes(w.customerName.toLowerCase()))
-        )
-    );
+    const normSrvName = (survey?.customerName || '').trim().toLowerCase();
+    const found =
+      workOrders.find(
+        (w) =>
+          w.category === targetCategory &&
+          Boolean(survey && (w.surveyId === survey.id || w.daftungId === survey.id))
+      ) ||
+      workOrders.find(
+        (w) =>
+          w.category === targetCategory &&
+          Boolean(normSrvName && w.customerName.trim().toLowerCase() === normSrvName)
+      );
     return found || null;
   }, [woData, targetCategory, workOrders, survey]);
 
@@ -353,12 +355,7 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
     //    WO Tiang = baris tiang dari Paket 1 & 2, dan paket tanpa pemicu tidak dihitung.
     if (isSurveyTiang && survey) {
       baseItems = calculateTiangRabFromSurvey(survey, customKhsPrices);
-    } else if (
-      survey &&
-      !noSurveyDoc &&
-      !docMeta.isTiang &&
-      (!isWoMode || (survey.poles && survey.poles.length > 0))
-    ) {
+    } else if (survey && !noSurveyDoc && !docMeta.isTiang) {
       baseItems = calculateRabFromSurvey(survey, activePaket, customKhsPrices);
     }
 
@@ -370,21 +367,8 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
       const subTitle = docMeta.matSub;
       baseItems = targetWo.materials.map((m, idx) => {
         const vol = m.qtyAllocated || m.qtyReksis || 1;
-        // Harga satuan dari WO dipakai kalau benar-benar ada (0 dianggap belum ada).
-        let harga = m.hargaSatuan && m.hargaSatuan > 0 ? m.hargaSatuan : 250000;
-        const matLower = m.material.toLowerCase();
-        if (!m.hargaSatuan || m.hargaSatuan <= 0) {
-          if (matLower.includes('tiang beton 11') || matLower.includes('tiang 11')) harga = 2850000;
-          else if (matLower.includes('tiang beton 12') || matLower.includes('tiang 12')) harga = 3450000;
-          else if (matLower.includes('tiang beton 9') || matLower.includes('tiang 9')) harga = 1950000;
-          else if (matLower.includes('cross arm')) harga = 485000;
-          else if (matLower.includes('isolator')) harga = 185000;
-          else if (matLower.includes('lvtc') || matLower.includes('twisted')) harga = 48500;
-          else if (matLower.includes('a3cs')) harga = 56000;
-          else if (matLower.includes('suspension')) harga = 75000;
-          else if (matLower.includes('dead end') || matLower.includes('tension')) harga = 110000;
-          else if (matLower.includes('bracket')) harga = 65000;
-        }
+        // Gunakan harga satuan asli dari WO (0 untuk material gudang PLN, jangan dikarang).
+        const harga = m.hargaSatuan && m.hargaSatuan > 0 ? m.hargaSatuan : 0;
 
         return {
           id: `mat-wo-${idx + 1}`,
@@ -689,29 +673,11 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
       );
       stopVolumeEdit();
     } else {
-      // Draft / Preview WO: update data preview in-place
-      const targetMats = woData.materials;
-      if (targetMats) {
-        volumeEdit.matVols.forEach((v, i) => {
-          if (targetMats[i]) {
-            targetMats[i].qtyAllocated = v;
-            targetMats[i].qtyReksis = v;
-          }
-        });
-      }
-      const targetJasa = woData.jasaItems;
-      if (targetJasa) {
-        volumeEdit.jasaVols.forEach((v, i) => {
-          if (targetJasa[i]) {
-            targetJasa[i].qtyTarget = v;
-          }
-        });
-      }
-      woData.volumeEditedAt = new Date().toLocaleString('id-ID');
+      // Draft / Preview WO: kirim hasil volume secara immutable lewat callback parent
       if (onSavePreviewVolumes) {
         onSavePreviewVolumes(woData.id, {
-          materials: volumeEdit.matVols,
-          jasaItems: volumeEdit.jasaVols,
+          materials: [...volumeEdit.matVols],
+          jasaItems: [...volumeEdit.jasaVols],
         });
       }
       stopVolumeEdit();
@@ -966,7 +932,7 @@ ${signatureBlock}
   if (!isOpen || !survey) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto rab-modal-backdrop print:bg-transparent print:p-0 print:m-0 print:static print:overflow-visible print:block print:inset-auto">
+    <div className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto rab-modal-backdrop print:bg-transparent print:p-0 print:m-0 print:static print:overflow-visible print:block print:inset-auto">
       {/* CSS Khusus Print A4 Portrait Resmi PLN (Isolasi Murni Dokumen WO - Maksimal 1-2 Halaman) */}
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
@@ -1197,6 +1163,13 @@ ${signatureBlock}
                 <PenTool className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Tanda Tangan {isAsmanPage ? 'Asman' : ''}</span>
               </button>
+            )}
+
+            {!isWoMode && (
+              <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold border border-slate-700 shadow-2xs">
+                <Eye className="w-3.5 h-3.5 text-sky-400" />
+                <span>Pratinjau RAB (Read-Only)</span>
+              </span>
             )}
 
             <button

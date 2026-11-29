@@ -13,11 +13,21 @@ import {
 } from 'lucide-react';
 
 export const DashboardView: React.FC = () => {
-  const { daftungs, surveys, setCurrentPage, setActiveDaftungTab } = usePromotorStore();
+  const { daftungs, surveys, workOrders, setCurrentPage, setActiveDaftungTab } = usePromotorStore();
 
-  const totalDaftung = daftungs.length || 39;
+  const totalDaftung = daftungs.length;
   const totalSurvey = surveys.length;
-  const ap2tQueueCount = surveys.filter(s => s.status === 'Masuk Antrean AP2T').length || 2;
+  const totalWorkOrders = workOrders.length;
+  const ap2tQueueCount = surveys.filter(s => s.status === 'Masuk Antrean AP2T').length;
+  const geotagPct = totalSurvey > 0
+    ? Math.round((surveys.filter((s) => (s.poles || []).some((p) => p.lat != null && p.lng != null)).length / totalSurvey) * 100)
+    : 0;
+  const daftungMatchPct = totalSurvey > 0
+    ? Math.round((surveys.filter((s) => s.paymentStatus === 'Sudah Bayar' || s.status === 'Siap Apply WO' || s.status === 'Terverifikasi').length / totalSurvey) * 100)
+    : 0;
+  const approvedWoPct = totalWorkOrders > 0
+    ? Math.round((workOrders.filter((w) => w.approvalStatus === 'APPROVED').length / totalWorkOrders) * 100)
+    : 0;
 
   const steps = [
     { id: 'survey',              label: '1. Survey Pelanggan',        sub: 'Geotagging & Tiang Lapangan', tab: null },
@@ -112,7 +122,7 @@ export const DashboardView: React.FC = () => {
             </span>
           </div>
           <div className="text-3xl font-black text-slate-900 mt-2 tracking-tight group-hover:text-emerald-700 transition">
-            {totalSurvey}
+            {totalWorkOrders}
           </div>
           <div className="text-[11px] text-emerald-600 font-semibold mt-1 flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Paket 1 & Paket 2 siap
@@ -199,25 +209,25 @@ export const DashboardView: React.FC = () => {
               <div>
                 <div className="flex justify-between items-center text-xs font-bold mb-1.5">
                   <span className="text-slate-800">Tiang & Penarikan Kabel Terpetakan Geotag</span>
-                  <span className="text-blue-600 font-mono font-black">100%</span>
+                  <span className="text-blue-600 font-mono font-black">{geotagPct}%</span>
                 </div>
                 <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
                   <div 
                     className="h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-400 transition-all duration-500" 
-                    style={{ width: '100%' }}
+                    style={{ width: `${geotagPct}%` }}
                   />
                 </div>
               </div>
 
               <div>
                 <div className="flex justify-between items-center text-xs font-bold mb-1.5">
-                  <span className="text-slate-800">Sinkronisasi Master HS WO Paket 1 & 2 (KHS 2026)</span>
-                  <span className="text-indigo-600 font-mono font-black">100%</span>
+                  <span className="text-slate-800">Work Order Disetujui Asman Konstruksi</span>
+                  <span className="text-indigo-600 font-mono font-black">{approvedWoPct}%</span>
                 </div>
                 <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
                   <div 
                     className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-blue-500 transition-all duration-500" 
-                    style={{ width: '100%' }}
+                    style={{ width: `${approvedWoPct}%` }}
                   />
                 </div>
               </div>
@@ -225,12 +235,12 @@ export const DashboardView: React.FC = () => {
               <div>
                 <div className="flex justify-between items-center text-xs font-bold mb-1.5">
                   <span className="text-slate-800">Pencocokan Antrean Daftung AP2T</span>
-                  <span className="text-emerald-600 font-mono font-black">88%</span>
+                  <span className="text-emerald-600 font-mono font-black">{daftungMatchPct}%</span>
                 </div>
                 <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden p-0.5 border border-slate-200/60">
                   <div 
                     className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-400 transition-all duration-500" 
-                    style={{ width: '88%' }}
+                    style={{ width: `${daftungMatchPct}%` }}
                   />
                 </div>
               </div>

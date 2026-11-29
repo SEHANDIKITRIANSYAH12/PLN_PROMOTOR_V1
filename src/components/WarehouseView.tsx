@@ -19,7 +19,8 @@ import {
 import { Pagination } from '@/components/Pagination';
 
 export const WarehouseView: React.FC = () => {
-  const { stocks, updateStock, addStock, deleteStock, showToast } = usePromotorStore();
+  const { stocks, updateStock, addStock, deleteStock, showToast, currentRole } = usePromotorStore();
+  const canEditStock = currentRole === 'Super Admin' || currentRole === 'Admin Gudang';
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [stockPage, setStockPage] = useState(1);
@@ -166,12 +167,14 @@ export const WarehouseView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            onClick={handleOpenCreate}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
-          >
-            <Plus className="w-3.5 h-3.5" /> Tambah Material
-          </button>
+          {canEditStock && (
+            <button
+              onClick={handleOpenCreate}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Tambah Material
+            </button>
+          )}
           <button
             onClick={() => showToast('Snapshot stok gudang disinkronisasi dengan master KHS & SAP')}
             className="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs cursor-pointer transition"
@@ -345,23 +348,27 @@ export const WarehouseView: React.FC = () => {
 
                     {/* AKSI */}
                     <td className="p-3 px-3 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          onClick={() => handleOpenEdit(s)}
-                          title="Edit Material Gudang"
-                          className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer shadow-2xs"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-amber-700" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          onClick={() => handleDelete(s)}
-                          title="Hapus Material"
-                          className="p-1.5 hover:bg-rose-100 text-rose-600 rounded-lg transition cursor-pointer border border-transparent hover:border-rose-200"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      {canEditStock ? (
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            onClick={() => handleOpenEdit(s)}
+                            title="Edit Material Gudang"
+                            className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer shadow-2xs"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            onClick={() => handleDelete(s)}
+                            title="Hapus Material"
+                            className="p-1.5 hover:bg-rose-100 text-rose-600 rounded-lg transition cursor-pointer border border-transparent hover:border-rose-200"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 italic">Read-only</span>
+                      )}
                     </td>
                   </tr>
                 ))

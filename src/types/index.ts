@@ -360,12 +360,13 @@ export interface WorkOrderRecord {
   suratJalanList?: {
     suratJalanNumber: string;
     suratJalanDate: string;
+    channel?: 'SAP' | 'NON_SAP';
     reservationNumber?: string;
     giNumber?: string;
     photos?: string[];
     receiptPhotos?: string[];
     notes?: string;
-    items?: { material: string; qtyTaken: number; note?: string }[];
+    items?: { material: string; qtyTaken: number; qtyVendorClaim?: number; note?: string }[];
     status?: 'BELUM_DIPERIKSA' | 'SESUAI' | 'ADA_SELISIH';
     verifiedAt?: string;
     verifiedBy?: string;
@@ -381,7 +382,7 @@ export interface WorkOrderRecord {
   slipReturNumber?: string;
   slipReturDate?: string;
   slipReturPhotos?: string[];
-  returStatus?: 'Draft' | 'MENUNGGU_VERIFIKASI_GUDANG' | 'RETUR_DISETUJUI' | 'RETUR_DITOLAK';
+  returStatus?: 'Draft' | 'MENUNGGU_VERIFIKASI_PENGAWAS' | 'MENUNGGU_VERIFIKASI_GUDANG' | 'RETUR_DISETUJUI' | 'RETUR_DITOLAK';
   returApprovedAt?: string;
   returApprovedBy?: string;
   returRejectedAt?: string;
@@ -408,6 +409,8 @@ export interface WorkOrderRecord {
   progressStatus?: 'IDLE' | 'MENUNGGU_VERIFIKASI_PROGRESS' | 'DISETUJUI' | 'DITOLAK';
   progressSubmittedAt?: string;             // Kapan vendor submit
   progressSubmittedBy?: string;             // Nama/label vendor yang submit
+  progressSubmittedNote?: string;           // Catatan atau kendala lapangan dari vendor
+  progressPhotos?: string[];                // Foto dokumentasi fisik pekerjaan di lapangan
   progressVerifiedAt?: string;              // Kapan pengawas approve/tolak
   progressVerifiedBy?: string;              // Nama pengawas yang verifikasi
   progressRejectedReason?: string;          // Alasan penolakan (jika DITOLAK)
@@ -600,4 +603,25 @@ export interface SweepingRecord {
   ttdVendorName?: string;
   ttdPengawasName?: string;
   ttdGudangName?: string;
+}
+
+// ---------------------------------------------------------------------------
+// MASTER PENYULANG & UNIT LAYANAN PELANGGAN (ULP)
+// ---------------------------------------------------------------------------
+export interface PenyulangRecord {
+  id: string;
+  kode?: string;
+  name: string;
+  garduInduk?: string;
+  ulp?: string;
+  status: 'AKTIF' | 'NONAKTIF';
+}
+
+export interface UlpRecord {
+  id: string;
+  code?: string;
+  name: string;
+  address?: string;
+  manager?: string;
+  status: 'AKTIF' | 'NONAKTIF';
 }

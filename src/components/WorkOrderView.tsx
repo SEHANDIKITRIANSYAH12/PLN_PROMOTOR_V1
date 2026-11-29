@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { Pagination } from '@/components/Pagination';
 import { RabDocumentModal } from '@/components/RabDocumentModal';
+import { formatDaya } from '@/data/surveyRabCalculator';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
 import { getSurveyPackages, calculateRabFromSurvey, calculateTiangRabFromSurvey } from '@/data/surveyRabCalculator';
 import { WoMaterialItem, WoJasaItem } from '@/types';
@@ -107,7 +108,7 @@ export const WorkOrderView: React.FC = () => {
 
   const [selectedDocWo, setSelectedDocWo] = useState<WorkOrderRecord | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string>('PENDING');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [woPage, setWoPage] = useState(1);
   const [woPageSize, setWoPageSize] = useState(5);
 
@@ -203,13 +204,57 @@ export const WorkOrderView: React.FC = () => {
   const [candidateHasP2, setCandidateHasP2] = useState(true);
   const [candidateHasTiang, setCandidateHasTiang] = useState(true);
 
-  // Helper untuk mendeteksi paket & tiang dari kandidat pelanggan
+  // Kumpulan kandidat permohonan yang siap dibuatkan WO (dideduplikasi berdasarkan surveyId agar pelanggan tidak muncul ganda)
+  const allApplyCandidates = useMemo(() => {
+    const seenSurveyIds = new Set<string>();
+    const list: {
+      id: string;
+      surveyId?: string;
+      customerName: string;
+      idpel: string;
+      status: string;
+      source: string;
+    }[] = [];
+
+    // Utamakan record Daftung yang sudah ada
+    for (const d of daftungs) {
+      if (d.surveyId && seenSurveyIds.has(d.surveyId)) continue;
+      if (d.surveyId) seenSurveyIds.add(d.surveyId);
+      list.push({
+        id: d.id,
+        surveyId: d.surveyId,
+        customerName: d.customerName,
+        idpel: d.idpel || '',
+        status: d.status,
+        source: d.source || 'Daftung',
+      });
+    }
+
+    // Tambahkan survey siap apply yang belum terwakili di daftungs
+    for (const s of surveys) {
+      const eligible =
+        s.status === 'Siap Apply WO' || s.paymentStatus === 'Sudah Bayar' || s.status === 'Terverifikasi';
+      if (!eligible || seenSurveyIds.has(s.id)) continue;
+      seenSurveyIds.add(s.id);
+      list.push({
+        id: s.id,
+        surveyId: s.id,
+        customerName: s.customerName,
+        idpel: s.idpel || '',
+        status: s.status,
+        source: 'Potensi Daftung',
+      });
+    }
+
+    return list;
+  }, [daftungs, surveys]);
+
+  // Helper untuk mendeteksi paket & tiang dari kandidat pelanggan (mendukung ID Survey maupun ID Daftung)
   const detectCandidatePackages = (candidateId: string) => {
-    const s = surveys.find((item) => item.id === candidateId || item.idpel === candidateId) ||
-              surveys.find((item) => {
-                const cand = allApplyCandidates.find((c) => c.id === candidateId);
-                return cand && (item.id === cand.id || (cand.idpel && item.idpel === cand.idpel));
-              });
+    const cand = allApplyCandidates.find((c) => c.id === candidateId);
+    const s =
+      surveys.find((item) => item.id === candidateId) ||
+      (cand?.surveyId ? surveys.find((item) => item.id === cand.surveyId) : undefined);
 
     if (!s) {
       return { hasP1: true, hasP2: true, hasTiang: true };
@@ -226,37 +271,12 @@ export const WorkOrderView: React.FC = () => {
   const [creatorSig, setCreatorSig] = useState<string>(DEFAULT_HASIAN_PARAF);
   const [isCreatorSignPadOpen, setIsCreatorSignPadOpen] = useState(false);
 
-  // Kumpulan kandidat permohonan yang siap dibuatkan WO (dari Potensi Daftung & Daftung)
-  const allApplyCandidates = [
-    ...surveys
-      .filter((s) => s.status === 'Siap Apply WO' || s.paymentStatus === 'Sudah Bayar' || s.status === 'Terverifikasi')
-      .map((s) => ({
-        id: s.id,
-        customerName: s.customerName,
-        idpel: s.idpel || '',
-        status: s.status,
-        source: 'Potensi Daftung',
-      })),
-    ...daftungs.map((d) => ({
-      id: d.id,
-      customerName: d.customerName,
-      idpel: d.idpel,
-      status: d.status,
-      source: d.source || 'Daftung',
-    })),
-  ];
-
-  // Buka Modal Apply WO
-  const handleOpenApplyModal = (preselectedDfId?: string) => {
-    const targetCandidate = preselectedDfId 
-      ? allApplyCandidates.find((c) => c.id === preselectedDfId) 
-      : allApplyCandidates.find((c) => c.status === 'Siap Apply WO' || c.status === 'Siap Apply' || c.status === 'Perlu Revisi') || allApplyCandidates[0];
-    
-    if (targetCandidate) {
-      setSelectedDaftungId(targetCandidate.id);
-    } else {
-      setSelectedDaftungId('');
-    }
+  // Helper perubahan kandidat di Modal Apply WO
+  const handleCandidateChange = (candidateId: string) => {
+    setSelectedDaftungId(candidateId);
+    setPreviewCustomVolumes({});
+    const targetCandidate = allApplyCandidates.find((c) => c.id === candidateId);
+    if (!targetCandidate) return;
 
     const currentMonth = String(new Date().getMonth() + 1).padStart(2, '0');
     const currentYear = String(new Date().getFullYear());
@@ -273,18 +293,22 @@ export const WorkOrderView: React.FC = () => {
     const activeP2 = contracts.filter((c) => c.jenisPekerjaan === 'Paket 2' && c.status === 'AKTIF');
     const activeTb = contracts.filter((c) => c.jenisPekerjaan === 'Tiang' && c.status === 'AKTIF');
 
-    // Cek apakah ada WO lama yang pernah dibuat untuk kandidat ini (misal yang dikembalikan)
-    const existingWos = targetCandidate 
-      ? workOrders.filter((w) => w.daftungId === targetCandidate.id || w.idpel === targetCandidate.idpel) 
-      : [];
+    const existingWos = workOrders.filter(
+      (w) =>
+        w.daftungId === targetCandidate.id ||
+        (!!targetCandidate.surveyId &&
+          (w.surveyId === targetCandidate.surveyId || w.daftungId === targetCandidate.surveyId))
+    );
+    const isRevision = (w?: WorkOrderRecord) => Boolean(w && (w.status === 'Dikembalikan' || w.approvalStatus === 'REJECTED'));
     const existingP1 = existingWos.find((w) => w.category === 'WO Paket 1');
     const existingP2 = existingWos.find((w) => w.category === 'WO Paket 2');
     const existingTb = existingWos.find((w) => w.category === 'WO Tiang');
 
-    // Evaluasi aturan paket yang diinput di survey & tiang baru
-    const { hasP1, hasP2, hasTiang } = targetCandidate 
-      ? detectCandidatePackages(targetCandidate.id)
-      : { hasP1: true, hasP2: true, hasTiang: true };
+    const detected = detectCandidatePackages(targetCandidate.id);
+    const hasAny = detected.hasP1 || detected.hasP2 || detected.hasTiang;
+    const hasP1 = hasAny ? detected.hasP1 : true;
+    const hasP2 = hasAny ? detected.hasP2 : true;
+    const hasTiang = hasAny ? detected.hasTiang : false;
 
     setCandidateHasP1(hasP1);
     setCandidateHasP2(hasP2);
@@ -300,29 +324,51 @@ export const WorkOrderView: React.FC = () => {
     const initialTbContract = contracts.find((c) => c.vendorName.trim().toLowerCase() === defaultTbVendor.trim().toLowerCase() && c.jenisPekerjaan === 'Tiang') || activeTb[0];
     const matchedTbVendor = vendors.find((v) => v.name === defaultTbVendor);
 
-    setP1Enabled(hasP1);
+    setP1Enabled(hasP1 && (!existingP1 || isRevision(existingP1)));
     setP1ContractId(existingP1?.contractId || initialP1Contract?.id || '');
     setP1Vendor(initialP1Vendor);
-    setP1NoWo(existingP1?.id || formatWoNumber(u1, currentMonth, 'P1', currentYear));
+    setP1NoWo(isRevision(existingP1) ? existingP1!.id : formatWoNumber(u1, currentMonth, 'P1', currentYear));
     setP1Pengawas1(initialP1Contract?.supervisorName || existingP1?.supervisor1 || 'Hasian Sitorus (TC Lola Konstruksi)');
     setP1Pengawas2(existingP1?.supervisor2 || 'Daud Febrizer (TL Teknik ULP Rangkasbitung)');
 
-    setP2Enabled(hasP2);
+    setP2Enabled(hasP2 && (!existingP2 || isRevision(existingP2)));
     setP2ContractId(existingP2?.contractId || initialP2Contract?.id || '');
     setP2Vendor(initialP2Vendor);
-    setP2NoWo(existingP2?.id || formatWoNumber(u2, currentMonth, 'P2', currentYear));
+    setP2NoWo(isRevision(existingP2) ? existingP2!.id : formatWoNumber(u2, currentMonth, 'P2', currentYear));
     setP2Pengawas1(initialP2Contract?.supervisorName || existingP2?.supervisor1 || 'Daud Febrizer (TL Teknik ULP Rangkasbitung)');
     setP2Pengawas2(existingP2?.supervisor2 || '');
 
-    // WO Tiang hanya diaktifkan jika terdapat Material Tiang Rencana Baru
-    setTbEnabled(hasTiang);
+    setTbEnabled(hasTiang && (!existingTb || isRevision(existingTb)));
     setTbContractId(existingTb?.contractId || initialTbContract?.id || '');
     setTbVendor(defaultTbVendor);
     setTbNarahubung(existingTb?.narahubung || matchedTbVendor?.director || 'Ir. Dedi Mulyadi / Koordinator');
     setTbPhone(existingTb?.phone || matchedTbVendor?.phone || '0812-3456-7890');
-    setTbNoWo(existingTb?.id || formatWoNumber(u3, currentMonth, 'TB', currentYear));
+    setTbNoWo(isRevision(existingTb) ? existingTb!.id : formatWoNumber(u3, currentMonth, 'TB', currentYear));
     setTbPengawas1(initialTbContract?.supervisorName || existingTb?.supervisor1 || 'Winnetou Chandra Sadli (Officer Kinerja Konstruksi)');
     setTbPengawas2(existingTb?.supervisor2 || '');
+  };
+
+  // Buka Modal Apply WO
+  const handleOpenApplyModal = (preselectedDfId?: string) => {
+    // Cari kandidat yang belum pernah terbit WO, atau yang perlu revisi
+    const candidateWithoutWo = allApplyCandidates.find((c) => {
+      const hasWo = workOrders.some(
+        (w) =>
+          (w.daftungId === c.id || (!!c.surveyId && (w.surveyId === c.surveyId || w.daftungId === c.surveyId))) &&
+          w.status !== 'Dikembalikan' &&
+          w.approvalStatus !== 'REJECTED'
+      );
+      return !hasWo;
+    });
+    const targetCandidate = preselectedDfId 
+      ? allApplyCandidates.find((c) => c.id === preselectedDfId) 
+      : (candidateWithoutWo || allApplyCandidates.find((c) => c.status === 'Siap Apply WO' || c.status === 'Siap Apply' || c.status === 'Perlu Revisi') || allApplyCandidates[0]);
+    
+    if (targetCandidate) {
+      handleCandidateChange(targetCandidate.id);
+    } else {
+      setSelectedDaftungId('');
+    }
 
     setIsApplyModalOpen(true);
   };
@@ -365,7 +411,7 @@ export const WorkOrderView: React.FC = () => {
     const selP2 = contracts.find((c) => c.id === p2ContractId);
     const selTb = contracts.find((c) => c.id === tbContractId) || contracts.find((c) => c.jenisPekerjaan === 'Tiang');
 
-    createWorkOrdersFromDaftung(selCandidate.id, selCandidate.idpel, selCandidate.customerName, {
+    const success = createWorkOrdersFromDaftung(selCandidate.id, selCandidate.idpel, selCandidate.customerName, {
       paket1: {
         enabled: p1Enabled,
         vendor: p1Vendor.trim(),
@@ -418,6 +464,12 @@ export const WorkOrderView: React.FC = () => {
       },
     });
 
+    if (success === false) return;
+
+    setCategoryFilter('ALL');
+    setSearchTerm('');
+    setWoPage(1);
+    setPreviewCustomVolumes({});
     setIsApplyModalOpen(false);
     showToast(`✓ Berhasil Apply WO untuk ${selCandidate.customerName}.`);
   };
@@ -440,13 +492,9 @@ export const WorkOrderView: React.FC = () => {
     const previewPengawas1 = isP1 ? p1Pengawas1 : isP2 ? p2Pengawas1 : tbPengawas1;
     const previewPengawas2 = isP1 ? p1Pengawas2 : isP2 ? p2Pengawas2 : tbPengawas2;
 
-    const matchedSurvey = surveys.find(
-      (s) =>
-        s.id === selCandidate.id ||
-        (selCandidate.idpel && s.idpel === selCandidate.idpel) ||
-        s.customerName.toLowerCase() === selCandidate.customerName.toLowerCase() ||
-        s.customerName.toLowerCase().includes(selCandidate.customerName.toLowerCase())
-    );
+    const matchedSurvey =
+      surveys.find((s) => s.id === selCandidate.id || (!!selCandidate.surveyId && s.id === selCandidate.surveyId)) ||
+      surveys.find((s) => s.customerName.trim().toLowerCase() === selCandidate.customerName.trim().toLowerCase());
 
     let calculatedMaterials: WoMaterialItem[] = [];
     let calculatedJasa: WoJasaItem[] = [];
@@ -581,18 +629,23 @@ export const WorkOrderView: React.FC = () => {
     [workOrders, currentUser]
   );
 
+  const canManageWo = currentRole === 'Super Admin' || currentRole === 'Admin WO' || currentRole === 'Admin Daftung';
+
   const filteredWorkOrders = visibleWorkOrders.filter((w) => {
+    const q = searchTerm.toLowerCase();
     const matchSearch =
-      w.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      w.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      w.idpel.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      w.vendor.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (w.supervisor1 || w.supervisor).toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (w.supervisor2 || '').toLowerCase().includes(searchTerm.toLowerCase());
+      w.id.toLowerCase().includes(q) ||
+      w.customerName.toLowerCase().includes(q) ||
+      (w.daftungId || '').toLowerCase().includes(q) ||
+      w.vendor.toLowerCase().includes(q) ||
+      (w.supervisor1 || w.supervisor).toLowerCase().includes(q) ||
+      (w.supervisor2 || '').toLowerCase().includes(q);
 
     const matchCategory =
+      categoryFilter === 'ALL' ? true :
       categoryFilter === 'PENDING' ? (w.status === 'Menunggu Persetujuan Asman' || w.approvalStatus === 'PENDING') :
       categoryFilter === 'APPROVED' ? (w.approvalStatus === 'APPROVED' || w.status === 'Konstruksi' || w.status === 'Selesai' || w.status === 'Closeout') :
+      categoryFilter === 'DRAFT' ? (w.status === 'Draf' || w.approvalStatus === 'DRAFT') :
       w.category === categoryFilter;
 
     return matchSearch && matchCategory;
@@ -633,16 +686,18 @@ export const WorkOrderView: React.FC = () => {
         </div>
 
         {/* Tombol Apply WO langsung di Menu Work Order */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleOpenApplyModal()}
-            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-2 cursor-pointer shrink-0"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>+ Apply Work Order</span>
-          </button>
-        </div>
+        {canManageWo && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleOpenApplyModal()}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-2 cursor-pointer shrink-0"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>+ Apply Work Order</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filter and Search Toolbar */}
@@ -651,7 +706,7 @@ export const WorkOrderView: React.FC = () => {
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Cari No. WO, IDPEL, Pelanggan, Vendor, Pengawas..."
+            placeholder="Cari No. WO, Daftung, Pelanggan, Vendor, Pengawas..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
@@ -672,8 +727,10 @@ export const WorkOrderView: React.FC = () => {
             }}
             className="p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
           >
-            <option value="PENDING">⏳ Menunggu Persetujuan Asman ({workOrders.filter(w => w.status === 'Menunggu Persetujuan Asman' || w.approvalStatus === 'PENDING').length})</option>
-            <option value="APPROVED">✓ Disetujui Asman ({workOrders.filter(w => w.approvalStatus === 'APPROVED' || w.status === 'Konstruksi' || w.status === 'Selesai' || w.status === 'Closeout').length})</option>
+            <option value="ALL">📋 Semua Work Order ({visibleWorkOrders.length})</option>
+            <option value="PENDING">⏳ Menunggu Persetujuan Asman ({visibleWorkOrders.filter(w => w.status === 'Menunggu Persetujuan Asman' || w.approvalStatus === 'PENDING').length})</option>
+            <option value="APPROVED">✓ Disetujui Asman ({visibleWorkOrders.filter(w => w.approvalStatus === 'APPROVED' || w.status === 'Konstruksi' || w.status === 'Selesai' || w.status === 'Closeout').length})</option>
+            <option value="DRAFT">📝 Draf Konsep ({visibleWorkOrders.filter(w => w.status === 'Draf' || w.approvalStatus === 'DRAFT').length})</option>
             <option value="WO Paket 1">WO Paket 1</option>
             <option value="WO Tiang">WO Tiang</option>
             <option value="WO Paket 2">WO Paket 2</option>
@@ -690,7 +747,6 @@ export const WorkOrderView: React.FC = () => {
                 <th className="py-3 px-3.5 whitespace-nowrap">NO. WO</th>
                 <th className="py-3 px-3.5 whitespace-nowrap">DAFTUNG</th>
                 <th className="py-3 px-4 min-w-[170px]">PELANGGAN</th>
-                <th className="py-3 px-3.5 min-w-[140px]">IDPEL</th>
                 <th className="py-3 px-3 text-center whitespace-nowrap">PAKET</th>
                 <th className="py-3 px-3.5 min-w-[150px]">VENDOR</th>
                 <th className="py-3 px-3.5 min-w-[150px]">PENGAWAS</th>
@@ -704,15 +760,7 @@ export const WorkOrderView: React.FC = () => {
               {filteredWorkOrders.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
-                    {categoryFilter === 'BELUM_DISETUJUI' ? (
-                      <div className="flex flex-col items-center justify-center gap-1.5">
-                        <Check className="w-8 h-8 text-emerald-500 bg-emerald-50 p-1.5 rounded-full" />
-                        <span className="font-bold text-slate-700 text-sm">Semua Work Order Sudah Disetujui Asman</span>
-                        <span className="text-slate-400 text-xs">Data WO yang sudah disetujui otomatis pindah ke menu <b>Daftung</b> untuk eksekusi lapangan.</span>
-                      </div>
-                    ) : (
-                      'Tidak ada data Work Order yang sesuai dengan pencarian atau filter.'
-                    )}
+                    Tidak ada data Work Order yang sesuai dengan pencarian atau filter.
                   </td>
                 </tr>
               ) : (
@@ -765,14 +813,6 @@ export const WorkOrderView: React.FC = () => {
                       <td className="py-3.5 px-4 align-middle">
                         <div className="font-bold text-slate-900 text-xs line-clamp-2 leading-snug">
                           {w.customerName}
-                        </div>
-                      </td>
-
-                      {/* 3b. IDPEL */}
-                      <td className="py-3.5 px-3.5 align-middle">
-                        <div className="text-[10.5px] font-mono text-slate-600">
-                          <span className="text-slate-400 font-sans">IDPEL:</span>{' '}
-                          <span className="font-semibold text-slate-800">{w.idpel || '—'}</span>
                         </div>
                       </td>
 
@@ -965,19 +1005,21 @@ export const WorkOrderView: React.FC = () => {
                           {/* 1. JIKA STATUS DRAF: ADMIN WO PUNYA AKSI 'AJUKAN KE ASMAN' */}
                           {isDraft ? (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`Ajukan Work Order ${w.id} (${w.category}) ke Asman Konstruksi untuk diverifikasi dan disetujui?`)) {
-                                    submitWoToAsman(w.id);
-                                  }
-                                }}
-                                className="px-3 py-1.5 flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition cursor-pointer shadow-xs font-bold text-xs"
-                                title="Kirim/Ajukan Work Order ke Meja Asman Konstruksi"
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                                <span>Ajukan ke Asman</span>
-                              </button>
+                              {canManageWo && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`Ajukan Work Order ${w.id} (${w.category}) ke Asman Konstruksi untuk diverifikasi dan disetujui?`)) {
+                                      submitWoToAsman(w.id);
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition cursor-pointer shadow-xs font-bold text-xs"
+                                  title="Kirim/Ajukan Work Order ke Meja Asman Konstruksi"
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>Ajukan ke Asman</span>
+                                </button>
+                              )}
 
                               <button
                                 type="button"
@@ -988,29 +1030,33 @@ export const WorkOrderView: React.FC = () => {
                                 <Printer className="w-4 h-4 text-slate-600" />
                               </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus Draf Work Order ${w.id}?`)) {
-                                    deleteWorkOrder(w.id);
-                                  }
-                                }}
-                                className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                title="Hapus Draf WO"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              {canManageWo && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus Draf Work Order ${w.id}?`)) {
+                                      deleteWorkOrder(w.id);
+                                    }
+                                  }}
+                                  className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
+                                  title="Hapus Draf WO"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </>
                           ) : isRejected ? (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenRevision(w)}
-                                className="w-8 h-8 flex items-center justify-center bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition cursor-pointer shadow-2xs animate-pulse"
-                                title="Perbaiki Data & Ajukan Ulang ke Asman Konstruksi"
-                              >
-                                <RotateCcw className="w-4 h-4" />
-                              </button>
+                              {canManageWo && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRevision(w)}
+                                  className="w-8 h-8 flex items-center justify-center bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition cursor-pointer shadow-2xs animate-pulse"
+                                  title="Perbaiki Data & Ajukan Ulang ke Asman Konstruksi"
+                                >
+                                  <RotateCcw className="w-4 h-4" />
+                                </button>
+                              )}
 
                               <button
                                 type="button"
@@ -1021,18 +1067,20 @@ export const WorkOrderView: React.FC = () => {
                                 <Printer className="w-4 h-4 text-blue-600" />
                               </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus Work Order ${w.id}?`)) {
-                                    deleteWorkOrder(w.id);
-                                  }
-                                }}
-                                className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                title="Hapus WO"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              {canManageWo && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus Work Order ${w.id}?`)) {
+                                      deleteWorkOrder(w.id);
+                                    }
+                                  }}
+                                  className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
+                                  title="Hapus WO"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </>
                           ) : isPending ? (
                             <>
@@ -1046,18 +1094,20 @@ export const WorkOrderView: React.FC = () => {
                                 <span>Draf WO</span>
                               </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus pengajuan Work Order ${w.id}?`)) {
-                                    deleteWorkOrder(w.id);
-                                  }
-                                }}
-                                className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                title="Batalkan Pengajuan WO"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              {canManageWo && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus pengajuan Work Order ${w.id}?`)) {
+                                      deleteWorkOrder(w.id);
+                                    }
+                                  }}
+                                  className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
+                                  title="Batalkan Pengajuan WO"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </>
                           ) : (
                             <>
@@ -1072,18 +1122,21 @@ export const WorkOrderView: React.FC = () => {
                                 <span>Dokumen WO</span>
                               </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`Apakah Anda yakin ingin menghapus Work Order ${w.id}?`)) {
-                                    deleteWorkOrder(w.id);
-                                  }
-                                }}
-                                className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                title="Hapus Work Order"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              {/* HANYA Super Admin yang boleh membatalkan WO yang sudah disetujui, dan HANYA JIKA belum ada material diambil & belum Closeout */}
+                              {currentRole === 'Super Admin' && !w.materials?.some((m) => (m.qtyTaken || 0) > 0) && w.status !== 'Closeout' && !w.progressJasaLocked && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`⚠️ OVERRIDE SUPER ADMIN:\nApakah Anda yakin ingin membatalkan/menghapus Work Order resmi ${w.id}?\n\nPeringatan: WO ini telah disetujui sebelumnya.`)) {
+                                      deleteWorkOrder(w.id);
+                                    }
+                                  }}
+                                  className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
+                                  title="Batalkan WO Resmi (Khusus Super Admin)"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
@@ -1135,11 +1188,10 @@ export const WorkOrderView: React.FC = () => {
               const matchedSurvey = surveys.find(
                 (s) =>
                   s.id === selectedDaftungId ||
-                  (currentDaftung?.idpel && s.idpel === currentDaftung.idpel) ||
                   (currentDaftung && s.customerName.toLowerCase() === currentDaftung.customerName.toLowerCase())
               );
 
-              const dayaDisplay = matchedSurvey?.dayaBaru || matchedSurvey?.daya || '-';
+              const dayaDisplay = formatDaya(matchedSurvey?.dayaBaru || matchedSurvey?.daya);
               const tarifDisplay = matchedSurvey?.tarifBaru || matchedSurvey?.tarif || '-';
               const alamatDisplay = matchedSurvey?.address || matchedSurvey?.location || '-';
               const koordinatDisplay = (matchedSurvey?.poles && matchedSurvey.poles[0]?.lat)
@@ -1161,6 +1213,25 @@ export const WorkOrderView: React.FC = () => {
                         Otomatis Sesuai Pilihan
                       </span>
                     </div>
+
+                    {allApplyCandidates.length > 1 && (
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-700 block">
+                          Pilih Pelanggan / ID Permohonan:
+                        </label>
+                        <select
+                          value={selectedDaftungId}
+                          onChange={(e) => handleCandidateChange(e.target.value)}
+                          className="w-full px-3 py-2 border border-blue-300 rounded-xl text-xs bg-white text-slate-900 font-bold focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
+                        >
+                          {allApplyCandidates.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.customerName} ({c.id}) • {c.status}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
 
                     {currentDaftung ? (
                       /* Data Identitas Pelanggan (Tanpa pemotongan teks) */
@@ -1263,9 +1334,14 @@ export const WorkOrderView: React.FC = () => {
                           </div>
                         </div>
                       </label>
-                      <span className="text-[9px] font-extrabold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 font-mono">
-                        P1 • TM
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[9px] font-extrabold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 font-mono">
+                          P1 • TM
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-amber-900 bg-amber-100/80 px-2 py-0.5 rounded border border-amber-300" title="Nomor Work Order Berurutan Otomatis">
+                          {p1NoWo}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Vendor Pelaksana */}
@@ -1385,9 +1461,14 @@ export const WorkOrderView: React.FC = () => {
                           </div>
                         </div>
                       </label>
-                      <span className="text-[9px] font-extrabold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-300 font-mono">
-                        P2 • TR
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[9px] font-extrabold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-300 font-mono">
+                          P2 • TR
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-blue-900 bg-blue-100/80 px-2 py-0.5 rounded border border-blue-300" title="Nomor Work Order Berurutan Otomatis">
+                          {p2NoWo}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Vendor Pelaksana */}
@@ -1507,9 +1588,14 @@ export const WorkOrderView: React.FC = () => {
                           </div>
                         </div>
                       </label>
-                      <span className="text-[9px] font-extrabold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono">
-                        TB • Tiang
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[9px] font-extrabold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono">
+                          TB • Tiang
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-emerald-900 bg-emerald-100/80 px-2 py-0.5 rounded border border-emerald-300" title="Nomor Work Order Berurutan Otomatis">
+                          {tbNoWo}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Vendor Pelaksana */}
@@ -1948,7 +2034,7 @@ export const WorkOrderView: React.FC = () => {
                           <span className="font-bold text-emerald-700">{h.newSupervisor}</span>
                         </div>
                         <div className="mt-1 text-[10.5px] text-slate-500 italic">
-                          "{h.reason}" • <span className="font-medium text-slate-600">Oleh: {h.changedBy}</span>
+                          &ldquo;{h.reason}&rdquo; • <span className="font-medium text-slate-600">Oleh: {h.changedBy}</span>
                         </div>
                       </div>
                     ))}

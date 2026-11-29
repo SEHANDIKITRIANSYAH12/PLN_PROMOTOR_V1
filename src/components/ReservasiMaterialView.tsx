@@ -145,7 +145,13 @@ export const ReservasiMaterialView: React.FC = () => {
 
   const approvedWos = useMemo(() => {
     return visibleWorkOrders.filter(
-      (w) => w.approvalStatus === 'APPROVED' || w.status === 'Konstruksi' || w.status === 'Verifikasi SJ' || w.status === 'Selesai' || w.status === 'Closeout'
+      (w) =>
+        (w.approvalStatus === 'APPROVED' ||
+          (!w.approvalStatus &&
+            (w.status === 'Konstruksi' || w.status === 'Verifikasi SJ' || w.status === 'Selesai' || w.status === 'Closeout'))) &&
+        w.status !== 'Draf' &&
+        w.status !== 'Menunggu Persetujuan Asman' &&
+        w.status !== 'Dikembalikan'
     );
   }, [visibleWorkOrders]);
 
@@ -410,46 +416,47 @@ export const ReservasiMaterialView: React.FC = () => {
     const isThisTiangWo = isTiangWo(wo);
 
     const matchedSurvey = (surveys || []).find(
-      (s) => s.id === wo.surveyId || 
-             s.idpel === wo.idpel || 
-             s.customerName.toLowerCase().includes(wo.customerName.toLowerCase()) ||
-             wo.customerName.toLowerCase().includes(s.customerName.toLowerCase())
+      (s) =>
+        (wo.surveyId && s.id === wo.surveyId) ||
+        (wo.daftungId && s.id === wo.daftungId) ||
+        s.customerName.trim().toLowerCase() === wo.customerName.trim().toLowerCase()
     );
 
-    if (isThisTiangWo) {
-      if (currentMats.length === 0) {
-        if (matchedSurvey && matchedSurvey.poles && matchedSurvey.poles.length > 0) {
-          const isTiangRabRow = (r: RabRowItem) => {
-            const sub = (r.subSection || '').toUpperCase();
-            const desc = (r.desc || '').toLowerCase();
-            return sub.includes('TIANG') || desc.includes('pole;concrete') || desc.startsWith('tiang beton') || (desc.includes('tiang') && !desc.includes('serandang') && !desc.includes('trafo'));
-          };
-          const rabP1 = calculateRabFromSurvey(matchedSurvey, 'paket1', customKhsPrices);
-          const rabP2 = calculateRabFromSurvey(matchedSurvey, 'paket2', customKhsPrices);
-          const tiangRows = [...rabP1, ...rabP2].filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL' && isTiangRabRow(r));
-          if (tiangRows.length > 0) {
-            currentMats = tiangRows.map((r) => ({
-              material: r.desc,
-              kode: r.kode || undefined,
-              qtyReksis: r.rencanaVol,
-              qtyAllocated: r.rencanaVol,
-              unit: r.sat || 'btg',
-              kategori: 'D. TIANG BETON',
-              hargaSatuan: r.hargaSatuan,
-            }));
-          }
+    // Hanya bangun daftar material dari RAB Survey bila WO benar-benar kosong dan belum pernah diedit volumenya oleh Asman.
+    // Jangan pernah menimpa material eksisting (agar qtyTaken, isVerified, qtyInstalled, qtyReturned, dan revisi Asman tetap utuh).
+    if (currentMats.length === 0 && !wo.volumeEditedAt && matchedSurvey && matchedSurvey.poles && matchedSurvey.poles.length > 0) {
+      const checkTiangRabRow = (r: RabRowItem) => {
+        const sub = (r.subSection || '').toUpperCase();
+        const desc = (r.desc || '').toLowerCase();
+        return sub.includes('TIANG') || desc.includes('pole;concrete') || desc.startsWith('tiang beton') || (desc.includes('tiang') && !desc.includes('serandang') && !desc.includes('trafo'));
+      };
+      if (isThisTiangWo) {
+        const rabP1 = calculateRabFromSurvey(matchedSurvey, 'paket1', customKhsPrices);
+        const rabP2 = calculateRabFromSurvey(matchedSurvey, 'paket2', customKhsPrices);
+        const tiangRows = [...rabP1, ...rabP2].filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL' && checkTiangRabRow(r));
+        if (tiangRows.length > 0) {
+          currentMats = tiangRows.map((r) => ({
+            material: r.desc,
+            kode: r.kode || undefined,
+            qtyReksis: r.rencanaVol,
+            qtyAllocated: r.rencanaVol,
+            unit: r.sat || 'btg',
+            kategori: 'D. TIANG BETON',
+            hargaSatuan: r.hargaSatuan,
+          }));
         }
-      }
-    } else {
-      if (currentMats.length <= 4 && matchedSurvey && matchedSurvey.poles && matchedSurvey.poles.length > 0) {
+      } else {
         const paketType = wo.category === 'WO Paket 1' ? 'paket1' : 'paket2';
         const rab = calculateRabFromSurvey(matchedSurvey, paketType, customKhsPrices);
+        const hasSiblingTiangWo = workOrders.some(
+          (other) =>
+            other.id !== wo.id &&
+            other.category === 'WO Tiang' &&
+            ((wo.daftungId && other.daftungId === wo.daftungId) || (wo.surveyId && other.surveyId === wo.surveyId))
+        );
         const matRows = rab.filter((r) => {
           if (r.isHeader || r.rencanaVol <= 0 || r.section !== 'MATERIAL') return false;
-          const sub = (r.subSection || '').toUpperCase();
-          const desc = (r.desc || '').toLowerCase();
-          const isTiangRow = sub.includes('TIANG') || desc.includes('pole;concrete') || desc.startsWith('tiang beton') || (desc.includes('tiang') && !desc.includes('serandang') && !desc.includes('trafo'));
-          return !isTiangRow;
+          return hasSiblingTiangWo ? !checkTiangRabRow(r) : true;
         });
         if (matRows.length > 0) {
           currentMats = matRows.map((r) => ({
@@ -463,7 +470,6 @@ export const ReservasiMaterialView: React.FC = () => {
           }));
         }
       }
-      currentMats = currentMats.filter((m) => !isTiangMaterial(m));
     }
 
     // Di dalam modal: qtyReservedSap dan qtyReservedNonSap adalah alokasi untuk SISA yang belum diambil (0..sisa).
@@ -565,23 +571,26 @@ export const ReservasiMaterialView: React.FC = () => {
       return;
     }
 
-    if (!resNumber.trim() && !resNumberNonStock.trim()) {
-      showToast('⚠️ Mohon isi minimal salah satu Nomor Reservasi (SAP atau Non-SAP)!');
+    const effectiveSapNo = hasSap ? resNumber.trim() : '';
+    const effectiveNonSapNo = hasNonSap ? resNumberNonStock.trim() : '';
+
+    if (!effectiveSapNo && !effectiveNonSapNo) {
+      showToast('⚠️ Mohon isi minimal salah satu volume & Nomor Reservasi (SAP atau Non-SAP)!');
       return;
     }
 
     reserveMaterialWo(
       reservationWo.id,
-      resNumber.trim() || '',
+      effectiveSapNo,
       resDate,
       updatedMats,
       false,
       undefined,
       resNotes.trim(),
-      resNumberNonStock.trim() || ''
+      effectiveNonSapNo
     );
 
-    const docLabels = [resNumber.trim() && `SAP: ${resNumber.trim()}`, resNumberNonStock.trim() && `Non-SAP: ${resNumberNonStock.trim()}`].filter(Boolean).join(' & ');
+    const docLabels = [effectiveSapNo && `SAP: ${effectiveSapNo}`, effectiveNonSapNo && `Non-SAP: ${effectiveNonSapNo}`].filter(Boolean).join(' & ');
     showToast(`✅ Berhasil! Reservasi (${docLabels}) diterbitkan ke Vendor ${reservationWo.vendor}.`);
     setReservationWo(null);
   };
@@ -608,14 +617,18 @@ export const ReservasiMaterialView: React.FC = () => {
       return mat;
     });
 
-    const hasAnySap = Boolean(reservationWo.reservationNumber) || updatedMats.some((m) => (m.qtyReservedSap || 0) > 0 || getTakenByChannel(m).sap > 0);
+    const hasAnySap = updatedMats.some((m) => (m.qtyReservedSap || 0) > 0 || getTakenByChannel(m).sap > 0);
+    const hasAnyNonSap = updatedMats.some((m) => (m.qtyReservedNonSap || 0) > 0 || getTakenByChannel(m).nonSap > 0);
+    const woSuffix = reservationWo.id.split('.').pop() || '001';
+    const yearStr = new Date().getFullYear();
+    const monthStr = String(new Date().getMonth() + 1).padStart(2, '0');
     if (hasAnySap && !resNumber.trim()) {
-      const woSuffix = reservationWo.id.split('.').pop() || '001';
-      const yearStr = new Date().getFullYear();
-      const monthStr = String(new Date().getMonth() + 1).padStart(2, '0');
       setResNumber(reservationWo.reservationNumber || `RES-SAP/UP3-BTS/${yearStr}/${monthStr}/${woSuffix}`);
     } else if (!hasAnySap) {
       setResNumber('');
+    }
+    if (!hasAnyNonSap) {
+      setResNumberNonStock('');
     }
 
     setReservationWo({ ...reservationWo, materials: updatedMats });
@@ -642,14 +655,18 @@ export const ReservasiMaterialView: React.FC = () => {
       return mat;
     });
 
-    const hasAnyNonSap = Boolean(reservationWo.reservationNumberNonStock) || updatedMats.some((m) => (m.qtyReservedNonSap || 0) > 0 || getTakenByChannel(m).nonSap > 0);
+    const hasAnyNonSap = updatedMats.some((m) => (m.qtyReservedNonSap || 0) > 0 || getTakenByChannel(m).nonSap > 0);
+    const hasAnySap = updatedMats.some((m) => (m.qtyReservedSap || 0) > 0 || getTakenByChannel(m).sap > 0);
+    const woSuffix = reservationWo.id.split('.').pop() || '001';
+    const yearStr = new Date().getFullYear();
+    const monthStr = String(new Date().getMonth() + 1).padStart(2, '0');
     if (hasAnyNonSap && !resNumberNonStock.trim()) {
-      const woSuffix = reservationWo.id.split('.').pop() || '001';
-      const yearStr = new Date().getFullYear();
-      const monthStr = String(new Date().getMonth() + 1).padStart(2, '0');
       setResNumberNonStock(reservationWo.reservationNumberNonStock || `RES-NONSAP/UP3-BTS/${yearStr}/${monthStr}/${woSuffix}`);
     } else if (!hasAnyNonSap) {
       setResNumberNonStock('');
+    }
+    if (!hasAnySap) {
+      setResNumber('');
     }
 
     setReservationWo({ ...reservationWo, materials: updatedMats });
@@ -1120,8 +1137,7 @@ export const ReservasiMaterialView: React.FC = () => {
                           </div>
                         ) : (
                           <div className="font-mono">
-                            <span className="font-bold text-blue-900 text-xs">{req}</span>{' '}
-                            <span className="text-[10px] text-slate-400">{m.unit || 'bh'}</span>
+                            <span className="text-[10px] text-slate-400 italic">{isTiangMaterial(m) ? 'Pabrikan' : '0 (Non-Master)'}</span>
                           </div>
                         )}
                       </td>
@@ -1137,7 +1153,7 @@ export const ReservasiMaterialView: React.FC = () => {
                           </div>
                         ) : (
                           <div>
-                            <span className="text-slate-400 font-mono text-[10px]">Tersedia</span>
+                            <span className="text-slate-400 font-mono text-[10px]">{isTiangMaterial(m) ? 'Non-SAP' : '—'}</span>
                           </div>
                         )}
                       </td>
@@ -1149,6 +1165,8 @@ export const ReservasiMaterialView: React.FC = () => {
                             <Lock className="w-3 h-3 text-slate-500" />
                             <span>Terkunci</span>
                           </span>
+                        ) : !canUserIssueReservation(reservationWo) ? (
+                          <span className="text-[10px] text-slate-400 italic">Read-only</span>
                         ) : (
                           <div className="flex items-center justify-center gap-1">
                             <button
@@ -1704,22 +1722,6 @@ export const ReservasiMaterialView: React.FC = () => {
                             className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg transition shadow-2xs hover:scale-105 active:scale-95 cursor-pointer"
                           >
                             <Eye className="w-4 h-4 text-slate-600" />
-                          </button>
-
-                          {/* Tombol Hapus WO dengan Konfirmasi Alert */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`⚠️ PERINGATAN:\nApakah Anda yakin ingin menghapus Work Order:\n"${wo.noWorkOrder || wo.id}" (${wo.customerName})?\n\nData yang dihapus tidak dapat dikembalikan.`)) {
-                                deleteWorkOrder(wo.id);
-                                showToast(`✓ WO ${wo.noWorkOrder || wo.id} berhasil dihapus.`);
-                              }
-                            }}
-                            title="Hapus Data Work Order"
-                            aria-label="Hapus Data Work Order"
-                            className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg transition shadow-2xs hover:scale-105 active:scale-95 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4 text-rose-600" />
                           </button>
                         </div>
                       </td>

@@ -78,11 +78,23 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
       }
     };
 
-    // A. Hitung dari Data Survey Lapangan
+    // A. Hitung dari Data Survey Lapangan (eksklusikan survey yang sudah terbit WO agar tidak double-count dengan kolom reservasi)
     surveys.forEach((srv) => {
       const matchedDaftung = daftungs.find(
-        (d) => d.id === srv.id || d.idpel === srv.idpel || d.customerName.toLowerCase() === srv.customerName.toLowerCase()
+        (d) =>
+          d.surveyId === srv.id ||
+          d.id === srv.id ||
+          d.customerName.trim().toLowerCase() === srv.customerName.trim().toLowerCase()
       );
+      const hasIssuedWo = workOrders.some(
+        (w) =>
+          (w.surveyId === srv.id ||
+            w.daftungId === srv.id ||
+            (!!matchedDaftung && w.daftungId === matchedDaftung.id)) &&
+          w.status !== 'Dikembalikan' &&
+          w.approvalStatus !== 'REJECTED'
+      );
+      if (hasIssuedWo) return;
       const isPaid = srv.paymentStatus === 'Sudah Bayar' || Boolean(matchedDaftung);
 
       const p1Items = calculateRabFromSurvey(srv, 'paket1', customKhsPrices);
@@ -134,10 +146,15 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
     workOrders.forEach((wo) => {
       if (wo.materials && wo.materials.length > 0) {
         wo.materials.forEach((m) => {
+          const rawKode = (m.kode || '').trim();
+          const mappedKode = rawKode ? (materialCodeMap[rawKode] || rawKode) : '';
           const matchedStock = stocks.find(
-            (s) => s.code === m.material || s.name.toLowerCase() === m.material.toLowerCase()
+            (s) =>
+              (mappedKode && s.code.trim() === mappedKode) ||
+              s.code === m.material ||
+              s.name.toLowerCase() === m.material.toLowerCase()
           );
-          const matCode = matchedStock ? matchedStock.code : (m.material || '');
+          const matCode = matchedStock ? matchedStock.code : (mappedKode || m.material || '');
           if (!matCode) return;
           ensureItem(matCode);
 

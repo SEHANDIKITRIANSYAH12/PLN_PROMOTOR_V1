@@ -1,7 +1,8 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Layers, Download, Search, Plus, Save, Trash2, X, Columns } from 'lucide-react';
+import { Layers, Download, Search, Plus, Save, Trash2, X, Columns, Zap } from 'lucide-react';
 import { usePromotorStore } from '@/store/usePromotorStore';
+import { MasterPenyulangUlpView } from '@/components/MasterPenyulangUlpView';
 
 // -------------------------------------------------------------
 // 1. DATA SPESIFIKASI MATERIAL JTM & JTR (KOLOM MATRIKS STANDAR BOM)
@@ -125,7 +126,7 @@ const INITIAL_JTR_MATRIX: MatrixRow[] = [
   { rowNum: 432, code: 'STAY SET TR', tiang: '9/200', conductorLength: 0, materials: { staySetTr: 1 } },
 ];
 
-export type MainTab = 'JTM' | 'JTR';
+export type MainTab = 'JTM' | 'JTR' | 'PENYULANG_ULP';
 
 export const StandardConstructionView: React.FC = () => {
   const {
@@ -346,45 +347,47 @@ export const StandardConstructionView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider bg-blue-100 text-blue-800 px-2 py-0.5 rounded-md">
-              STANDAR KONTRAK KHS 2026
-            </span>
-            <span className="text-xs text-slate-400 font-medium">
-              PLN Distribusi JTM &amp; JTR
-            </span>
+      {/* Header Bar (untuk tab BOM JTM/JTR) */}
+      {activeTab !== 'PENYULANG_ULP' && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider bg-blue-100 text-blue-800 px-2 py-0.5 rounded-md">
+                STANDAR KONTRAK KHS 2026
+              </span>
+              <span className="text-xs text-slate-400 font-medium">
+                PLN Distribusi JTM &amp; JTR
+              </span>
+            </div>
+            <h2 className="text-base font-bold text-slate-900 mt-1">
+              Matriks Standar BOM Material ({activeTab})
+            </h2>
+            <p className="text-xs text-slate-500">
+              Formula kebutuhan material per jenis konstruksi standar PLN untuk kalkulasi otomatis RAB &amp; Survey.
+            </p>
           </div>
-          <h2 className="text-base font-bold text-slate-900 mt-1">
-            Matriks Standar BOM Material ({activeTab})
-          </h2>
-          <p className="text-xs text-slate-500">
-            Formula kebutuhan material per jenis konstruksi standar PLN untuk kalkulasi otomatis RAB &amp; Survey.
-          </p>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => showToast(`Template Excel Matriks BOM ${activeTab} siap diunduh`)}
+              className="px-3.5 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Unduh Excel
+            </button>
+            <button
+              onClick={() => {
+                showToast(`✓ Master Matriks Standar BOM ${activeTab} berhasil disimpan!`);
+              }}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" /> Simpan Standar
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => showToast(`Template Excel Matriks BOM ${activeTab} siap diunduh`)}
-            className="px-3.5 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" /> Unduh Excel
-          </button>
-          <button
-            onClick={() => {
-              showToast(`✓ Master Matriks Standar BOM ${activeTab} berhasil disimpan!`);
-            }}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Save className="w-3.5 h-3.5" /> Simpan Standar
-          </button>
-        </div>
-      </div>
+      )}
 
-      {/* 2 TAB UTAMA: JTM & JTR */}
+      {/* 3 TAB UTAMA: JTM, JTR & MASTER PENYULANG/ULP */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => handleTabChange('JTM')}
             className={`px-5 py-2.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
@@ -407,9 +410,24 @@ export const StandardConstructionView: React.FC = () => {
             <Layers className="w-4 h-4" />
             JTR (Jaringan Tegangan Rendah)
           </button>
+          <button
+            onClick={() => handleTabChange('PENYULANG_ULP')}
+            className={`px-5 py-2.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
+              activeTab === 'PENYULANG_ULP'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
+            }`}
+          >
+            <Zap className="w-4 h-4" />
+            Master Penyulang &amp; ULP
+          </button>
         </div>
       </div>
 
+      {activeTab === 'PENYULANG_ULP' ? (
+        <MasterPenyulangUlpView />
+      ) : (
+      <>
       {/* CONTAINER TABEL UTAMA MATRIKS STANDAR BOM */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Tooling Bar (Search & Tambah) */}
@@ -790,6 +808,8 @@ export const StandardConstructionView: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

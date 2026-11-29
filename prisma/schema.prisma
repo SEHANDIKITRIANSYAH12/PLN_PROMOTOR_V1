@@ -88,6 +88,9 @@ model Survey {
   slo                Boolean?
   originalCustomerName String?
   isNameChanged      Boolean?
+  revisiReason       String?
+  revisiRequestedAt  String?
+  revisiRequestedBy  String?
 
   isOfflineDraft   Boolean?
   offlineCreatedAt String?
@@ -140,7 +143,7 @@ model SurveyPole {
 // ------------------------------------------------------------
 model Daftung {
   id              String  @id
-  idpel           String
+  idpel           String  @default("")
   customerName    String
   source          String
   woIssued        String
@@ -167,7 +170,7 @@ model Daftung {
 model WorkOrder {
   id           String  @id
   customerName String
-  idpel        String
+  idpel        String  @default("")
   category     String
   vendor       String
   supervisor   String
@@ -278,9 +281,12 @@ model WorkOrder {
   progressStatus     String?
   progressSubmittedAt String?
   progressSubmittedBy String?
+  progressSubmittedNote String?
+  progressPhotos     String[] @default([])
   progressVerifiedAt  String?
   progressVerifiedBy  String?
   progressRejectedReason String?
+  supervisorHistory  Json     @default("[]")
 
   // Progres jasa dikunci pengawas: vendor tidak boleh mengirim update lagi,
   // status WO menjadi 'Closeout'. Status sebelumnya disimpan untuk buka kunci.
@@ -518,6 +524,32 @@ model Supervisor {
   nip      String?
   phone    String?
   status   String
+
+  sysIdx       Int      @default(0)
+  sysCreatedAt DateTime @default(now())
+  sysUpdatedAt DateTime @updatedAt
+}
+
+model Penyulang {
+  id         String  @id
+  kode       String?
+  name       String
+  garduInduk String?
+  ulp        String?
+  status     String
+
+  sysIdx       Int      @default(0)
+  sysCreatedAt DateTime @default(now())
+  sysUpdatedAt DateTime @updatedAt
+}
+
+model Ulp {
+  id      String  @id
+  code    String?
+  name    String
+  address String?
+  manager String?
+  status  String
 
   sysIdx       Int      @default(0)
   sysCreatedAt DateTime @default(now())

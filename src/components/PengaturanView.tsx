@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Settings, Users, Database, RotateCcw, Plus, Trash2, Edit, Shield, Search, X, Check, Building2, UserCheck } from 'lucide-react';
 import { usePromotorStore } from '@/store/usePromotorStore';
-import { onSyncStatusChange, cancelPendingSync, type SyncStatus } from '@/lib/clientSync';
+import { onSyncStatusChange, cancelPendingSync, clearLocalSyncCache, type SyncStatus } from '@/lib/clientSync';
 import { Role, UserProfile } from '@/types';
 
 type PengaturanTab = 'users' | 'konfigurasi';
@@ -128,6 +128,10 @@ export const PengaturanView: React.FC = () => {
   };
 
   const handleDeleteUser = (u: UserProfile) => {
+    if (u.role === 'Super Admin' && currentRole !== 'Super Admin') {
+      showToast('⚠️ Hanya Super Admin yang berwenang menghapus akun Super Admin.');
+      return;
+    }
     if (confirm(`Hapus pengguna "${u.name}" (${u.role})? Tindakan ini tidak dapat dibatalkan.`)) {
       deleteUser(u.id);
     }
@@ -144,6 +148,10 @@ export const PengaturanView: React.FC = () => {
   // POST /api/admin/seed; antrean tulis dibatalkan lebih dulu supaya perubahan
   // lama tidak menyusul tertulis setelah seed.
   const handleResetSeed = async () => {
+    if (currentRole !== 'Super Admin') {
+      showToast('⚠️ Hanya Super Admin yang berwenang melakukan reset database.');
+      return;
+    }
     const yakin = window.confirm(
       'KEMBALIKAN DATABASE KE SEED AWAL?\n\n' +
         'Semua pekerjaan Anda di aplikasi (survey, daftung, WO, reservasi,\n' +
@@ -163,6 +171,7 @@ export const PengaturanView: React.FC = () => {
       });
       const json = (await res.json()) as { success?: boolean; message?: string };
       if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+      clearLocalSyncCache();
       showToast('✓ Data dikembalikan ke seed awal');
       window.location.reload();
     } catch (err) {
@@ -548,15 +557,21 @@ export const PengaturanView: React.FC = () => {
               6 survey pelanggan, 70 material, 4 kontrak, 4 vendor, 6 pengawas, dan menghapus seluruh
               transaksi hasil testing Anda. Halaman akan dimuat ulang setelah selesai.
             </p>
-            <button
-              type="button"
-              onClick={handleResetSeed}
-              disabled={resetting}
-              className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>{resetting ? 'Mengembalikan data…' : 'Reset Data ke Seed Awal'}</span>
-            </button>
+            {currentRole === 'Super Admin' ? (
+              <button
+                type="button"
+                onClick={handleResetSeed}
+                disabled={resetting}
+                className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>{resetting ? 'Mengembalikan data…' : 'Reset Data ke Seed Awal'}</span>
+              </button>
+            ) : (
+              <p className="mt-3 text-xs font-semibold text-rose-600">
+                Hanya Super Admin yang berwenang melakukan reset database.
+              </p>
+            )}
           </div>
         </div>
       )}

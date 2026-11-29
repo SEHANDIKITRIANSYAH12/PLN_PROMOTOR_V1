@@ -117,29 +117,39 @@ export const SweepingMaterialView: React.FC = () => {
     });
   }, [visibleWorkOrders, selectedVendor]);
 
-  // Syarat Sweeping: Seluruh material kebutuhan WO harus sudah diambil semua dari gudang & Surat Jalan telah diverifikasi pengawas
+  // Syarat Sweeping: Material sudah diambil (TUG-9), SJ disahkan Pengawas (SESUAI), Realisasi & Retur TUG-10 telah disahkan Pengawas/Gudang
   const checkWoSweepingEligibility = (wo: WorkOrderRecord): { eligible: boolean; reason: string } => {
     const mats = wo.materials || [];
     if (mats.length === 0) {
       return { eligible: false, reason: 'Tidak ada material pada WO ini' };
     }
-    const allTaken = mats.every((m) => {
-      const req = m.qtyAllocated || m.qtyReksis || 1;
-      return (m.qtyTaken || 0) >= req;
-    });
-    if (!allTaken) {
-      const takenCount = mats.filter((m) => {
-        const req = m.qtyAllocated || m.qtyReksis || 1;
-        return (m.qtyTaken || 0) >= req;
-      }).length;
-      return { eligible: false, reason: `Material belum lengkap diambil (${takenCount}/${mats.length} item tuntas)` };
+    const hasAnyTaken = mats.some((m) => (m.qtyTaken || 0) > 0);
+    if (!hasAnyTaken) {
+      return { eligible: false, reason: 'Belum ada material yang diambil vendor dari gudang (TUG-9)' };
     }
-    // Cek status verifikasi Surat Jalan oleh pengawas
-    if (wo.status === 'Verifikasi SJ' || wo.sjVerificationStatus === 'BELUM_DIPERIKSA') {
-      return { eligible: false, reason: 'Surat Jalan masih menunggu verifikasi pengawas lapangan' };
+    if (wo.isHold || wo.reservationStatus === 'Hold') {
+      return { eligible: false, reason: 'WO sedang berstatus HOLD oleh Pengawas' };
+    }
+    if (wo.status === 'Verifikasi SJ' || !wo.sjVerificationStatus || wo.sjVerificationStatus === 'BELUM_DIPERIKSA') {
+      return { eligible: false, reason: 'Surat Jalan (TUG-9) masih menunggu verifikasi pengawas lapangan' };
     }
     if (wo.sjVerificationStatus === 'ADA_SELISIH') {
-      return { eligible: false, reason: 'Surat Jalan terdapat selisih fisik yang belum diselesaikan' };
+      return { eligible: false, reason: 'Surat Jalan (TUG-9) terdapat selisih fisik yang belum diselesaikan' };
+    }
+    if (!wo.vendorRealizationSubmitted) {
+      return { eligible: false, reason: 'Vendor belum melaporkan Realisasi Terpasang / Retur (TUG-10)' };
+    }
+    if (!wo.pengawasRealizationVerified) {
+      return { eligible: false, reason: 'Realisasi material terpasang & retur belum disahkan Pengawas' };
+    }
+    if (wo.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS') {
+      return { eligible: false, reason: 'Slip Retur (TUG-10) masih menunggu pengesahan Pengawas' };
+    }
+    if (wo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG') {
+      return { eligible: false, reason: 'Slip Retur (TUG-10) masih menunggu verifikasi Admin Gudang di menu Mutasi' };
+    }
+    if (wo.returStatus === 'RETUR_DITOLAK') {
+      return { eligible: false, reason: 'Slip Retur (TUG-10) ditolak Gudang — perlu revisi di menu Vendor' };
     }
     return { eligible: true, reason: 'Siap direkonsiliasi Sweeping Material' };
   };
@@ -182,7 +192,7 @@ export const SweepingMaterialView: React.FC = () => {
     setNoSpk(spk);
     if (!namaPekerjaan) {
       const linkedSurvey = firstWo && surveys.find(
-        (s) => (firstWo.surveyId && s.id === firstWo.surveyId) || (firstWo.idpel && s.idpel === firstWo.idpel)
+        (s) => (firstWo.surveyId && s.id === firstWo.surveyId)
       );
       const paket = firstWo?.category === 'WO Tiang' ? 'tiang' : firstWo?.category === 'WO Paket 2' ? 'paket2' : 'paket1';
       const generatedTitle = generateWorkTitlePln(linkedSurvey || firstWo, paket);
@@ -194,16 +204,18 @@ export const SweepingMaterialView: React.FC = () => {
 
     chosenWos.forEach((wo) => {
       (wo.materials || []).forEach((m) => {
+        if (m.isHold) return;
+        const taken = m.qtyTaken || 0;
+        if (taken <= 0) return;
         const matKey = m.material.trim();
-        const taken = m.qtyTaken || m.qtyReserved || 0;
-        const installed = m.qtyInstalled !== undefined ? m.qtyInstalled : Math.max(0, taken - (m.qtyReturned || 0));
         const returned = m.qtyReturned || 0;
+        const installed = m.qtyInstalled !== undefined ? m.qtyInstalled : Math.max(0, taken - returned);
         const tug9 = wo.suratJalanNumber || wo.reservationNumber || 'TUG-9/GDG';
-        const tug10 = wo.slipReturNumber || (returned > 0 ? 'TUG-10/BKR' : '—');
+        const tug10 = returned > 0 ? (wo.slipReturNumber || 'TUG-10/RETUR') : '—';
 
         if (!matMap.has(matKey)) {
           matMap.set(matKey, {
-            id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+            id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             kode: m.kode,
             material: matKey,
             volPengambilan: taken,
@@ -212,11 +224,11 @@ export const SweepingMaterialView: React.FC = () => {
             ketPengambilan: String(taken),
             volTerpasang: installed,
             satTerpasang: (m.unit || 'SET').toUpperCase(),
-            ketTerpasang: 'Terpasang Normal',
+            ketTerpasang: installed > 0 ? 'Terpasang Normal' : '—',
             volDikembalikan: returned,
             satDikembalikan: (m.unit || 'SET').toUpperCase(),
             noTug10: tug10,
-            ketDikembalikan: returned > 0 ? 'BONGKARAN' : '—'
+            ketDikembalikan: returned > 0 ? 'SISA MATERIAL' : '—',
           });
         } else {
           const existing = matMap.get(matKey)!;
@@ -224,7 +236,10 @@ export const SweepingMaterialView: React.FC = () => {
           existing.ketPengambilan = String(existing.volPengambilan);
           existing.volTerpasang += installed;
           existing.volDikembalikan += returned;
-          if (returned > 0) existing.ketDikembalikan = 'BONGKARAN';
+          if (returned > 0) {
+            existing.ketDikembalikan = 'SISA MATERIAL';
+            if (existing.noTug10 === '—' && tug10 !== '—') existing.noTug10 = tug10;
+          }
         }
       });
     });
@@ -246,8 +261,8 @@ export const SweepingMaterialView: React.FC = () => {
       ketTerpasang: '—',
       volDikembalikan: 1,
       satDikembalikan: 'SET',
-      noTug10: '562402505227223',
-      ketDikembalikan: 'BONGKARAN'
+      noTug10: '',
+      ketDikembalikan: 'BONGKARAN',
     };
     setDraftItems([...draftItems, newItem]);
   };
@@ -280,10 +295,15 @@ export const SweepingMaterialView: React.FC = () => {
     e.preventDefault();
     if (!selectedVendor || selectedWoIds.length === 0) return;
 
-    const count = sweepings.length + 1;
-    const nomorSweeping = `SWP/UP3-BTS/${new Date().getFullYear()}/${String(new Date().getMonth() + 1).padStart(2, '0')}/${String(count).padStart(3, '0')}`;
+    const maxSeq = sweepings.reduce((mx, s) => {
+      const lastSeg = parseInt((s.nomorSweeping || '').split('/').pop() || '0', 10);
+      return !isNaN(lastSeg) && lastSeg > mx ? lastSeg : mx;
+    }, 0);
+    const nextSeq = Math.max(sweepings.length + 1, maxSeq + 1);
+    const nomorSweeping = `SWP/UP3-BTS/${new Date().getFullYear()}/${String(new Date().getMonth() + 1).padStart(2, '0')}/${String(nextSeq).padStart(3, '0')}`;
+    const matchedVendor = vendors.find((v) => v.name.trim().toLowerCase() === selectedVendor.trim().toLowerCase());
 
-    addSweeping({
+    const createdId = addSweeping({
       nomorSweeping,
       namaPekerjaan: namaPekerjaan || 'PENGGANTIAN DAN REKONSILIASI MATERIAL DISTRIBUSI',
       noSpk: noSpk || '0142.SPK/DAN.01.02/F30020000/2026',
@@ -294,12 +314,14 @@ export const SweepingMaterialView: React.FC = () => {
       items: draftItems,
       status: 'DRAFT',
       catatan,
-      ttdVendorName: `Direktur ${selectedVendor}`,
+      ttdVendorName: matchedVendor?.director || `Direktur ${selectedVendor}`,
       ttdPengawasName: '',
-      ttdGudangName: ''
+      ttdGudangName: '',
     });
 
-    setIsCreateModalOpen(false);
+    if (createdId) {
+      setIsCreateModalOpen(false);
+    }
   };
 
   const filteredSweepings = useMemo(() => {
@@ -522,21 +544,40 @@ export const SweepingMaterialView: React.FC = () => {
                             </div>
                           </td>
 
-                          {/* 6. STATUS RETUR & REALISASI */}
+                          {/* 6. STATUS RETUR & REALISASI (TUG-10) */}
                           <td className="py-3 px-3 text-center align-middle">
                             {returnedMats.length > 0 ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
-                                <RotateCcw className="w-3 h-3 text-amber-600" />
-                                <span>Retur {returnedMats.length} Item</span>
-                              </span>
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  wo.returStatus === 'RETUR_DISETUJUI'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                    : wo.returStatus === 'RETUR_DITOLAK'
+                                    ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                    : 'bg-amber-50 text-amber-800 border-amber-300'
+                                }`}>
+                                  <RotateCcw className="w-3 h-3 shrink-0" />
+                                  <span>
+                                    {wo.returStatus === 'RETUR_DISETUJUI'
+                                      ? `Retur ${returnedMats.length} Item ✓`
+                                      : wo.returStatus === 'RETUR_DITOLAK'
+                                      ? 'TUG-10 Ditolak'
+                                      : `Verif TUG-10 (${returnedMats.length})`}
+                                  </span>
+                                </span>
+                                {wo.slipReturNumber && (
+                                  <span className="font-mono text-[9px] text-slate-500 truncate max-w-[130px]" title={wo.slipReturNumber}>
+                                    {wo.slipReturNumber}
+                                  </span>
+                                )}
+                              </div>
                             ) : (
                               <span className="text-[10px] text-slate-400 font-medium">
-                                {takenMats.length > 0 ? 'Nihil Retur' : '—'}
+                                {takenMats.length > 0 ? 'Nihil Retur (100%)' : '—'}
                               </span>
                             )}
                           </td>
 
-                          {/* 7. AKSI 1-KLIK SWEEPING MATERIAL (HANYA AKTIF JIKA SUDAH DIAMBIL SEMUA) */}
+                          {/* 7. AKSI 1-KLIK SWEEPING MATERIAL (HANYA AKTIF JIKA SUDAH DIAMBIL SEMUA & TUG-9/TUG-10 SELESAI) */}
                           <td className="py-3 px-3.5 text-center align-middle">
                             {isAllTaken ? (
                               <button
@@ -554,7 +595,13 @@ export const SweepingMaterialView: React.FC = () => {
                                 title={eligibility.reason}
                               >
                                 <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                <span>{eligibility.reason.includes('Surat Jalan') ? 'Menunggu Verif SJ' : 'Belum Lengkap Diambil'}</span>
+                                <span>
+                                  {eligibility.reason.includes('TUG-10')
+                                    ? 'Menunggu Verif TUG-10'
+                                    : eligibility.reason.includes('TUG-9') || eligibility.reason.includes('Surat Jalan')
+                                    ? 'Menunggu Verif TUG-9'
+                                    : 'Belum Lengkap Diambil'}
+                                </span>
                               </div>
                             )}
                           </td>
@@ -829,17 +876,17 @@ export const SweepingMaterialView: React.FC = () => {
                             )}
                           </td>
 
-                          {/* 8. AKSI - RAPI & SEJAJAR */}
+                          {/* 8. AKSI - ICON ONLY RAPI & SEJAJAR */}
                           <td className="py-3 px-3 text-center align-middle">
                             <div className="flex items-center justify-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => setPreviewSweeping(swp)}
-                                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-[11px] flex items-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95"
-                                title="Cetak format dokumen resmi PLN"
+                                className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-xs transition cursor-pointer active:scale-95"
+                                title="Cetak Format Dokumen Resmi PLN"
+                                aria-label="Cetak Format PLN"
                               >
-                                <Printer className="w-3.5 h-3.5" />
-                                <span>Cetak Format PLN</span>
+                                <Printer className="w-4 h-4" />
                               </button>
 
                               <button
@@ -848,39 +895,48 @@ export const SweepingMaterialView: React.FC = () => {
                                   exportSavedSweepingToExcel(swp);
                                   showToast(`✓ Berhasil mengunduh ${swp.nomorSweeping} ke format Excel (.xlsx)!`);
                                 }}
-                                className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg font-bold text-[11px] flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                                className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded-lg shadow-2xs transition cursor-pointer active:scale-95"
                                 title="Unduh ke Microsoft Excel (.xlsx)"
+                                aria-label="Unduh Excel"
                               >
-                                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                                <span>Excel</span>
+                                <FileSpreadsheet className="w-4 h-4" />
                               </button>
 
-                              {swp.status !== 'DISETUJUI_GUDANG' && (
+                              {((swp.status === 'DRAFT' && (currentRole === 'Pengawas' || currentRole === 'Super Admin')) ||
+                                (swp.status === 'DIVERIFIKASI_PENGAWAS' && (currentRole === 'Admin Gudang' || currentRole === 'Super Admin'))) && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     const nextStatus = swp.status === 'DRAFT' ? 'DIVERIFIKASI_PENGAWAS' : 'DISETUJUI_GUDANG';
                                     updateSweeping(swp.id, { status: nextStatus });
                                   }}
-                                  title="Lanjutkan status persetujuan"
-                                  className="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[10.5px] font-bold transition cursor-pointer"
+                                  title={swp.status === 'DRAFT' ? 'Verifikasi Pengawas' : 'Setujui Gudang (Kunci Sweeping)'}
+                                  aria-label={swp.status === 'DRAFT' ? 'Verifikasi Pengawas' : 'Setujui Gudang'}
+                                  className={`p-2 rounded-lg border transition cursor-pointer active:scale-95 ${
+                                    swp.status === 'DRAFT'
+                                      ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-300'
+                                      : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                                  }`}
                                 >
-                                  {swp.status === 'DRAFT' ? 'Verifikasi' : 'Setujui'}
+                                  <CheckCircle2 className="w-4 h-4" />
                                 </button>
                               )}
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`Hapus dokumen sweeping ${swp.nomorSweeping}?`)) {
-                                    deleteSweeping(swp.id);
-                                  }
-                                }}
-                                title="Hapus Dokumen"
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {(swp.status !== 'DISETUJUI_GUDANG' || currentRole === 'Super Admin') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`Hapus dokumen sweeping ${swp.nomorSweeping}?`)) {
+                                      deleteSweeping(swp.id);
+                                    }
+                                  }}
+                                  title="Hapus Dokumen Sweeping"
+                                  aria-label="Hapus Dokumen"
+                                  className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-lg transition cursor-pointer active:scale-95"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>

@@ -459,6 +459,33 @@ export function parseDayaVA(val?: string | number): number {
 }
 
 /**
+ * Format string/angka daya menjadi string dengan pemisah ribuan titik Indonesia (contoh: 16000 -> "16.000")
+ */
+export function formatDaya(val?: string | number): string {
+  if (val === undefined || val === null || val === '') return '-';
+  const str = String(val).trim();
+  if (!str || str === '-') return '-';
+  const num = parseDayaVA(str);
+  if (!num) {
+    const s = str.replace(/va/gi, '').trim();
+    return s || '-';
+  }
+  return num.toLocaleString('id-ID');
+}
+
+/**
+ * Helper untuk auto-format input angka daya secara real-time saat user mengetik
+ */
+export function formatDayaInput(raw: string): string {
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  const num = parseInt(digits, 10);
+  if (isNaN(num)) return '';
+  return num.toLocaleString('id-ID');
+}
+
+/**
  * Engine Kalkulasi RAB & Volume WO Murni Sesuai Rumus Master Excel KHS 2026.
  * Mengambil volume dari input survei lapangan (ISIAN PEKERJAAN) dan menghitung
  * volume kolom RENCANA pada master WO Paket 1 dan WO Paket 2.
@@ -537,9 +564,18 @@ export function calculateRabFromSurvey(
       'TR - 11B': 0,
     };
 
+  const parseConductorLen = (raw?: string | number | null): number => {
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+    const t = String(raw ?? '').trim();
+    // Abaikan spesifikasi penampang kabel seperti "3x70", "3x150", "JTR 70" agar tidak terbaca sebagai panjang meter
+    if (!t || /x/i.test(t) || /[a-z]/i.test(t)) return 0;
+    const n = parseFloat(t.replace(',', '.'));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
     jtrPoles.forEach((p) => {
       // Panjang kabel TIC
-      const len = p.conductorLength ?? (p.lvTwisted ? parseFloat(p.lvTwisted) || 0 : 0);
+      const len = p.conductorLength ?? parseConductorLen(p.lvTwisted);
       sumC341_TIC += len;
 
       // Tiang (jika 'Tanpa Tiang' atau 'Terusan TM', jangan hitung penambahan tiang baru)
@@ -624,14 +660,14 @@ export function calculateRabFromSurvey(
     // Baris 65: Pasang Box TR = SUM(I25:I32)
     volMap[65] = [25, 26, 27, 28, 29, 30, 31, 32].reduce((acc, r) => acc + (volMap[r] || 0), 0);
 
-    // Baris 66: Bongkar Box TR = IF(B7>=53000, 1, 0)
-    volMap[66] = dayaLamaVA >= 53000 ? 1 : 0;
+    // Baris 66: Bongkar Box TR = hanya untuk pelanggan TR 53.000 VA s/d 197.000 VA (pelanggan TM > 197 kVA tidak memakai Box APP TR)
+    volMap[66] = dayaLamaVA >= 53000 && dayaLamaVA <= 197000 ? 1 : 0;
 
     // Baris 69: Penarikan Kabel 4x70 = I33
     volMap[69] = volMap[33];
 
-    // Baris 70: Terminasi Indoor = lookup terminasi + N341/40
-    volMap[70] = (dayaLookup?.terminasi_indoor || 0) + sumN341_NYY / 40;
+    // Baris 70: Terminasi Indoor = lookup terminasi (hanya non-khusus) + N341/40
+    volMap[70] = (!isKhusus ? (dayaLookup?.terminasi_indoor || 0) : 0) + sumN341_NYY / 40;
 
     // Baris 75 & 77: Pembuatan Pondasi Tiang 9m = I60 & I61
     volMap[75] = volMap[60];
@@ -671,7 +707,7 @@ export function calculateRabFromSurvey(
     volMap[125] = ticLen > 250 && ticLen <= 500 ? 1 : 0;
     volMap[126] = ticLen > 500 && ticLen <= 1000 ? 1 : 0;
     volMap[127] = ticLen > 1000 && ticLen <= 2000 ? 1 : 0;
-    volMap[128] = ticLen > 2000 && ticLen <= 4000 ? 1 : 0;
+    volMap[128] = ticLen > 2000 ? Math.ceil(ticLen / 4000) : 0;
 
     return buildActiveRabList(PAKET_2_TEMPLATE_RAW, volMap, customPrices);
   }
@@ -686,8 +722,16 @@ export function calculateRabFromSurvey(
   let countTiang12_200 = 0; // B492 = COUNTIF(A39:A108, "12/200")
   let countTiang12_350 = 0; // B493 = COUNTIF(A40:A109, "12/350")
 
+  const parseA3csLen = (raw?: string | number | null): number => {
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+    const t = String(raw ?? '').trim();
+    if (!t || /x/i.test(t) || /[a-z]/i.test(t)) return 0;
+    const n = parseFloat(t.replace(',', '.'));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
   jtmPoles.forEach((p) => {
-    const len = p.conductorLength ?? (p.a3cs ? parseFloat(p.a3cs) || 0 : 0);
+    const len = p.conductorLength ?? parseA3csLen(p.a3cs);
     if (len > 0) {
       sumConductorSpanMeters += len;
       countGawangA3CS += 1;
@@ -1282,9 +1326,12 @@ export function getSurveyPackages(survey: RabSurveyInput | null | undefined): Su
     isFilled(survey.trafoLama || garduObj?.trafoLama) ||
     isFilled(survey.trafoBaru || garduObj?.trafoBaru) ||
     isFilled(survey.jenisPekerjaanGardu || garduObj?.jenisPekerjaan || survey.dataTeknis?.jenisPekerjaan);
-  const dayaBaruVA = parseDayaVA(survey.dayaBaru || survey.daya || survey.dataTeknis?.dayaBaru);
+  const dayaBaruVA = parseDayaVA(survey.dayaBaru || survey.daya || survey.dayaPerUnit || survey.dataTeknis?.dayaBaru);
   const dayaLamaVA = parseDayaVA(survey.dayaLama || survey.dataTeknis?.dayaLama);
-  const paket2 = dayaBaruVA >= 53000 || dayaLamaVA >= 53000 || isFilled(perluasan.jtr) || poles.some(isJtrPole);
+  const needsBoxAppTr =
+    (dayaBaruVA >= 53000 && dayaBaruVA <= 197000) ||
+    (dayaLamaVA >= 53000 && dayaLamaVA <= 197000);
+  const paket2 = needsBoxAppTr || isFilled(perluasan.jtr) || poles.some(isJtrPole);
   const tiang = poles.some((p) => isNewPole(p) || hasAutoMatrixPole(p));
 
   return { paket1, paket2, tiang };

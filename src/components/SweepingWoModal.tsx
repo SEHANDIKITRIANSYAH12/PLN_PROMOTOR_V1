@@ -30,35 +30,55 @@ interface ReturRow {
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
 
-export const SweepingWoModal: React.FC<Props> = ({ wo, transactions, onClose }) => {
-  const { addSweeping, sweepings, showToast } = usePromotorStore();
+export const SweepingWoModal: React.FC<Props> = ({ wo, onClose }) => {
+  const { addSweeping, updateSweeping, sweepings, vendors, showToast } = usePromotorStore();
   const printRef = useRef<HTMLDivElement>(null);
   const [isSaved, setIsSaved] = useState(false);
-  const [vendorSignerName, setVendorSignerName] = useState('ADI CANDRA');
+  const defaultDirector = useMemo(() => {
+    const matched = (vendors || []).find(
+      (v) => v.name.trim().toLowerCase() === (wo.vendor || '').trim().toLowerCase()
+    );
+    return (matched?.director || wo.narahubung || `DIREKTUR ${wo.vendor || 'REKANAN'}`).toUpperCase();
+  }, [vendors, wo.vendor, wo.narahubung]);
+  const [vendorSignerName, setVendorSignerName] = useState(defaultDirector);
   const [vendorSignature, setVendorSignature] = useState<string | null>('DEFAULT');
   const [isSigPadOpen, setIsSigPadOpen] = useState(false);
 
-  // Baris pengambilan per material: otomatis dari Surat Jalan / transaksi pengambilan vendor (urut lama -> baru)
+  // Baris pengambilan per material: otomatis dari Qty Diambil SAP & Non-SAP (TUG-9) tanpa menjumlahkan duplikat lama
   const baseRows = useMemo(() => {
-    const woTx = transactions.filter((t) => t.woId === wo.id).slice().reverse();
-    const sjList = (wo.suratJalanList || []).slice().reverse();
+    const sjList = wo.suratJalanList || [];
+    const getSjChan = (s: NonNullable<WorkOrderRecord['suratJalanList']>[number]): 'SAP' | 'NON_SAP' => {
+      if (s.channel) return s.channel;
+      if (s.reservationNumber && wo.reservationNumberNonStock && s.reservationNumber === wo.reservationNumberNonStock) return 'NON_SAP';
+      if (s.suratJalanNumber && s.suratJalanNumber.toLowerCase().includes('nonsap')) return 'NON_SAP';
+      return 'SAP';
+    };
+    const primarySapSj = sjList.find((s) => getSjChan(s) === 'SAP');
+    const primaryNonSapSj = sjList.find((s) => getSjChan(s) === 'NON_SAP');
 
     return (wo.materials || [])
-      .filter((m) => !m.isHold && ((m.qtyTaken || 0) > 0))
+      .filter((m) => !m.isHold && ((m.qtyTaken || 0) > 0 || (m.qtyTakenSap || 0) > 0 || (m.qtyTakenNonSap || 0) > 0))
       .map((m) => {
+        const isTiang = (m.kategori || '').toUpperCase().includes('TIANG') ||
+          m.material.toLowerCase().includes('pole;concrete') ||
+          m.material.toLowerCase().startsWith('tiang beton') ||
+          (m.material.toLowerCase().includes('tiang') && !m.material.toLowerCase().includes('serandang')) ||
+          (m.kode && m.kode.toLowerCase().includes('tng'));
+        const resSap = m.qtyReservedSap !== undefined ? m.qtyReservedSap : (isTiang ? 0 : (m.qtyReserved || 0));
+        const qtySap = m.qtyTakenSap !== undefined ? m.qtyTakenSap : Math.min(m.qtyTaken || 0, resSap);
+        const qtyNonSap = m.qtyTakenNonSap !== undefined ? m.qtyTakenNonSap : Math.max(0, (m.qtyTaken || 0) - resSap);
+
         const picks: PickRow[] = [];
-        sjList.forEach((sj) => {
-          const it = (sj.items || []).find((i) => i.material === m.material);
-          if (it && it.qtyTaken > 0) {
-            picks.push({ vol: it.qtyTaken, ref: sj.reservationNumber || sj.suratJalanNumber });
-          }
-        });
-        if (picks.length === 0) {
-          woTx.forEach((tx) => {
-            const it = tx.items.find((i) => i.material === m.material);
-            if (it && it.qtyTakenCurrent > 0) {
-              picks.push({ vol: it.qtyTakenCurrent, ref: tx.reservationNumber || tx.suratJalanNumber });
-            }
+        if (qtySap > 0) {
+          picks.push({
+            vol: qtySap,
+            ref: wo.reservationNumber || primarySapSj?.reservationNumber || primarySapSj?.suratJalanNumber || wo.suratJalanNumber || 'RES-SAP',
+          });
+        }
+        if (qtyNonSap > 0) {
+          picks.push({
+            vol: qtyNonSap,
+            ref: wo.reservationNumberNonStock || primaryNonSapSj?.reservationNumber || primaryNonSapSj?.suratJalanNumber || 'RES-NONSAP',
           });
         }
         if (picks.length === 0) {
@@ -67,31 +87,28 @@ export const SweepingWoModal: React.FC<Props> = ({ wo, transactions, onClose }) 
 
         return { material: m.material, unit: (m.unit || 'SET').toUpperCase(), picks };
       });
-  }, [wo, transactions]);
+  }, [wo]);
 
-  // Baris material terpasang - bisa diedit vendor
+  // Baris material terpasang - sinkron dengan jumlah pengambilan SAP & Non-SAP dikurangi retur TUG-10
   const [installedMap, setInstalledMap] = useState<Record<string, InstalledRow[]>>(() => {
     const init: Record<string, InstalledRow[]> = {};
-    const woTx = transactions.filter((t) => t.woId === wo.id).slice().reverse();
-    const sjList = (wo.suratJalanList || []).slice().reverse();
 
     (wo.materials || [])
-      .filter((m) => !m.isHold && ((m.qtyTaken || 0) > 0))
+      .filter((m) => !m.isHold && ((m.qtyTaken || 0) > 0 || (m.qtyTakenSap || 0) > 0 || (m.qtyTakenNonSap || 0) > 0))
       .forEach((m) => {
+        const isTiang = (m.kategori || '').toUpperCase().includes('TIANG') ||
+          m.material.toLowerCase().includes('pole;concrete') ||
+          m.material.toLowerCase().startsWith('tiang beton') ||
+          (m.material.toLowerCase().includes('tiang') && !m.material.toLowerCase().includes('serandang')) ||
+          (m.kode && m.kode.toLowerCase().includes('tng'));
+        const resSap = m.qtyReservedSap !== undefined ? m.qtyReservedSap : (isTiang ? 0 : (m.qtyReserved || 0));
+        const qtySap = m.qtyTakenSap !== undefined ? m.qtyTakenSap : Math.min(m.qtyTaken || 0, resSap);
+        const qtyNonSap = m.qtyTakenNonSap !== undefined ? m.qtyTakenNonSap : Math.max(0, (m.qtyTaken || 0) - resSap);
+
         const picks: number[] = [];
-        sjList.forEach((sj) => {
-          const it = (sj.items || []).find((i) => i.material === m.material);
-          if (it && it.qtyTaken > 0) picks.push(it.qtyTaken);
-        });
-        if (picks.length === 0) {
-          woTx.forEach((tx) => {
-            const it = tx.items.find((i) => i.material === m.material);
-            if (it && it.qtyTakenCurrent > 0) picks.push(it.qtyTakenCurrent);
-          });
-        }
-        if (picks.length === 0) {
-          picks.push(m.qtyTaken || 0);
-        }
+        if (qtySap > 0) picks.push(qtySap);
+        if (qtyNonSap > 0) picks.push(qtyNonSap);
+        if (picks.length === 0) picks.push(m.qtyTaken || 0);
 
         const totalPickVol = picks.reduce((s, p) => s + p, 0);
         const installedTotal =
@@ -176,6 +193,30 @@ input { border: none; background: transparent; font-size: 10px; width: 100%; tex
   };
 
   const handleSaveToStore = () => {
+    // Validasi keseimbangan per material & kelengkapan nomor TUG-10 bila ada pengembalian
+    for (const b of baseRows) {
+      const rr = returs[b.material] || [];
+      const instList = installedMap[b.material] || [];
+      const sumPick = b.picks.reduce((s, p) => s + (Number(p.vol) || 0), 0);
+      const sumInst = instList.reduce((s, it) => s + (Number(it.vol) || 0), 0);
+      const sumRetSisa = rr.reduce((s, r) => {
+        const isPureBongkaran = sumPick === 0 && (r.ket || '').toUpperCase().includes('BONGKARAN');
+        return isPureBongkaran ? s : s + (Number(r.vol) || 0);
+      }, 0);
+      for (const r of rr) {
+        if ((Number(r.vol) || 0) > 0 && !(r.tug10 || '').trim()) {
+          showToast(`⚠️ Mohon isi Nomor Slip Retur (TUG-10) untuk pengembalian material "${b.material}".`);
+          return;
+        }
+      }
+      if (Math.abs(sumPick - (sumInst + sumRetSisa)) > 1e-6) {
+        showToast(
+          `⚠️ Neraca material "${b.material}" belum seimbang: Pengambilan (${sumPick}) harus sama dengan Terpasang (${sumInst}) + Dikembalikan (${sumRetSisa}).`
+        );
+        return;
+      }
+    }
+
     const items: SweepingMaterialItem[] = [];
     baseRows.forEach((b) => {
       const rr = returs[b.material] || [];
@@ -197,16 +238,34 @@ input { border: none; background: transparent; font-size: 10px; width: 100%; tex
           ketTerpasang: inst?.ket || (inst && inst.vol > 0 ? 'Terpasang Normal' : '—'),
           volDikembalikan: r ? r.vol : 0,
           satDikembalikan: b.unit,
-          noTug10: r ? r.tug10 : '—',
+          noTug10: r && r.vol > 0 ? r.tug10.trim() : '—',
           ketDikembalikan: r ? r.ket : '—',
         });
       }
     });
 
-    const count = sweepings.length + 1;
-    const nomorSweeping = `SWP/UP3-BTS/${new Date().getFullYear()}/${String(new Date().getMonth() + 1).padStart(2, '0')}/${String(count).padStart(3, '0')}`;
+    // Hindari duplikasi arsip DRAFT untuk WO tunggal yang sama: perbarui draft eksisting jika sudah ada
+    const existingDraft = sweepings.find(
+      (s) => s.status === 'DRAFT' && s.woIds.length === 1 && s.woIds[0] === wo.id
+    );
+    if (existingDraft) {
+      updateSweeping(existingDraft.id, {
+        items,
+        tanggal: today,
+        ttdVendorName: vendorSignerName,
+      });
+      setIsSaved(true);
+      return;
+    }
 
-    addSweeping({
+    const maxSeq = sweepings.reduce((mx, s) => {
+      const lastSeg = parseInt((s.nomorSweeping || '').split('/').pop() || '0', 10);
+      return !isNaN(lastSeg) && lastSeg > mx ? lastSeg : mx;
+    }, 0);
+    const nextSeq = Math.max(sweepings.length + 1, maxSeq + 1);
+    const nomorSweeping = `SWP/UP3-BTS/${new Date().getFullYear()}/${String(new Date().getMonth() + 1).padStart(2, '0')}/${String(nextSeq).padStart(3, '0')}`;
+
+    const createdId = addSweeping({
       nomorSweeping,
       namaPekerjaan: title,
       noSpk: wo.spkNumber || '—',
@@ -222,8 +281,9 @@ input { border: none; background: transparent; font-size: 10px; width: 100%; tex
       ttdGudangName: '',
     });
 
-    setIsSaved(true);
-    showToast(`✓ Dokumen Sweeping ${nomorSweeping} berhasil disimpan ke arsip Sweeping Material!`);
+    if (createdId) {
+      setIsSaved(true);
+    }
   };
 
   const handleExportExcel = () => {
@@ -282,9 +342,15 @@ input { border: none; background: transparent; font-size: 10px; width: 100%; tex
     showToast('✓ Berhasil mengunduh dokumen Sweeping Material ke format Excel (.xlsx)!');
   };
 
-  let totalPick = 0;
-  let totalInst = 0;
-  let totalRet = 0;
+  const totalPick = baseRows.reduce((acc, b) => acc + b.picks.reduce((s, p) => s + p.vol, 0), 0);
+  const totalInst = baseRows.reduce(
+    (acc, b) => acc + (installedMap[b.material] || []).reduce((s, row) => s + (Number(row.vol) || 0), 0),
+    0
+  );
+  const totalRet = baseRows.reduce(
+    (acc, b) => acc + (returs[b.material] || []).reduce((s, r) => s + (Number(r.vol) || 0), 0),
+    0
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs">
@@ -391,9 +457,6 @@ input { border: none; background: transparent; font-size: 10px; width: 100%; tex
                   const sumPick = b.picks.reduce((s, p) => s + p.vol, 0);
                   const sumInst = instList.reduce((s, row) => s + (Number(row.vol) || 0), 0);
                   const sumRet = rr.reduce((s, r) => s + (Number(r.vol) || 0), 0);
-                  totalPick += sumPick;
-                  totalInst += sumInst;
-                  totalRet += sumRet;
                   return (
                     <React.Fragment key={b.material}>
                       {Array.from({ length: n }).map((_, i) => {

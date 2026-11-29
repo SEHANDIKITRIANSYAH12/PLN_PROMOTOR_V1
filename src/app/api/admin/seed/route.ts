@@ -5,7 +5,7 @@ import {
   SEED_SURVEYS, SEED_DAFTUNGS, SEED_WORK_ORDERS, SEED_RESERVATION_TX, SEED_PICKUP_TX,
   SEED_VENDORS, SEED_CONTRACTS, SEED_MATERIAL_CONTRACTS, SEED_SUPERVISORS, SEED_STOCKS,
   SEED_AUDITS, SEED_SWEEPINGS, SEED_CONSTRUCTION_RULES, SEED_KHS_PRICES,
-  SEED_MATERIAL_CODE_MAP,
+  SEED_MATERIAL_CODE_MAP, SEED_PENYULANGS, SEED_ULPS,
 } from '@/data/seedData';
 
 // POST handler: tidak di-cache, dan config `dynamic` tidak berlaku di
@@ -31,6 +31,8 @@ const SEED_BY_SLICE: Record<string, unknown> = {
   constructionRules: SEED_CONSTRUCTION_RULES,
   customKhsPrices: SEED_KHS_PRICES,
   materialCodeMap: SEED_MATERIAL_CODE_MAP,
+  penyulangs: SEED_PENYULANGS,
+  ulps: SEED_ULPS,
 };
 
 /**
@@ -53,22 +55,33 @@ export async function POST(req: Request) {
 
   try {
     if (ifEmpty) {
-      const ada = await prisma.survey.count();
-      if (ada > 0) {
+      const [surveys, stocks, contracts, vendors, supervisors, workOrders] = await Promise.all([
+        prisma.survey.count(),
+        prisma.stock.count(),
+        prisma.contract.count(),
+        prisma.vendor.count(),
+        prisma.supervisor.count(),
+        prisma.workOrder.count(),
+      ]);
+      const total = surveys + stocks + contracts + vendors + supervisors + workOrders;
+      if (total > 0) {
         return NextResponse.json({
           success: true,
           skipped: true,
-          message: `Database sudah berisi ${ada} survey; seed tidak dijalankan.`,
+          message: `Database sudah berisi data (${surveys} survey, ${workOrders} WO, ${stocks} stok); seed tidak dijalankan.`,
         });
       }
     }
 
-    await prisma.$transaction(async (tx) => {
-      // Anak ikut terhapus lewat onDelete: Cascade, jadi cukup induknya.
-      for (const spec of SLICE_SPECS) {
-        await spec.write(tx, SEED_BY_SLICE[spec.key] as never);
-      }
-    });
+    await prisma.$transaction(
+      async (tx) => {
+        // Anak ikut terhapus lewat onDelete: Cascade, jadi cukup induknya.
+        for (const spec of SLICE_SPECS) {
+          await spec.write(tx, SEED_BY_SLICE[spec.key] as never);
+        }
+      },
+      { maxWait: 15000, timeout: 60000 }
+    );
 
     return NextResponse.json({
       success: true,

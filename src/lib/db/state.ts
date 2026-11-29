@@ -6,7 +6,7 @@ import type {
   SurveyRecord, DaftungRecord, WorkOrderRecord, VendorRecord, SupervisorRecord,
   ContractRecord, MaterialContractRecord, StockMaterial, AuditRecord,
   ReservationTransaction, VendorPickupTransaction, SweepingRecord,
-  StandardConstructionRules,
+  StandardConstructionRules, PenyulangRecord, UlpRecord,
 } from '@/types';
 
 // ============================================================================
@@ -33,6 +33,86 @@ function drop<T extends object, K extends string>(obj: T, keys: K[]): Omit<T, K>
   for (const k of keys) delete out[k];
   return out as Omit<T, K>;
 }
+
+/** Pilih hanya key yang terdaftar di allowlist agar field ekstra dari frontend tidak memicu error Prisma. */
+function pick<T extends object>(obj: T, allowed: readonly string[]): Record<string, unknown> {
+  const src = obj as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of allowed) {
+    if (src[k] !== undefined) out[k] = src[k];
+  }
+  return out;
+}
+
+const SURVEY_SCALAR_KEYS = [
+  'id', 'customerName', 'namaDasar', 'jumlahUnit', 'dayaPerUnit', 'idpel',
+  'jobType', 'status', 'createdAt', 'location', 'address', 'latitude', 'longitude',
+  'coordStr', 'kampung', 'desa', 'kecamatan', 'kabupaten', 'officerName',
+  'dayaLama', 'tarifLama', 'dayaBaru', 'tarifBaru', 'daya', 'tarif',
+  'garduInduk', 'penyulang', 'gardu', 'ulp', 'perluasanJTM',
+  'tipePembangunanGardu', 'tipeGardu', 'kapasitasTrafo', 'jumlahKabelNaik',
+  'perluasanJTR', 'trafoLama', 'trafoBaru', 'jenisPekerjaanGardu', 'jumlahKubikelLBS',
+  'paymentStatus', 'paymentDate', 'nidi', 'slo', 'originalCustomerName', 'isNameChanged',
+  'revisiReason', 'revisiRequestedAt', 'revisiRequestedBy',
+  'isOfflineDraft', 'offlineCreatedAt', 'syncedAt',
+] as const;
+
+const SURVEY_POLE_SCALAR_KEYS = [
+  'id', 'name', 'std', 'networkType', 'poleStatus', 'poleType',
+  'tmConstruction', 'trConstruction', 'a3cs', 'lvTwisted',
+  'conductorLength', 'qty', 'coordStr', 'lat', 'lng', 'note',
+] as const;
+
+const DAFTUNG_SCALAR_KEYS = [
+  'id', 'idpel', 'customerName', 'source', 'woIssued', 'nidi', 'slo',
+  'status', 'surveyId', 'rejectionReason', 'daya', 'tarif', 'ulp', 'location',
+] as const;
+
+const WORK_ORDER_SCALAR_KEYS = [
+  'id', 'customerName', 'idpel', 'category', 'vendor', 'supervisor',
+  'progress', 'status', 'reservationStatus', 'daya', 'tarif', 'location', 'address',
+  'garduInduk', 'penyulang', 'gardu', 'ulp', 'tipePembangunanGardu', 'kapasitasTrafo',
+  'jumlahKabelNaik', 'contractId', 'spkNumber', 'validFrom', 'validTo',
+  'supervisor1', 'supervisor2', 'noWorkOrder', 'narahubung', 'phone',
+  'progressMaterial', 'progressJasa', 'approvalStatus', 'rejectionReason',
+  'approvedAt', 'submittedToAsmanAt', 'appliedAt', 'daftungId', 'surveyId',
+  'reservationLink', 'reservationNumber', 'reservationNumberNonStock',
+  'reservationDate', 'reservationNotes', 'reservationNotesNonStock',
+  'giNumber', 'giStatus', 'giCatatan', 'giInputDate', 'giInputBy',
+  'isHold', 'holdReason', 'vendorReceiptConfirmed', 'vendorReceiptDate',
+  'vendorReceiptNotes', 'vendorRealizationSubmitted', 'vendorRealizationDate',
+  'vendorRealizationNotes', 'pengawasRealizationVerified', 'pengawasRealizationVerifiedAt',
+  'pengawasRealizationVerifiedBy', 'pengawasRealizationNotes',
+  'suratJalanNumber', 'suratJalanNumberNonStock', 'suratJalanPhoto', 'suratJalanDate',
+  'sjVerificationStatus', 'sjVerifiedAt', 'sjVerifiedBy', 'sjVerificationNotes',
+  'slipReturNumber', 'slipReturDate', 'returStatus', 'returApprovedAt', 'returApprovedBy',
+  'returRejectedAt', 'returRejectedBy', 'returRejectionReason', 'returNotes',
+  'approverName', 'approverRole', 'approverSignature',
+  'creatorName', 'creatorRole', 'creatorSignature', 'catatan',
+  'progressStatus', 'progressSubmittedAt', 'progressSubmittedBy', 'progressSubmittedNote',
+  'progressVerifiedAt', 'progressVerifiedBy', 'progressRejectedReason',
+  'progressJasaLocked', 'progressLockedAt', 'progressLockedBy', 'statusBeforeCloseout',
+  'volumeEditedAt', 'volumeEditedBy',
+] as const;
+
+const WO_MATERIAL_SCALAR_KEYS = [
+  'material', 'qtyReksis', 'qtyAllocated', 'qtyReserved', 'qtyReservedSap',
+  'qtyReservedNonSap', 'qtyTaken', 'qtyTakenSap', 'qtyTakenNonSap', 'isTaken',
+  'takenAt', 'qtyInstalled', 'qtyReturned', 'isVerified', 'verificationNote',
+  'unit', 'kategori', 'hargaSatuan', 'kode', 'isReplaced', 'originalMaterialName',
+  'isHold', 'holdReason', 'vendorNotes', 'stockType',
+] as const;
+
+const WO_JASA_SCALAR_KEYS = [
+  'id', 'kode', 'deskripsi', 'subKategori', 'qtyTarget', 'qtyRealisasi',
+  'unit', 'hargaSatuan', 'bobotPersen', 'progresPersen', 'catatan', 'kendala',
+  'evidencePhoto', 'evidenceCaption',
+] as const;
+
+const STOCK_SCALAR_KEYS = [
+  'code', 'name', 'category', 'qtyFisik', 'qtySap', 'qtyMrwi',
+  'qtyAlokasi', 'qtySisa', 'unit', 'status', 'lastUpdatedAt',
+] as const;
 
 /** Kolom Json tidak boleh menerima null; biarkan default kolom yang bekerja. */
 function json(v: unknown): Prisma.InputJsonValue | undefined {
@@ -70,14 +150,14 @@ async function writeSurveys(tx: Tx, rows: SurveyRecord[]) {
     const poles = r.poles ?? [];
     await tx.survey.create({
       data: {
-        ...drop(r, ['poles', 'rabCustomOverrides', 'locationPhotos', 'originalCustomerName']),
+        ...(pick(r, SURVEY_SCALAR_KEYS) as unknown as Prisma.SurveyCreateInput),
         originalCustomerName: r.originalCustomerName ?? null,
         locationPhotos: r.locationPhotos ?? [],
         rabCustomOverrides: json(r.rabCustomOverrides),
         sysIdx: i,
         poles: {
           create: poles.map((p, idx) => ({
-            ...drop(p, ['materialOverrides', 'photo']),
+            ...(pick(p, SURVEY_POLE_SCALAR_KEYS) as unknown as Prisma.SurveyPoleCreateWithoutSurveyInput),
             idx,
             coordStr: p.coordStr ?? '',
             note: p.note ?? '',
@@ -108,7 +188,11 @@ async function writeDaftungs(tx: Tx, rows: DaftungRecord[]) {
   await tx.daftung.deleteMany();
   if (rows.length === 0) return;
   await tx.daftung.createMany({
-    data: rows.map((r, i) => ({ ...drop(r, []), sysIdx: i })),
+    data: rows.map((r, i) => ({
+      ...(pick(r, DAFTUNG_SCALAR_KEYS) as unknown as Prisma.DaftungCreateManyInput),
+      idpel: r.idpel ?? '',
+      sysIdx: i,
+    })),
   });
 }
 
@@ -124,31 +208,36 @@ async function writeWorkOrders(tx: Tx, rows: WorkOrderRecord[]) {
     const r = rows[i];
     await tx.workOrder.create({
       data: {
-        ...drop(r, [
-          'materials', 'jasaItems', 'milestones', 'materialSubstitutions',
-          'suratJalanList', 'rabCustomOverrides', 'pendingJasaItems',
-          'suratJalanPhotos', 'receiptPhotos', 'slipReturPhotos', 'reservationExpiry',
-        ]),
+        ...(pick(r, WORK_ORDER_SCALAR_KEYS) as unknown as Prisma.WorkOrderCreateInput),
+        idpel: r.idpel ?? '',
         milestones: json(r.milestones),
         materialSubstitutions: json(r.materialSubstitutions ?? []),
         suratJalanList: json(r.suratJalanList ?? []),
         rabCustomOverrides: json(r.rabCustomOverrides),
         pendingJasaItems: json(r.pendingJasaItems ?? []),
+        supervisorHistory: json(r.supervisorHistory ?? []),
         suratJalanPhotos: r.suratJalanPhotos ?? [],
         receiptPhotos: r.receiptPhotos ?? [],
         slipReturPhotos: r.slipReturPhotos ?? [],
+        progressPhotos: r.progressPhotos ?? [],
         sysIdx: i,
         materials: {
-          create: (r.materials ?? []).map((m, idx) => ({ ...drop(m, ['woId', 'idx']), idx })),
+          create: (r.materials ?? []).map((m, idx) => ({
+            ...(pick(m, WO_MATERIAL_SCALAR_KEYS) as unknown as Prisma.WoMaterialCreateWithoutWorkOrderInput),
+            idx,
+          })),
         },
         jasaItems: {
-          create: (r.jasaItems ?? []).map((j, idx) => ({ ...drop(j, ['woId', 'idx']), idx })),
+          create: (r.jasaItems ?? []).map((j, idx) => ({
+            ...(pick(j, WO_JASA_SCALAR_KEYS) as unknown as Prisma.WoJasaCreateWithoutWorkOrderInput),
+            idx,
+          })),
         },
       },
     });
   }
 }
-1
+
 async function readWorkOrders(tx: Tx) {
   const rows = await tx.workOrder.findMany({
     include: {
@@ -259,12 +348,37 @@ async function writeSupervisors(tx: Tx, rows: SupervisorRecord[]) {
 const readSupervisors = (tx: Tx) =>
   tx.supervisor.findMany({ orderBy: { sysIdx: 'asc' } }).then((r) => r.map((x) => hydrate(drop(x, [...SYS_KEYS]))));
 
+async function writePenyulangs(tx: Tx, rows: PenyulangRecord[]) {
+  await tx.penyulang.deleteMany();
+  if (rows.length === 0) return;
+  await tx.penyulang.createMany({
+    data: rows.map((r, i) => ({ ...drop(r, []), sysIdx: i })),
+  });
+}
+
+const readPenyulangs = (tx: Tx) =>
+  tx.penyulang.findMany({ orderBy: { sysIdx: 'asc' } }).then((r) => r.map((x) => hydrate(drop(x, [...SYS_KEYS]))));
+
+async function writeUlps(tx: Tx, rows: UlpRecord[]) {
+  await tx.ulp.deleteMany();
+  if (rows.length === 0) return;
+  await tx.ulp.createMany({
+    data: rows.map((r, i) => ({ ...drop(r, []), sysIdx: i })),
+  });
+}
+
+const readUlps = (tx: Tx) =>
+  tx.ulp.findMany({ orderBy: { sysIdx: 'asc' } }).then((r) => r.map((x) => hydrate(drop(x, [...SYS_KEYS]))));
+
 /// Kuncinya `code`, bukan `id`.
 async function writeStocks(tx: Tx, rows: StockMaterial[]) {
   await tx.stock.deleteMany();
   if (rows.length === 0) return;
   await tx.stock.createMany({
-    data: rows.map((r, i) => ({ ...drop(r, []), sysIdx: i })),
+    data: rows.map((r, i) => ({
+      ...(pick(r, STOCK_SCALAR_KEYS) as unknown as Prisma.StockCreateManyInput),
+      sysIdx: i,
+    })),
   });
 }
 
@@ -406,6 +520,8 @@ export const SLICE_SPECS: SliceSpec[] = [
   { key: 'constructionRules', isMap: true, write: writeConstructionRules as never, read: readConstructionRules },
   { key: 'customKhsPrices', isMap: true, write: writeKhsPrices as never, read: readKhsPrices },
   { key: 'materialCodeMap', isMap: true, write: writeMaterialCodeMap as never, read: readMaterialCodeMap },
+  { key: 'penyulangs', isMap: false, write: writePenyulangs as never, read: readPenyulangs },
+  { key: 'ulps', isMap: false, write: writeUlps as never, read: readUlps },
 ];
 
 export const SLICE_KEYS = SLICE_SPECS.map((s) => s.key);
