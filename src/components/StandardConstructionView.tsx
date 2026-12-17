@@ -3,6 +3,12 @@ import React, { useState, useEffect } from 'react';
 import { Layers, Download, Search, Plus, Save, Trash2, X, Columns, Zap } from 'lucide-react';
 import { usePromotorStore } from '@/store/usePromotorStore';
 import { MasterPenyulangUlpView } from '@/components/MasterPenyulangUlpView';
+import {
+  POWER_LIMITER_1_PHASA,
+  POWER_LIMITER_3_PHASA_LANGSUNG,
+  POWER_LIMITER_3_PHASA_TR,
+  POWER_LIMITER_3_PHASA_TM,
+} from '@/lib/powerLimiterStandard';
 
 // -------------------------------------------------------------
 // 1. DATA SPESIFIKASI MATERIAL JTM & JTR (KOLOM MATRIKS STANDAR BOM)
@@ -126,7 +132,7 @@ const INITIAL_JTR_MATRIX: MatrixRow[] = [
   { rowNum: 432, code: 'STAY SET TR', tiang: '9/200', conductorLength: 0, materials: { staySetTr: 1 } },
 ];
 
-export type MainTab = 'JTM' | 'JTR' | 'PENYULANG_ULP';
+export type MainTab = 'JTM' | 'JTR' | 'PENYULANG_ULP' | 'PEMBATAS_DAYA';
 
 export const StandardConstructionView: React.FC = () => {
   const {
@@ -421,11 +427,98 @@ export const StandardConstructionView: React.FC = () => {
             <Zap className="w-4 h-4" />
             Master Penyulang &amp; ULP
           </button>
+          <button
+            onClick={() => handleTabChange('PEMBATAS_DAYA')}
+            className={`px-5 py-2.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
+              activeTab === 'PEMBATAS_DAYA'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
+            }`}
+          >
+            <Columns className="w-4 h-4" />
+            Pembatas Daya &amp; Faktor Kali
+          </button>
         </div>
       </div>
 
       {activeTab === 'PENYULANG_ULP' ? (
         <MasterPenyulangUlpView />
+      ) : activeTab === 'PEMBATAS_DAYA' ? (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+          {[
+            {
+              title: '1. Pelanggan 1 Phasa',
+              subtitle: 'Tegangan 220V • Faktor Kali 1x',
+              rows: POWER_LIMITER_1_PHASA,
+              showCt: false,
+              showKwh: true,
+              extra: 'Rumus: DAYA = 1 x MCB x TEG. (220V). Daya 1P 7.700 VA sudah tidak digunakan lagi.',
+            },
+            {
+              title: '2. Pelanggan 3 Phasa Langsung',
+              subtitle: 'Tegangan 220/380V • Faktor Kali 1x',
+              rows: POWER_LIMITER_3_PHASA_LANGSUNG,
+              showCt: false,
+              showKwh: true,
+              extra: 'Rumus: DAYA = 3 x MCB x TEG. Khusus pelanggan BTS menggunakan kWh Meter Elektronik 5(80)A.',
+            },
+            {
+              title: '3. Pelanggan 3 Phasa Tak Langsung (TR)',
+              subtitle: 'kWh Meter 3x57.7/100-240/415 Cls 0.5s',
+              rows: POWER_LIMITER_3_PHASA_TR,
+              showCt: true,
+              showKwh: false,
+              extra: 'Rumus: DAYA = 3 x MCCB x TEG • F. KALI = Rasio CT TR.',
+            },
+            {
+              title: '4. Pelanggan 3 Phasa Tak Langsung (TM)',
+              subtitle: 'kWh Meter 3x57.7/100-240/415 Cls 0.2s • PT 20000/100 V',
+              rows: POWER_LIMITER_3_PHASA_TM,
+              showCt: true,
+              showKwh: false,
+              extra: 'Rumus: DAYA = Set. Relay x 20√3 kV • F. KALI = Rasio CT TM x Rasio PT (20000/100).',
+            },
+          ].map((group) => (
+            <div key={group.title} className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
+              <div className="px-4 py-3 bg-slate-800 text-white flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold text-xs">{group.title}</h3>
+                  <p className="text-[10.5px] text-slate-300 mt-0.5">{group.subtitle}</p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-slate-200">
+                  {group.rows.length} tingkat daya
+                </span>
+              </div>
+              <div className="overflow-x-auto flex-1">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead className="bg-slate-100 text-slate-700 text-[11px]">
+                    <tr>
+                      <th className="py-2 px-3 whitespace-nowrap">Daya</th>
+                      <th className="py-2 px-3 whitespace-nowrap">Pembatas</th>
+                      {group.showKwh && <th className="py-2 px-3 whitespace-nowrap">kWh Meter</th>}
+                      {group.showCt && <th className="py-2 px-3 whitespace-nowrap">CT</th>}
+                      {group.showCt && <th className="py-2 px-3 text-right whitespace-nowrap">F. Kali</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {group.rows.map((r) => (
+                      <tr key={r.dayaVA} className={r.deprecated ? 'bg-rose-50 text-rose-800' : 'hover:bg-slate-50'}>
+                        <td className="py-2 px-3 font-mono font-bold whitespace-nowrap">{r.dayaLabel}</td>
+                        <td className="py-2 px-3 font-semibold whitespace-nowrap">{r.breakerLabel}</td>
+                        {group.showKwh && <td className="py-2 px-3 whitespace-nowrap">{r.kwhMeter}</td>}
+                        {group.showCt && <td className="py-2 px-3 font-mono whitespace-nowrap">{r.ctRatio || '—'}</td>}
+                        {group.showCt && <td className="py-2 px-3 text-right font-mono font-bold whitespace-nowrap">{r.faktorKali.toLocaleString('id-ID')}x</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-600 mt-auto">
+                {group.extra}
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
       <>
       {/* CONTAINER TABEL UTAMA MATRIKS STANDAR BOM */}

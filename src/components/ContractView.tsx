@@ -25,6 +25,7 @@ import {
   Boxes,
   X
 } from 'lucide-react';
+import { Pagination } from '@/components/Pagination';
 
 const parseSupervisor = (s?: string) => {
   if (!s || s === '—' || s === '-') return { name: '—', role: '' };
@@ -49,6 +50,8 @@ export const ContractView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [jenisPekerjaanFilter, setJenisPekerjaanFilter] = useState<'ALL' | 'Tiang' | 'Paket 1' | 'Paket 2'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'AKTIF' | 'HABIS' | 'KEDALUWARSA'>('ALL');
+  const [contractPage, setContractPage] = useState(1);
+  const [contractPageSize, setContractPageSize] = useState(10);
 
   // Helper Penguraian Tanggal Indonesia & Perhitungan Sisa Hari
   const parseDateIndo = (dateStr?: string): Date | null => {
@@ -89,9 +92,7 @@ export const ContractView: React.FC = () => {
   const getDaysRemaining = (dateStr?: string): number | null => {
     const target = parseDateIndo(dateStr);
     if (!target) return null;
-    // Waktu referensi operasional sistem (11 November 2026)
-    const now = new Date();
-    const baseDate = now.getFullYear() === 2026 ? now : new Date(2026, 10, 11);
+    const baseDate = new Date();
     baseDate.setHours(0, 0, 0, 0);
     target.setHours(0, 0, 0, 0);
     const diffTime = target.getTime() - baseDate.getTime();
@@ -152,6 +153,12 @@ export const ContractView: React.FC = () => {
       return matchSearch && matchJenis && matchStatus;
     });
   }, [contracts, searchTerm, jenisPekerjaanFilter, statusFilter]);
+
+  const safeContractPage = Math.min(contractPage, Math.max(1, Math.ceil(filteredContracts.length / contractPageSize)));
+  const paginatedContracts = filteredContracts.slice(
+    (safeContractPage - 1) * contractPageSize,
+    safeContractPage * contractPageSize
+  );
 
   // Nilai pilihan pengawas pada form: utamakan ID. Bila pengawas yang tersimpan
   // di kontrak lama sudah tidak ada di Master Pengawas, nama lamanya tetap
@@ -425,7 +432,7 @@ export const ContractView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredContracts.map((c) => {
+                paginatedContracts.map((c) => {
                   const realisasi = getContractRealization(c, workOrders);
                   const nilai = realisasi.nilaiPagu;
                   const used = realisasi.terpakai;
@@ -600,12 +607,16 @@ export const ContractView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => {
+                              if (semuaWoTertaut.length > 0) {
+                                alert(`Kontrak ${c.spkNumber} tidak dapat dihapus karena masih tertaut pada ${semuaWoTertaut.length} Work Order aktif.`);
+                                return;
+                              }
                               if (confirm(`Apakah Anda yakin ingin menghapus kontrak ${c.spkNumber}?`)) {
                                 deleteContract(c.id);
                               }
                             }}
-                            className="p-1.5 rounded-md text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
-                            title="Hapus Kontrak"
+                            className={`p-1.5 rounded-md transition-colors ${semuaWoTertaut.length > 0 ? 'text-slate-300 cursor-not-allowed' : 'text-rose-600 hover:bg-rose-100 cursor-pointer'}`}
+                            title={semuaWoTertaut.length > 0 ? 'Kontrak tertaut WO tidak bisa dihapus' : 'Hapus Kontrak'}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -678,6 +689,14 @@ export const ContractView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={safeContractPage}
+          totalItems={filteredContracts.length}
+          itemsPerPage={contractPageSize}
+          onPageChange={setContractPage}
+          onItemsPerPageChange={setContractPageSize}
+          pageSizeOptions={[5, 10, 25, 50]}
+        />
       </div>
 
       {/* ======================================================== */}

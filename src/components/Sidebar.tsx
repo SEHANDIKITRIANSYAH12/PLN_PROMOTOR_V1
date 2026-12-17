@@ -119,6 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
       title: 'MASTER DATA & STANDAR',
       items: [
         { id: 'kontrak',         label: 'Master Kontrak (KHS)',        icon: FileSpreadsheet, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO'] },
+        { id: 'khs',             label: 'Master Harga Satuan (KHS)',   icon: Calculator, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval', 'Pengawas', 'Vendor'] },
         { id: 'master-material', label: 'Kontrak Pengadaan Material',  icon: Boxes, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Admin Gudang'] },
         { id: 'pengawas',        label: 'Master Pengawas',             icon: UserCheck, allowedRoles: ['Super Admin', 'Admin Daftung', 'Admin WO'] },
         { id: 'std',             label: 'Standar Konstruksi',   icon: Layers, allowedRoles: ['Super Admin', 'Admin Survey', 'Admin Daftung', 'Admin WO', 'Pengawas'] },

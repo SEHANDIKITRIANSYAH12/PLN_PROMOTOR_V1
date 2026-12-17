@@ -6,6 +6,11 @@ import { PoleData, SurveyRecord } from '@/types';
 import { GeotagMap } from '@/components/GeotagMap';
 import { Pagination } from '@/components/Pagination';
 import { RabDocumentModal } from '@/components/RabDocumentModal';
+import { uploadImageToServer } from '@/lib/uploadClient';
+import { syncNowAndReload } from '@/lib/clientSync';
+import { idbResolveMediaUrlsToDataUrls } from '@/lib/offlineDb';
+import { lookupPowerLimiterSpec } from '@/lib/powerLimiterStandard';
+import { PowerTierSelect } from '@/components/PowerTierSelect';
 import {
   countAutoMatrixPoles,
   countSurveyNewPoles,
@@ -160,8 +165,8 @@ export const SurveyView: React.FC = () => {
   // Daya & Tarif (Lama vs Baru)
   const [dayaLama, setDayaLama] = useState('');
   const [tarifLama, setTarifLama] = useState('');
-  const [dayaBaru, setDayaBaru] = useState('1.300');
-  const [tarifBaru, setTarifBaru] = useState('R1T');
+  const [dayaBaru, setDayaBaru] = useState('');
+  const [tarifBaru, setTarifBaru] = useState('');
   // Ada daya lama berarti permohonan perubahan daya
   const jobType = dayaLama ? 'Perubahan Daya' : 'Pasang Baru';
 
@@ -217,8 +222,8 @@ export const SurveyView: React.FC = () => {
 
 
   // Form Step 2: Data Teknis (Sesuai Isian Excel Baris 21 - 38)
-  const [daya, setDaya] = useState('197.000');
-  const [tarif, setTarif] = useState('I2');
+  const [daya, setDaya] = useState('');
+  const [tarif, setTarif] = useState('');
   const [garduInduk, setGarduInduk] = useState(''); // Baris 21
   const [penyulang, setPenyulang] = useState(''); // Baris 22
   const [gardu, setGardu] = useState(''); // Baris 23
@@ -246,27 +251,34 @@ export const SurveyView: React.FC = () => {
   // Form Step 3: Data Survey Lapangan (Pilihan Sub-Tab: JTM, JTR, dan Upload Foto Lokasi)
   const [locationPhotos, setLocationPhotos] = useState<Array<{ id: string; url: string; caption: string; date: string }>>([]);
 
-  const handleLocationPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLocationPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    const pickedFiles = Array.from(files);
+    e.target.value = '';
 
-    Array.from(files).forEach((file, i) => {
-      const reader = new FileReader();
-      reader.onload = (uploadEvent) => {
-        const base64 = uploadEvent.target?.result as string;
+    for (let i = 0; i < pickedFiles.length; i++) {
+      const file = pickedFiles[i];
+      try {
+        const { url, usedOfflineFallback } = await uploadImageToServer(file, 'survey');
         setLocationPhotos((prev) => [
           ...prev,
           {
             id: `FOTO-${Date.now()}-${i}`,
-            url: base64,
+            url,
             caption: file.name.replace(/\.[^/.]+$/, ''),
             date: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }),
           },
         ]);
-        showToast(`✓ Foto lokasi "${file.name}" berhasil ditambahkan`);
-      };
-      reader.readAsDataURL(file);
-    });
+        showToast(
+          usedOfflineFallback
+            ? `✓ Foto "${file.name}" dikompres & disimpan lokal (mode offline)`
+            : `✓ Foto lokasi "${file.name}" berhasil diunggah`
+        );
+      } catch (err) {
+        showToast(`⚠️ Gagal mengunggah "${file.name}": ${err instanceof Error ? err.message : 'Format tidak didukung'}`);
+      }
+    }
   };
 
   const removeLocationPhoto = (id: string) => {
@@ -291,13 +303,13 @@ export const SurveyView: React.FC = () => {
       {
         id: `TR ${nextIdx}`,
         name: `Tiang TR #${nextIdx}`,
-        std: 'Tiang 9/200',
+        std: '',
         networkType: 'JTR',
         poleStatus: 'RENCANA',
-        poleType: '9/200',
-        trConstruction: 'TR - 1B',
-        lvTwisted: '45 m',
-        conductorLength: 45,
+        poleType: '',
+        trConstruction: '',
+        lvTwisted: '',
+        conductorLength: undefined,
         qty: 1,
         coordStr: '',
         lat: null,
@@ -316,13 +328,13 @@ export const SurveyView: React.FC = () => {
       {
         id: `TM ${nextIdx}`,
         name: `Tiang TM #${nextIdx}`,
-        std: 'Tiang 12/200',
+        std: '',
         networkType: 'JTM',
         poleStatus: 'RENCANA',
-        poleType: '12/200',
-        tmConstruction: 'TM - 1B',
-        a3cs: '50 m',
-        conductorLength: 50,
+        poleType: '',
+        tmConstruction: '',
+        a3cs: '',
+        conductorLength: undefined,
         qty: 1,
         coordStr: '',
         lat: null,
@@ -335,23 +347,58 @@ export const SurveyView: React.FC = () => {
 
   const removePoleRow = (index: number, type: 'JTM' | 'JTR') => {
     if (type === 'JTM') {
-      const updated = tmPoles
-        .filter((_, i) => i !== index)
-        .map((p, idx) => ({
+      const oldIds = tmPoles.map((p, i) => p.id || `TM ${i + 1}`);
+      const idRemap = new Map<string, string>();
+      const remaining = tmPoles.filter((_, i) => i !== index);
+      const updated = remaining.map((p, idx) => {
+        const oldIdx = idx < index ? idx : idx + 1;
+        const oldId = oldIds[oldIdx];
+        const nextId = `TM ${idx + 1}`;
+        idRemap.set(oldId, nextId);
+        return {
           ...p,
-          id: `TM ${idx + 1}`,
+          id: nextId,
           name: `Tiang TM #${idx + 1}`,
-        }));
+        };
+      });
+      const removedOldId = oldIds[index];
       setTmPoles(updated);
+      setTrPoles((prev) =>
+        prev.map((tr) => {
+          const pType = tr.poleType || '';
+          if (!pType.startsWith('Terusan ')) return tr;
+          const refTm = pType.replace('Terusan ', '').trim();
+          if (refTm === removedOldId) {
+            return { ...tr, poleType: '', std: '', id: tr.id.replace(`(${removedOldId})`, 'Terhapus') };
+          }
+          const remapped = idRemap.get(refTm);
+          if (remapped && remapped !== refTm) {
+            return {
+              ...tr,
+              id: tr.id === `TR (${refTm})` ? `TR (${remapped})` : tr.id,
+              name: tr.name === `Tiang TR Terusan ${refTm}` ? `Tiang TR Terusan ${remapped}` : tr.name,
+              poleType: `Terusan ${remapped}`,
+            };
+          }
+          return tr;
+        })
+      );
       showToast('Baris tiang JTM dihapus');
     } else {
+      let trSeq = 0;
       const updated = trPoles
         .filter((_, i) => i !== index)
-        .map((p, idx) => ({
-          ...p,
-          id: `TR ${idx + 1}`,
-          name: `Tiang TR #${idx + 1}`,
-        }));
+        .map((p) => {
+          if (p.id && p.id.startsWith('TR (TM')) {
+            return p;
+          }
+          trSeq += 1;
+          return {
+            ...p,
+            id: `TR ${trSeq}`,
+            name: `Tiang TR #${trSeq}`,
+          };
+        });
       setTrPoles(updated);
       showToast('Baris tiang JTR dihapus');
     }
@@ -445,32 +492,53 @@ export const SurveyView: React.FC = () => {
     }
   };
 
-  // User mengonfirmasi keluar dari form dan membatalkan draf
-  const handleConfirmExit = () => {
-    setShowExitConfirmModal(false);
-    setIsModalOpen(false);
+  const resetSurveyForm = () => {
+    setIsDetailMode(false);
+    setDetailSurveyId(null);
     setStep(1);
-    setName('');
     setNamaDasar('');
     setJumlahUnit('');
     setDayaPerUnit('1.300');
     setDayaLama('');
     setTarifLama('');
-    setDayaBaru('1.300');
-    setTarifBaru('R1T');
+    setDayaBaru('');
+    setTarifBaru('');
     setKampung('');
     setDesa('');
     setKecamatan('');
     setKabupaten('Kabupaten Lebak');
+    setName('');
     setIdpel('');
     setLocation('');
     setAddress('');
     setLatitude('');
     setLongitude('');
     setOfficer('Petugas Lapangan');
+    setDaya('');
+    setTarif('');
+    setGarduInduk('');
+    setPenyulang('');
+    setGardu('');
+    setUlp('');
+    setPerluasanJTM('');
+    setTipeGardu('');
+    setKapasitasTrafo('');
+    setJumlahKabelNaik('');
+    setPerluasanJTR('');
+    setTrafoLama('');
+    setTrafoBaru('');
+    setJenisPekerjaanGardu('');
+    setJumlahKubikelLBS('');
+    setLocationPhotos([]);
     setTmPoles([]);
     setTrPoles([]);
-    setLocationPhotos([]);
+  };
+
+  // User mengonfirmasi keluar dari form dan membatalkan draf
+  const handleConfirmExit = () => {
+    setShowExitConfirmModal(false);
+    setIsModalOpen(false);
+    resetSurveyForm();
     showToast('Form survey ditutup & draf baru dibatalkan');
   };
 
@@ -547,13 +615,19 @@ export const SurveyView: React.FC = () => {
     const latNum = latitude ? parseFloat(latitude) : undefined;
     const lngNum = longitude ? parseFloat(longitude) : undefined;
     const coordString = (latitude && longitude) ? `${latitude}, ${longitude}` : undefined;
-
-    addSurvey({
+    const parsedJumlahUnit = jumlahUnit ? parseInt(jumlahUnit, 10) : undefined;
+    const surveyPayload = {
       customerName: finalCustomerName,
       namaDasar: finalCustomerName,
+      jumlahUnit: parsedJumlahUnit && Number.isFinite(parsedJumlahUnit) && parsedJumlahUnit > 0 ? parsedJumlahUnit : undefined,
+      dayaPerUnit: dayaPerUnit ? formatDaya(dayaPerUnit) : undefined,
       latitude: latNum,
       longitude: lngNum,
       coordStr: coordString,
+      kampung: kampung.trim() || undefined,
+      desa: desa.trim() || undefined,
+      kecamatan: kecamatan.trim() || undefined,
+      kabupaten: kabupaten.trim() || undefined,
       dayaLama: dayaLama ? formatDaya(dayaLama) : undefined,
       tarifLama: tarifLama || undefined,
       dayaBaru: formatDaya(dayaBaru || daya || '1.300'),
@@ -582,73 +656,123 @@ export const SurveyView: React.FC = () => {
       poles: allPoles,
       locationPhotos: locationPhotos.map((lp) => lp.url),
       isOfflineDraft: effectiveIsOffline,
-    });
+    };
 
-    if (effectiveIsOffline) {
-      showToast(`📦 Data survey berhasil disimpan secara OFFLINE (Tersimpan di perangkat). Siap disinkronkan ke server saat ada jaringan.`);
+    if (detailSurveyId) {
+      updateSurvey(detailSurveyId, {
+        ...surveyPayload,
+        status: effectiveIsOffline ? ('Draf' as const) : ('Masuk Antrean AP2T' as const),
+        revisiReason: undefined,
+      });
+      showToast(
+        effectiveIsOffline
+          ? `📦 Perubahan survey ${detailSurveyId} disimpan secara OFFLINE di perangkat.`
+          : `✓ Perubahan survey ${detailSurveyId} berhasil disimpan & diteruskan ke Potensi Daftung!`
+      );
     } else {
-      showToast(`✓ Survey berhasil disimpan! Data siap dikirim ke Potensi Daftung untuk verifikasi AP2T & pembuatan RAB.`);
+      addSurvey(surveyPayload);
+      if (effectiveIsOffline) {
+        showToast(`📦 Data survey berhasil disimpan secara OFFLINE (Tersimpan di perangkat). Siap disinkronkan ke server saat ada jaringan.`);
+      } else {
+        showToast(`✓ Survey berhasil disimpan! Data siap dikirim ke Potensi Daftung untuk verifikasi AP2T & pembuatan RAB.`);
+      }
     }
 
-    // Reset Form
+    // Reset Form cleanly
     setIsModalOpen(false);
-    setStep(1);
-    setNamaDasar('');
-    setJumlahUnit('');
-    setDayaPerUnit('1.300');
-    setDayaLama('');
-    setTarifLama('');
-    setDayaBaru('1.300');
-    setTarifBaru('R1T');
-    setKampung('');
-    setDesa('');
-    setKecamatan('');
-    setKabupaten('Kabupaten Lebak');
-    setName('');
-    setIdpel('');
-    setLocation('');
-    setAddress('');
-    setLatitude('');
-    setLongitude('');
-    setOfficer('');
-    setDaya('197,000');
-    setTarif('I2');
-    setGarduInduk('');
-    setPenyulang('');
-    setGardu('');
-    setUlp('');
-    setPerluasanJTM('');
-    setTipeGardu('');
-    setKapasitasTrafo('');
-    setJumlahKabelNaik('');
-    setPerluasanJTR('');
-    setTrafoLama('');
-    setTrafoBaru('');
-    setJenisPekerjaanGardu('');
-    setJumlahKubikelLBS('');
-    setLocationPhotos([]);
-    setTmPoles([]);
-    setTrPoles([]);
+    resetSurveyForm();
   };
 
-  // Export Offline Surveys to JSON backup file
-  const handleExportOfflineDrafts = () => {
+  const openSurveyFromRecord = (s: (typeof surveys)[number], detailMode: boolean) => {
+    setIsDetailMode(detailMode);
+    setDetailSurveyId(s.id);
+    const isJtrRecordPole = (p: PoleData) =>
+      p.networkType
+        ? p.networkType === 'JTR' || p.networkType === 'SUTR'
+        : ((p.id || '').toUpperCase().startsWith('TR') || Boolean(p.trConstruction)) &&
+          !(p.id || '').toUpperCase().startsWith('TM');
+    const tr = s.poles.filter(isJtrRecordPole);
+    const tm = s.poles.filter((p) => !isJtrRecordPole(p));
+    setTmPoles(tm.length > 0 ? tm : []);
+    setTrPoles(tr.length > 0 ? tr : []);
+    setName(s.customerName);
+    setNamaDasar(s.namaDasar || s.customerName);
+    setJumlahUnit(s.jumlahUnit ? String(s.jumlahUnit) : '');
+    setDayaPerUnit(formatDaya(s.dayaPerUnit || '1.300'));
+    setDayaLama(s.dayaLama ? formatDaya(s.dayaLama) : '');
+    setTarifLama(s.tarifLama || '');
+    setDayaBaru(formatDaya(s.dayaBaru || s.daya || '1.300'));
+    setTarifBaru(s.tarifBaru || s.tarif || 'R1T');
+    setKampung(s.kampung || '');
+    setDesa(s.desa || '');
+    setKecamatan(s.kecamatan || '');
+    setKabupaten(s.kabupaten || 'Kabupaten Lebak');
+    setIdpel(s.idpel || '');
+    setLocation(s.location);
+    setAddress(s.address || '');
+    setLatitude(s.latitude !== undefined && s.latitude !== null ? String(s.latitude) : '');
+    setLongitude(s.longitude !== undefined && s.longitude !== null ? String(s.longitude) : '');
+    setOfficer(s.officerName || '');
+    setDaya(formatDaya(s.daya || ''));
+    setTarif(s.tarif || '');
+    setGarduInduk(s.garduInduk || '');
+    setPenyulang(s.penyulang || '');
+    setGardu(s.gardu || '');
+    setUlp(s.ulp || '');
+    setTipeGardu(s.tipePembangunanGardu || s.tipeGardu || '');
+    setKapasitasTrafo(s.kapasitasTrafo || '');
+    setJumlahKabelNaik(s.jumlahKabelNaik || '');
+    const loadedPerluasan = resolvePerluasan(s.perluasanJTM, s.perluasanJTR, s.poles);
+    setPerluasanJTM(loadedPerluasan.jtm);
+    setPerluasanJTR(loadedPerluasan.jtr);
+    setTrafoLama(s.trafoLama || '');
+    setTrafoBaru(s.trafoBaru || '');
+    setJenisPekerjaanGardu(s.jenisPekerjaanGardu || '');
+    setJumlahKubikelLBS(s.jumlahKubikelLBS || '');
+    setLocationPhotos(
+      (s.locationPhotos || []).map((url, idx) => ({
+        id: `FOTO-DETAIL-${idx}`,
+        url,
+        caption: `Foto Lokasi #${idx + 1}`,
+        date: 'Tersimpan',
+      }))
+    );
+    setStep(detailMode ? 5 : 1);
+    setIsModalOpen(true);
+  };
+
+  // Export Offline Surveys to JSON backup file (resolve IndexedDB blobs into portable DataURL)
+  const handleExportOfflineDrafts = async () => {
     const offlineDrafts = surveys.filter((s) => s.isOfflineDraft);
     if (offlineDrafts.length === 0) {
       showToast('Tidak ada draf survey offline untuk diekspor.');
       return;
     }
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(offlineDrafts, null, 2));
+    const allMediaUrls = offlineDrafts.flatMap((s) => [
+      ...(s.locationPhotos || []),
+      ...(s.poles || []).map((p) => p.photo || '').filter(Boolean),
+    ]);
+    const urlToDataMap = await idbResolveMediaUrlsToDataUrls(allMediaUrls);
+    const portableDrafts = offlineDrafts.map((s) => ({
+      ...s,
+      locationPhotos: (s.locationPhotos || []).map((u) => urlToDataMap.get(u) || u),
+      poles: (s.poles || []).map((p) => ({
+        ...p,
+        photo: p.photo ? (urlToDataMap.get(p.photo) || p.photo) : p.photo,
+      })),
+    }));
+
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(portableDrafts, null, 2));
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute('href', dataStr);
     downloadAnchor.setAttribute('download', `Draf_Survey_Blankspot_${new Date().toISOString().slice(0, 10)}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
-    showToast(`✓ Berhasil mengekspor ${offlineDrafts.length} draf survey offline ke file JSON`);
+    showToast(`✓ Berhasil mengekspor ${offlineDrafts.length} draf survey offline ke file JSON (termasuk foto)`);
   };
 
-  // Import Offline Surveys from JSON backup file
+  // Import Offline Surveys from JSON backup file (deduplikasi ID)
   const handleImportOfflineDrafts = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -658,17 +782,27 @@ export const SurveyView: React.FC = () => {
       try {
         const importedData = JSON.parse(event.target?.result as string);
         if (Array.isArray(importedData)) {
+          const existingIds = new Set(surveys.map((s) => s.id));
           let count = 0;
-          importedData.forEach((item: Parameters<typeof addSurvey>[0]) => {
-            if (item.customerName) {
-              addSurvey({
-                ...item,
-                isOfflineDraft: true,
-              });
-              count++;
+          let skipped = 0;
+          importedData.forEach((item: Parameters<typeof addSurvey>[0] & { id?: string }) => {
+            if (!item.customerName) return;
+            if (item.id && existingIds.has(item.id)) {
+              skipped++;
+              return;
             }
+            addSurvey({
+              ...item,
+              isOfflineDraft: true,
+            });
+            if (item.id) existingIds.add(item.id);
+            count++;
           });
-          showToast(`✓ Berhasil mengimpor ${count} draf survey offline dari cadangan`);
+          showToast(
+            skipped > 0
+              ? `✓ ${count} draf diimpor (${skipped} duplikat dilewati).`
+              : `✓ Berhasil mengimpor ${count} draf survey offline dari cadangan`
+          );
         } else {
           showToast('⚠️ Format file cadangan JSON tidak sesuai.');
         }
@@ -852,25 +986,8 @@ export const SurveyView: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setIsDetailMode(false);
-              setDetailSurveyId(null);
-              setName('');
-              setNamaDasar('');
-              setIdpel('');
-              setDayaLama('');
-              setTarifLama('');
-              setDayaBaru('1.300');
-              setTarifBaru('R1T');
-              setAddress('');
-              setLocation('');
-              setLatitude('');
-              setLongitude('');
-              setOfficer('Petugas Lapangan');
-              setTmPoles([]);
-              setTrPoles([]);
-              setLocationPhotos([]);
+              resetSurveyForm();
               setIsModalOpen(true);
-              setStep(1);
             }}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-all duration-150 shadow-sm flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
@@ -901,7 +1018,193 @@ export const SurveyView: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-200">
+          {filteredSurveys.length === 0 ? (
+            <div className="py-8 px-4 text-center text-xs text-slate-400">
+              Tidak ada data survey yang ditemukan.
+            </div>
+          ) : (
+            paginatedSurveys.map((s) => {
+              const relatedWos = workOrders.filter(
+                (w) =>
+                  w.surveyId === s.id ||
+                  w.daftungId === s.id ||
+                  (w.customerName && s.customerName && w.customerName.toLowerCase().trim() === s.customerName.toLowerCase().trim())
+              );
+              const editLock = isSurveyEditable(s, currentRole, relatedWos.length);
+              return (
+                <div key={s.id} className="p-3.5 space-y-2.5 bg-white">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-blue-700">
+                        {s.isOfflineDraft && (
+                          <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                        )}
+                        <span>{s.id}</span>
+                      </div>
+                      <div className="font-bold text-slate-900 text-sm leading-snug mt-0.5">
+                        {s.customerName}
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 text-right">
+                      {s.isOfflineDraft ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                          <WifiOff className="w-3 h-3 text-amber-600" />
+                          <span>Draf Offline</span>
+                        </span>
+                      ) : s.status === 'Perlu Revisi' ? (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300 inline-flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 text-rose-600" />
+                          <span>Perlu Revisi</span>
+                        </span>
+                      ) : (
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-block ${
+                          s.status === 'Terverifikasi'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : s.status === 'Masuk Antrean AP2T'
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-blue-50 text-blue-700 border border-blue-200'
+                        }`}>
+                          {s.status}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-slate-600 flex items-start gap-1.5">
+                    <span className="shrink-0">📍</span>
+                    <span className="line-clamp-2">{s.location}</span>
+                  </div>
+
+                  {s.status === 'Perlu Revisi' && s.revisiReason && (
+                    <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-medium">
+                      Catatan Revisi: {s.revisiReason}
+                    </div>
+                  )}
+
+                  <div className="pt-1.5 flex flex-wrap items-center gap-1.5">
+                    {s.isOfflineDraft && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (effectiveIsOffline) {
+                            showToast('⚠️ Anda sedang dalam Mode Offline/Blankspot. Hubungkan ke jaringan untuk sinkronisasi.');
+                            return;
+                          }
+                          syncOfflineSurvey(s.id);
+                          await syncNowAndReload();
+                          showToast(`✓ Survey ${s.id} berhasil disinkronkan ke server PLN!`);
+                        }}
+                        className="flex-1 min-w-[110px] justify-center px-3 py-2 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg transition shadow-xs flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Sinkronkan</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => openSurveyFromRecord(s, true)}
+                      className="px-3 py-2 text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 font-bold rounded-lg transition border border-blue-200 cursor-pointer"
+                    >
+                      Detail
+                    </button>
+
+                    {(s.status === 'Perlu Revisi' || s.status === 'Draf' || s.isOfflineDraft) && (
+                      <button
+                        type="button"
+                        onClick={() => openSurveyFromRecord(s, false)}
+                        className="flex-1 justify-center px-3 py-2 text-xs text-white bg-amber-600 hover:bg-amber-500 font-bold rounded-lg transition shadow-xs flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>{s.status === 'Perlu Revisi' ? 'Revisi Survey' : 'Edit Draf'}</span>
+                      </button>
+                    )}
+
+                    {s.status === 'Menunggu verifikasi Daftung' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSurveyStatus(s.id, 'Masuk Antrean AP2T');
+                          setCurrentPage('pradaftung');
+                          showToast(`✓ Survey ${s.id} masuk ke Potensi Daftung (Menunggu Verifikasi AP2T)`);
+                        }}
+                        className="flex-1 justify-center px-3 py-2 text-xs text-white bg-blue-600 hover:bg-blue-500 font-bold rounded-lg transition shadow-xs flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Kirim Potensi Daftung →</span>
+                      </button>
+                    )}
+
+                    {s.status === 'Masuk Antrean AP2T' && (
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPage('pradaftung')}
+                        className="flex-1 justify-center px-3 py-2 text-xs text-amber-800 font-bold bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                        <span>Verifikasi AP2T →</span>
+                      </button>
+                    )}
+
+                    {s.status === 'Siap Apply WO' && (
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPage('pradaftung')}
+                        className="flex-1 justify-center px-3 py-2 text-xs text-emerald-800 font-bold bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Siap WO →</span>
+                      </button>
+                    )}
+
+                    {s.status === 'Terverifikasi' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDaftungTab('daftung');
+                          setCurrentPage('daftung');
+                        }}
+                        className="flex-1 justify-center px-3 py-2 text-xs text-emerald-800 font-bold bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Masuk Daftung ✓</span>
+                      </button>
+                    )}
+
+                    {editLock.editable ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm(`Apakah Anda yakin ingin menghapus data survey ${s.id} (${s.customerName})?`)) {
+                            deleteSurvey(s.id);
+                          }
+                        }}
+                        className="p-2 text-xs text-rose-600 bg-rose-50 hover:bg-rose-100 font-semibold rounded-lg transition border border-rose-200 cursor-pointer ml-auto"
+                        title="Hapus data survey"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="p-2 text-xs text-slate-300 bg-slate-100 rounded-lg border border-slate-200 cursor-not-allowed inline-flex items-center ml-auto"
+                        title={`Terkunci: ${editLock.reason || 'Data tidak dapat diubah'}`}
+                      >
+                        <Lock className="w-4 h-4 text-slate-400" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[11px] tracking-wider">
               <tr className="divide-x divide-blue-200">
@@ -978,12 +1281,13 @@ export const SurveyView: React.FC = () => {
                       {s.isOfflineDraft && (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             if (effectiveIsOffline) {
                               showToast('⚠️ Anda sedang dalam Mode Offline/Blankspot. Hubungkan ke jaringan untuk sinkronisasi.');
                               return;
                             }
                             syncOfflineSurvey(s.id);
+                            await syncNowAndReload();
                             showToast(`✓ Survey ${s.id} berhasil disinkronkan ke server PLN!`);
                           }}
                           className="px-2.5 py-1.5 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg transition shadow-xs flex items-center gap-1 cursor-pointer"
@@ -994,120 +1298,23 @@ export const SurveyView: React.FC = () => {
                         </button>
                       )}
                       <button
-                        onClick={() => {
-                          setIsDetailMode(true);
-                          setDetailSurveyId(s.id);
-                          const tm = s.poles.filter((p) => (p.networkType || 'JTM') === 'JTM' || p.networkType === 'SUTM');
-                          const tr = s.poles.filter((p) => p.networkType === 'JTR' || p.networkType === 'SUTR');
-                          setTmPoles(tm.length > 0 ? tm : []);
-                          setTrPoles(tr.length > 0 ? tr : []);
-                          setName(s.customerName);
-                          setNamaDasar(s.namaDasar || s.customerName);
-                          setJumlahUnit(s.jumlahUnit ? String(s.jumlahUnit) : '');
-                          setDayaPerUnit(formatDaya(s.dayaPerUnit || '1.300'));
-                          setDayaLama(s.dayaLama ? formatDaya(s.dayaLama) : '');
-                          setTarifLama(s.tarifLama || '');
-                          setDayaBaru(formatDaya(s.dayaBaru || s.daya || '1.300'));
-                          setTarifBaru(s.tarifBaru || s.tarif || 'R1T');
-                          setKampung(s.kampung || '');
-                          setDesa(s.desa || '');
-                          setKecamatan(s.kecamatan || '');
-                          setKabupaten(s.kabupaten || 'Kabupaten Lebak');
-                          setIdpel(s.idpel || '');
-                          setLocation(s.location);
-                          setAddress(s.address || '');
-                          setLatitude(s.latitude !== undefined && s.latitude !== null ? String(s.latitude) : '');
-                          setLongitude(s.longitude !== undefined && s.longitude !== null ? String(s.longitude) : '');
-                          setOfficer(s.officerName || '');
-                          setDaya(formatDaya(s.daya || '197.000'));
-                          setTarif(s.tarif || 'I2');
-                          setGarduInduk(s.garduInduk || '');
-                          setPenyulang(s.penyulang || '');
-                          setGardu(s.gardu || '');
-                          setUlp(s.ulp || '');
-                          setTipeGardu(s.tipePembangunanGardu || s.tipeGardu || '');
-                          setKapasitasTrafo(s.kapasitasTrafo || '');
-                          setJumlahKabelNaik(s.jumlahKabelNaik || '');
-                          const loadedPerluasan = resolvePerluasan(s.perluasanJTM, s.perluasanJTR, s.poles);
-                          setPerluasanJTM(loadedPerluasan.jtm);
-                          setPerluasanJTR(loadedPerluasan.jtr);
-                          setTrafoLama(s.trafoLama || '');
-                          setTrafoBaru(s.trafoBaru || '');
-                          setJenisPekerjaanGardu(s.jenisPekerjaanGardu || '');
-                          setJumlahKubikelLBS(s.jumlahKubikelLBS || '');
-                          setLocationPhotos((s.locationPhotos || []).map((url, idx) => ({
-                            id: `FOTO-DETAIL-${idx}`,
-                            url,
-                            caption: `Foto Lokasi #${idx + 1}`,
-                            date: 'Tersimpan',
-                          })));
-                          setStep(5);
-                          setIsModalOpen(true);
-                        }}
-                        className="px-2.5 py-1.5 text-xs text-blue-600 bg-blue-50 hover:bg-blue-100 font-semibold rounded-lg transition border border-blue-200"
+                        type="button"
+                        onClick={() => openSurveyFromRecord(s, true)}
+                        className="px-2.5 py-1.5 text-xs text-blue-600 bg-blue-50 hover:bg-blue-100 font-semibold rounded-lg transition border border-blue-200 cursor-pointer"
                       >
                         Detail
                       </button>
 
-                      {/* Tombol Revisi jika status Perlu Revisi */}
-                      {s.status === 'Perlu Revisi' && (
+                      {/* Tombol Revisi / Edit Draf */}
+                      {(s.status === 'Perlu Revisi' || s.status === 'Draf' || s.isOfflineDraft) && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setIsDetailMode(false);
-                            setDetailSurveyId(s.id);
-                            const tm = s.poles.filter((p) => (p.networkType || 'JTM') === 'JTM' || p.networkType === 'SUTM');
-                            const tr = s.poles.filter((p) => p.networkType === 'JTR' || p.networkType === 'SUTR');
-                            setTmPoles(tm.length > 0 ? tm : []);
-                            setTrPoles(tr.length > 0 ? tr : []);
-                            setName(s.customerName);
-                            setNamaDasar(s.namaDasar || s.customerName);
-                            setJumlahUnit(s.jumlahUnit ? String(s.jumlahUnit) : '');
-                            setDayaPerUnit(formatDaya(s.dayaPerUnit || '1.300'));
-                            setDayaLama(s.dayaLama ? formatDaya(s.dayaLama) : '');
-                            setTarifLama(s.tarifLama || '');
-                            setDayaBaru(formatDaya(s.dayaBaru || s.daya || '1.300'));
-                            setTarifBaru(s.tarifBaru || s.tarif || 'R1T');
-                            setKampung(s.kampung || '');
-                            setDesa(s.desa || '');
-                            setKecamatan(s.kecamatan || '');
-                            setKabupaten(s.kabupaten || 'Kabupaten Lebak');
-                            setIdpel(s.idpel || '');
-                            setLocation(s.location);
-                            setAddress(s.address || '');
-                            setLatitude(s.latitude !== undefined && s.latitude !== null ? String(s.latitude) : '');
-                            setLongitude(s.longitude !== undefined && s.longitude !== null ? String(s.longitude) : '');
-                            setOfficer(s.officerName || '');
-                            setDaya(formatDaya(s.daya || '197.000'));
-                            setTarif(s.tarif || 'I2');
-                            setGarduInduk(s.garduInduk || '');
-                            setPenyulang(s.penyulang || '');
-                            setGardu(s.gardu || '');
-                            setUlp(s.ulp || '');
-                            setTipeGardu(s.tipePembangunanGardu || s.tipeGardu || '');
-                            setKapasitasTrafo(s.kapasitasTrafo || '');
-                            setJumlahKabelNaik(s.jumlahKabelNaik || '');
-                            const loadedPerluasan = resolvePerluasan(s.perluasanJTM, s.perluasanJTR, s.poles);
-                            setPerluasanJTM(loadedPerluasan.jtm);
-                            setPerluasanJTR(loadedPerluasan.jtr);
-                            setTrafoLama(s.trafoLama || '');
-                            setTrafoBaru(s.trafoBaru || '');
-                            setJenisPekerjaanGardu(s.jenisPekerjaanGardu || '');
-                            setJumlahKubikelLBS(s.jumlahKubikelLBS || '');
-                            setLocationPhotos((s.locationPhotos || []).map((url, idx) => ({
-                              id: `FOTO-DETAIL-${idx}`,
-                              url,
-                              caption: `Foto Lokasi #${idx + 1}`,
-                              date: 'Tersimpan',
-                            })));
-                            setStep(1);
-                            setIsModalOpen(true);
-                          }}
+                          onClick={() => openSurveyFromRecord(s, false)}
                           className="px-2.5 py-1.5 text-xs text-white bg-amber-600 hover:bg-amber-500 font-bold rounded-lg transition shadow-xs flex items-center gap-1 cursor-pointer"
-                          title={`Revisi teknis survey: ${s.revisiReason || ''}`}
+                          title={s.status === 'Perlu Revisi' ? `Revisi teknis survey: ${s.revisiReason || ''}` : 'Ubah draf survey'}
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Revisi Survey</span>
+                          <span>{s.status === 'Perlu Revisi' ? 'Revisi Survey' : 'Edit Draf'}</span>
                         </button>
                       )}
 
@@ -1213,12 +1420,12 @@ export const SurveyView: React.FC = () => {
 
       {/* Survey Modal (3 Steps) */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[96vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-none sm:rounded-2xl w-full max-w-5xl h-dvh sm:h-auto sm:max-h-[96vh] flex flex-col shadow-2xl border-0 sm:border border-slate-200 overflow-hidden">
             {/* Modal Header */}
-            <div className="p-3 px-5 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm">
+            <div className="p-3 px-4 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50 shrink-0">
+              <div className="min-w-0">
+                <h3 className="font-bold text-slate-900 text-xs sm:text-sm truncate">
                   {isDetailMode ? `Detail Data Survey: ${detailSurveyId || ''} (${name})` : 'Form Survey Lapangan & Geotagging'}
                 </h3>
                 <p className="text-[11px] text-slate-500">
@@ -1495,16 +1702,14 @@ export const SurveyView: React.FC = () => {
                         <label className="block font-semibold text-slate-700 text-xs mb-1">
                           Daya Baru (VA) <span className="text-rose-500">*</span>
                         </label>
-                        <input
-                          type="text"
+                        <PowerTierSelect
                           value={dayaBaru}
-                          onChange={(e) => {
-                            const formatted = formatDayaInput(e.target.value);
-                            setDayaBaru(formatted);
-                            setDaya(formatted);
+                          onChange={(val) => {
+                            setDayaBaru(val);
+                            setDaya(val);
                           }}
-                          placeholder="Contoh: 1.300"
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition"
+                          placeholder="-- Pilih Tangga Daya Baru --"
+                          title="Pilih Tangga Daya Baru (PLN)"
                         />
                       </div>
 
@@ -1530,12 +1735,12 @@ export const SurveyView: React.FC = () => {
                         <label className="block font-semibold text-slate-700 text-xs mb-1">
                           Daya Lama (VA) <span className="text-[10px] text-slate-400 font-normal">(opsional jika perubahan daya)</span>
                         </label>
-                        <input
-                          type="text"
+                        <PowerTierSelect
                           value={dayaLama}
-                          onChange={(e) => setDayaLama(formatDayaInput(e.target.value))}
+                          onChange={setDayaLama}
                           placeholder="Kosongkan jika Pasang Baru"
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition"
+                          allowClear
+                          title="Pilih Tangga Daya Lama (Opsional)"
                         />
                       </div>
 
@@ -1553,6 +1758,62 @@ export const SurveyView: React.FC = () => {
                         />
                       </div>
                     </div>
+
+                    {/* Rekomendasi Otomatis Pembatas Daya, APP & Faktor Kali */}
+                    {(() => {
+                      const dayaVA = parseDayaVA(dayaBaru);
+                      const spec = lookupPowerLimiterSpec(dayaVA);
+                      if (!spec) return null;
+                      const { entry, isExactMatch } = spec;
+                      return (
+                        <div
+                          className={`mx-3.5 mb-3.5 p-3 rounded-xl border text-xs ${
+                            entry.deprecated
+                              ? 'bg-rose-50 border-rose-300 text-rose-900'
+                              : 'bg-sky-50/70 border-sky-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <span className="font-bold text-[11.5px] flex items-center gap-1.5">
+                              <Zap className={`w-3.5 h-3.5 ${entry.deprecated ? 'text-rose-600' : 'text-sky-600'}`} />
+                              Spesifikasi Pembatas Daya &amp; APP ({entry.groupLabel})
+                            </span>
+                            {!isExactMatch && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                                Acuan daya terdekat: {entry.dayaLabel}
+                              </span>
+                            )}
+                          </div>
+
+                          {entry.deprecated && (
+                            <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 font-bold text-[11px]">
+                              ⚠ {entry.note || 'Daya 1P 7.700 VA sudah tidak digunakan lagi.'}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                            <div className="bg-white/90 rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                              <div className="text-[10px] text-slate-400 font-medium">Pembatas Daya</div>
+                              <div className="font-bold text-slate-900">{entry.breakerLabel}</div>
+                            </div>
+                            <div className="bg-white/90 rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                              <div className="text-[10px] text-slate-400 font-medium">kWh Meter</div>
+                              <div className="font-bold text-slate-900">{entry.kwhMeter}</div>
+                            </div>
+                            <div className="bg-white/90 rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                              <div className="text-[10px] text-slate-400 font-medium">CT / PT</div>
+                              <div className="font-bold text-slate-900">
+                                {entry.ctRatio ? `${entry.ctRatio}${entry.ptRatio ? ` • PT ${entry.ptRatio}` : ''}` : 'Langsung (Tanpa CT)'}
+                              </div>
+                            </div>
+                            <div className="bg-white/90 rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                              <div className="text-[10px] text-slate-400 font-medium">Faktor Kali</div>
+                              <div className="font-bold text-slate-900 font-mono">{entry.faktorKali.toLocaleString('id-ID')}x</div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
@@ -1968,23 +2229,32 @@ export const SurveyView: React.FC = () => {
                                     {/* 1. Input Tiang */}
                                     <td className="py-3 px-3">
                                       <select
-                                        value={p.poleType || '12/200'}
+                                        value={p.poleType ?? ''}
                                         onChange={(e) => {
                                           const val = e.target.value;
                                           const updated = [...tmPoles];
                                           updated[idx].poleType = val;
+                                          updated[idx].std = val && val !== 'Tanpa Tiang' ? `Tiang ${val}` : '';
                                           // Logika otomatis PLN: Tanpa Tiang = Tiang Existing, Ukuran Tiang = Rencana Baru
                                           updated[idx].poleStatus = val === 'Tanpa Tiang' ? 'EXISTING' : 'RENCANA';
                                           setTmPoles(updated);
                                         }}
-                                        className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                                        className={`w-full p-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium ${
+                                          !p.poleType ? 'text-slate-400' : 'text-slate-900'
+                                        }`}
                                       >
+                                        <option value="">— Pilih Tiang —</option>
                                         <option value="Tanpa Tiang">— Tanpa Tiang (Tiang Eksisting / Tidak Tambah Tiang) —</option>
                                         <optgroup label="Tiang Beton TM (Standar Konstruksi)">
                                           {(constructionRules?.jtm?.tiangList || ['12/200', '12/350']).map((t) => (
                                             <option key={t} value={t}>{t}</option>
                                           ))}
                                         </optgroup>
+                                        {p.poleType &&
+                                          p.poleType !== 'Tanpa Tiang' &&
+                                          !(constructionRules?.jtm?.tiangList || ['12/200', '12/350']).includes(p.poleType) && (
+                                            <option value={p.poleType}>{p.poleType}</option>
+                                          )}
                                       </select>
                                       {p.poleType === 'Tanpa Tiang' && countAutoMatrixPoles(p) === 0 && (
                                         <span className="text-[10px] text-slate-700 bg-slate-100 px-2 py-0.5 rounded font-medium mt-1 inline-block border border-slate-300">
@@ -2003,7 +2273,7 @@ export const SurveyView: React.FC = () => {
                                     {/* 2. Input Konstruksi TM */}
                                     <td className="py-3 px-3">
                                       <select
-                                        value={p.tmConstruction || 'TM - 1B'}
+                                        value={p.tmConstruction ?? ''}
                                         onChange={(e) => {
                                           const nextConst = e.target.value;
                                           const prevIsNonLine = NON_LINE_TM_CONSTRUCTIONS.has(normalizeConstKey(p.tmConstruction));
@@ -2015,20 +2285,24 @@ export const SurveyView: React.FC = () => {
                                           };
                                           if (nextIsNonLine) {
                                             updated[idx].poleType = 'Tanpa Tiang';
+                                            updated[idx].std = '';
                                             updated[idx].poleStatus = 'EXISTING';
                                             updated[idx].conductorLength = 0;
                                             updated[idx].a3cs = '0 m';
                                           } else if (prevIsNonLine) {
-                                            updated[idx].poleType = '12/200';
+                                            updated[idx].poleType = '';
+                                            updated[idx].std = '';
                                             updated[idx].poleStatus = 'RENCANA';
-                                            updated[idx].conductorLength = 50;
-                                            updated[idx].a3cs = '50 m';
+                                            updated[idx].conductorLength = undefined;
+                                            updated[idx].a3cs = '';
                                           }
                                           setTmPoles(updated);
                                         }}
-                                        className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                                        className={`w-full p-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium ${
+                                          !p.tmConstruction ? 'text-slate-400' : 'text-slate-900'
+                                        }`}
                                       >
-                                        <option value="">Pilih Konstruksi TM</option>
+                                        <option value="">— Pilih Konstruksi TM —</option>
                                         {(constructionRules?.jtm?.konstruksiList || [
                                           'TM - 1B', 'TM - 2B', 'TM - 3B', 'TM - 4B', 'TM - 5B', 'TM - 6B',
                                           'TM - 7B', 'TM - 8B', 'TM - 9B', 'TM - 10B', 'TM - 11B', 'TM - 12B',
@@ -2040,6 +2314,10 @@ export const SurveyView: React.FC = () => {
                                         ]).map((k) => (
                                           <option key={k} value={k}>{k}</option>
                                         ))}
+                                        {p.tmConstruction &&
+                                          !(constructionRules?.jtm?.konstruksiList || []).includes(p.tmConstruction) && (
+                                            <option value={p.tmConstruction}>{p.tmConstruction}</option>
+                                          )}
                                       </select>
                                     </td>
 
@@ -2049,16 +2327,28 @@ export const SurveyView: React.FC = () => {
                                         <input
                                           type="number"
                                           min="0"
-                                          value={p.conductorLength ?? (p.a3cs ? parseFloat(p.a3cs) : 50)}
+                                          value={
+                                            p.conductorLength !== undefined
+                                              ? p.conductorLength
+                                              : p.a3cs && !/x/i.test(p.a3cs)
+                                              ? parseFloat(p.a3cs) || ''
+                                              : ''
+                                          }
                                           onChange={(e) => {
-                                            const val = parseFloat(e.target.value) || 0;
+                                            const raw = e.target.value;
                                             const updated = [...tmPoles];
-                                            updated[idx].conductorLength = val;
-                                            updated[idx].a3cs = `${val} m`;
+                                            if (raw === '') {
+                                              updated[idx].conductorLength = undefined;
+                                              updated[idx].a3cs = '';
+                                            } else {
+                                              const val = Math.max(0, parseFloat(raw) || 0);
+                                              updated[idx].conductorLength = val;
+                                              updated[idx].a3cs = `${val} m`;
+                                            }
                                             setTmPoles(updated);
                                           }}
-                                          className="w-full p-2 pr-7 border border-slate-200 rounded-xl text-xs text-center font-mono font-bold text-blue-700 bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-                                          placeholder="50"
+                                          className="w-full p-2 pr-7 border border-slate-200 rounded-xl text-xs text-center font-mono font-bold text-blue-700 bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition placeholder:font-normal placeholder:text-slate-400"
+                                          placeholder="0"
                                         />
                                         <span className="absolute right-2.5 text-[11px] font-bold text-slate-400 pointer-events-none">m</span>
                                       </div>
@@ -2299,32 +2589,30 @@ export const SurveyView: React.FC = () => {
                         onClick={() => {
                           const existingTrIds = new Set(trPoles.map((p) => p.id));
                           const newTrPoles: PoleData[] = tmPoles
-                            .filter((tm, tIdx) => {
-                              const tmLabel = tm.id || `TM ${tIdx + 1}`;
-                              return !existingTrIds.has(`TR (${tmLabel})`);
+                            .map((tm, origIdx) => ({ tm, tmLabel: tm.id || `TM ${origIdx + 1}` }))
+                            .filter(({ tm, tmLabel }) => {
+                              const isNonLine = NON_LINE_TM_CONSTRUCTIONS.has(normalizeConstKey(tm.tmConstruction));
+                              return !isNonLine && !existingTrIds.has(`TR (${tmLabel})`);
                             })
-                            .map((tm, tIdx) => {
-                              const tmLabel = tm.id || `TM ${tIdx + 1}`;
-                              return {
-                                id: `TR (${tmLabel})`,
-                                name: `Tiang TR Terusan ${tmLabel}`,
-                                std: 'Underbuilt TM',
-                                networkType: 'JTR',
-                                poleStatus: tm.poleStatus || 'RENCANA',
-                                poleType: `Terusan ${tmLabel}`,
-                                trConstruction: 'TR - 1B',
-                                lvTwisted: '45 m',
-                                conductorLength: 45,
-                                qty: 1,
-                                coordStr: tm.coordStr || '',
-                                lat: tm.lat,
-                                lng: tm.lng,
-                                note: `Terusan underbuilt dari ${tmLabel}`,
-                                photo: tm.photo || '',
-                              };
-                            });
+                            .map(({ tm, tmLabel }) => ({
+                              id: `TR (${tmLabel})`,
+                              name: `Tiang TR Terusan ${tmLabel}`,
+                              std: 'Underbuilt TM',
+                              networkType: 'JTR' as const,
+                              poleStatus: tm.poleStatus || 'RENCANA',
+                              poleType: `Terusan ${tmLabel}`,
+                              trConstruction: '',
+                              lvTwisted: tm.conductorLength !== undefined ? `${tm.conductorLength} m` : '',
+                              conductorLength: tm.conductorLength,
+                              qty: 1,
+                              coordStr: tm.coordStr || '',
+                              lat: tm.lat,
+                              lng: tm.lng,
+                              note: `Terusan underbuilt dari ${tmLabel}`,
+                              photo: tm.photo || '',
+                            }));
                           if (newTrPoles.length === 0) {
-                            showToast('ℹ️ Semua tiang JTM sudah disalin ke JTR.');
+                            showToast('ℹ️ Semua tiang jalur JTM sudah disalin ke JTR.');
                             return;
                           }
                           setTrPoles((prev) => [...prev, ...newTrPoles]);
@@ -2358,11 +2646,17 @@ export const SurveyView: React.FC = () => {
                                 {/* 1. Input Tiang */}
                                 <td className="py-3 px-3">
                                   <select
-                                    value={p.poleType || '9/200'}
+                                    value={p.poleType ?? ''}
                                     onChange={(e) => {
                                       const val = e.target.value;
                                       const updated = [...trPoles];
                                       updated[idx].poleType = val;
+                                      updated[idx].std =
+                                        val.startsWith('Terusan ')
+                                          ? 'Underbuilt TM'
+                                          : val && val !== 'Tanpa Tiang'
+                                          ? `Tiang ${val}`
+                                          : '';
 
                                       // Logika otomatis PLN: Tanpa Tiang = Tiang Existing, Ukuran Tiang = Rencana Baru
                                       updated[idx].poleStatus = val === 'Tanpa Tiang' ? 'EXISTING' : 'RENCANA';
@@ -2380,8 +2674,11 @@ export const SurveyView: React.FC = () => {
                                       }
                                       setTrPoles(updated);
                                     }}
-                                    className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium"
+                                    className={`w-full p-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium ${
+                                      !p.poleType ? 'text-slate-400' : 'text-slate-900'
+                                    }`}
                                   >
+                                    <option value="">— Pilih Tiang —</option>
                                     <option value="Tanpa Tiang">— Tanpa Tiang (Tiang Eksisting / Tidak Tambah Tiang) —</option>
 
                                     {tmPoles.length > 0 && (
@@ -2391,7 +2688,7 @@ export const SurveyView: React.FC = () => {
                                           const tmVal = `Terusan ${tmLabel}`;
                                           return (
                                             <option key={tIdx} value={tmVal}>
-                                              Gunakan Tiang {tmLabel} ({tm.poleType === 'Tanpa Tiang' ? 'Eksisting' : tm.poleType || '12/200'})
+                                              Gunakan Tiang {tmLabel} ({tm.poleType === 'Tanpa Tiang' ? 'Eksisting' : tm.poleType || 'Belum dipilih'})
                                             </option>
                                           );
                                         })}
@@ -2403,6 +2700,12 @@ export const SurveyView: React.FC = () => {
                                         <option key={t} value={t}>{t}</option>
                                       ))}
                                     </optgroup>
+                                    {p.poleType &&
+                                      p.poleType !== 'Tanpa Tiang' &&
+                                      !p.poleType.startsWith('Terusan ') &&
+                                      !(constructionRules?.jtr?.tiangList || ['9/200', '9/350']).includes(p.poleType) && (
+                                        <option value={p.poleType}>{p.poleType}</option>
+                                      )}
                                   </select>
                                   {p.poleType?.startsWith('Terusan') && (
                                     <span className="text-[10px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded font-medium inline-block border border-blue-200 mt-1">
@@ -2419,7 +2722,7 @@ export const SurveyView: React.FC = () => {
                                 {/* 2. Input Konstruksi TR */}
                                 <td className="py-3 px-3">
                                   <select
-                                    value={p.trConstruction || 'TR - 1B'}
+                                    value={p.trConstruction ?? ''}
                                     onChange={(e) => {
                                       const nextConst = e.target.value;
                                       const prevIsNonLine = NON_LINE_TR_CONSTRUCTIONS.has(normalizeConstKey(p.trConstruction));
@@ -2431,20 +2734,24 @@ export const SurveyView: React.FC = () => {
                                       };
                                       if (nextIsNonLine) {
                                         updated[idx].poleType = 'Tanpa Tiang';
+                                        updated[idx].std = '';
                                         updated[idx].poleStatus = 'EXISTING';
                                         updated[idx].conductorLength = 0;
                                         updated[idx].lvTwisted = '0 m';
                                       } else if (prevIsNonLine) {
-                                        updated[idx].poleType = '9/200';
+                                        updated[idx].poleType = '';
+                                        updated[idx].std = '';
                                         updated[idx].poleStatus = 'RENCANA';
-                                        updated[idx].conductorLength = 45;
-                                        updated[idx].lvTwisted = '45 m';
+                                        updated[idx].conductorLength = undefined;
+                                        updated[idx].lvTwisted = '';
                                       }
                                       setTrPoles(updated);
                                     }}
-                                    className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium"
+                                    className={`w-full p-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium ${
+                                      !p.trConstruction ? 'text-slate-400' : 'text-slate-900'
+                                    }`}
                                   >
-                                    <option value="">Pilih Konstruksi TR</option>
+                                    <option value="">— Pilih Konstruksi TR —</option>
                                     {(constructionRules?.jtr?.konstruksiList || [
                                       'TR - 1B', 'TR - 2B', 'TR - 3B', 'TR - 4B', 'TR - 5B', 'TR - 6B', 'TR - 7B',
                                       'TR - 8B', 'TR - 9B', 'TR - 10B AWAL', 'TR - 10 B AKHIR', 'TR - 11B', 'PEMBUMIAN TR', 'STAY SET TR'
@@ -2463,16 +2770,28 @@ export const SurveyView: React.FC = () => {
                                     <input
                                       type="number"
                                       min="0"
-                                      value={p.conductorLength ?? (p.lvTwisted ? parseFloat(p.lvTwisted) : 45)}
+                                      value={
+                                        p.conductorLength !== undefined
+                                          ? p.conductorLength
+                                          : p.lvTwisted && !/x/i.test(p.lvTwisted)
+                                          ? parseFloat(p.lvTwisted) || ''
+                                          : ''
+                                      }
                                       onChange={(e) => {
-                                        const val = parseFloat(e.target.value) || 0;
+                                        const raw = e.target.value;
                                         const updated = [...trPoles];
-                                        updated[idx].conductorLength = val;
-                                        updated[idx].lvTwisted = `${val} m`;
+                                        if (raw === '') {
+                                          updated[idx].conductorLength = undefined;
+                                          updated[idx].lvTwisted = '';
+                                        } else {
+                                          const val = Math.max(0, parseFloat(raw) || 0);
+                                          updated[idx].conductorLength = val;
+                                          updated[idx].lvTwisted = `${val} m`;
+                                        }
                                         setTrPoles(updated);
                                       }}
-                                      className="w-full p-2 pr-7 border border-slate-200 rounded-xl text-xs text-center font-mono font-bold text-emerald-700 bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
-                                      placeholder="45"
+                                      className="w-full p-2 pr-7 border border-slate-200 rounded-xl text-xs text-center font-mono font-bold text-emerald-700 bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition placeholder:font-normal placeholder:text-slate-400"
+                                      placeholder="0"
                                     />
                                     <span className="absolute right-2.5 text-[11px] font-bold text-slate-400 pointer-events-none">m</span>
                                   </div>
@@ -2737,8 +3056,8 @@ export const SurveyView: React.FC = () => {
                         jenisPekerjaanGardu && jenisPekerjaanGardu,
                       ].filter(Boolean).join(' • '),
                       paket2: [
-                        parseDayaVA(dayaBaru || daya) >= 53000 && `Daya Baru ${formatDaya(dayaBaru || daya)} ≥ 53.000 VA`,
-                        parseDayaVA(dayaLama) >= 53000 && `Daya Lama ${formatDaya(dayaLama)} ≥ 53.000 VA`,
+                        parseDayaVA(dayaBaru || daya) >= 53000 && parseDayaVA(dayaBaru || daya) <= 197000 && `Daya Baru ${formatDaya(dayaBaru || daya)} (53–197 kVA)`,
+                        parseDayaVA(dayaLama) >= 53000 && parseDayaVA(dayaLama) <= 197000 && `Daya Lama ${formatDaya(dayaLama)} (53–197 kVA)`,
                         effectivePerluasan.jtr && `Perluasan ${effectivePerluasan.jtr}`,
                         !effectivePerluasan.jtr && trPoles.length > 0 && `${trPoles.length} item konstruksi JTR`,
                       ].filter(Boolean).join(' • '),
@@ -2815,7 +3134,7 @@ export const SurveyView: React.FC = () => {
                             {allPoles.map((p) => (
                               <tr key={p.id} className="divide-x divide-slate-200 hover:bg-slate-50/60 transition">
                                 <td className="p-2.5">
-                                  <div className="font-semibold text-slate-800">{p.poleType || 'Tiang Beton 11m'}</div>
+                                  <div className="font-semibold text-slate-800">{p.poleType || '— Belum dipilih —'}</div>
                                   <span className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold ${
                                     ((p.networkType || 'JTM') === 'JTM' || p.networkType === 'SUTM') ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'
                                   }`}>
@@ -2825,19 +3144,19 @@ export const SurveyView: React.FC = () => {
                                 <td className="p-2.5">
                                   {((p.networkType || 'JTM') === 'JTM' || p.networkType === 'SUTM') ? (
                                     <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-800 font-bold border border-purple-200 text-[10px]">
-                                      TM: {p.tmConstruction || 'TM - 1B'}
+                                      TM: {p.tmConstruction || '—'}
                                     </span>
                                   ) : (
                                     <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 text-[10px]">
-                                      TR: {p.trConstruction || 'TR - 1B'}
+                                      TR: {p.trConstruction || '—'}
                                     </span>
                                   )}
                                 </td>
                                 <td className="p-2.5 font-mono font-bold text-slate-800">
                                   {((p.networkType || 'JTM') === 'JTM' || p.networkType === 'SUTM') ? (
-                                    <span className="text-blue-700">{p.conductorLength !== undefined ? `${p.conductorLength} m` : (p.a3cs || '50 m')}</span>
+                                    <span className="text-blue-700">{p.conductorLength !== undefined ? `${p.conductorLength} m` : (p.a3cs || '0 m')}</span>
                                   ) : (
-                                    <span className="text-emerald-700">{p.conductorLength !== undefined ? `${p.conductorLength} m` : (p.lvTwisted || '45 m')}</span>
+                                    <span className="text-emerald-700">{p.conductorLength !== undefined ? `${p.conductorLength} m` : (p.lvTwisted || '0 m')}</span>
                                   )}
                                 </td>
                                 <td className="p-2.5 font-mono text-[11px]">
@@ -2893,12 +3212,12 @@ export const SurveyView: React.FC = () => {
 
 
             {/* Modal Footer Actions */}
-            <div className="p-4 px-6 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+            <div className="p-3 sm:p-4 sm:px-6 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               {step > 1 ? (
                 <button
                   type="button"
                   onClick={() => setStep((step - 1) as typeof step)}
-                  className="px-4 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 sm:px-4 py-2.5 sm:py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Sebelumnya
                 </button>
@@ -2906,7 +3225,7 @@ export const SurveyView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 sm:px-4 py-2.5 sm:py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <X className="w-3.5 h-3.5" /> Tutup
                 </button>
@@ -2918,27 +3237,30 @@ export const SurveyView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setStep((step + 1) as typeof step)}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  className="px-4 py-2.5 sm:py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >
-                  Lanjut Tahap Berikutnya <ArrowRight className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Lanjut Tahap Berikutnya</span>
+                  <span className="sm:hidden">Lanjut</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               ) : isDetailMode ? (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => handleOpenDraftRab()}
-                    className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    className="px-3 sm:px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
                     title="Buka Dokumen Rincian Anggaran Biaya (RAB) lengkap dalam mode Baca (Read-Only)"
                   >
                     <Eye className="w-4 h-4 text-blue-600" />
-                    <span>Lihat Detail RAB (Read-Only)</span>
+                    <span className="hidden sm:inline">Lihat Detail RAB (Read-Only)</span>
+                    <span className="sm:hidden">Detail RAB</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
-                    className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer"
+                    className="px-4 sm:px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 sm:gap-2 shadow-md cursor-pointer"
                   >
-                    <X className="w-4 h-4" /> Tutup Detail
+                    <X className="w-4 h-4" /> Tutup
                   </button>
                 </div>
               ) : (
@@ -2946,18 +3268,21 @@ export const SurveyView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleOpenDraftRab()}
-                    className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    className="px-3 sm:px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
                     title="Pratinjau Dokumen RAB resmi PLN (Read-Only) sebelum menyimpan data survey"
                   >
                     <Eye className="w-4 h-4 text-blue-600" />
-                    <span>Lihat Detail RAB (Read-Only)</span>
+                    <span className="hidden sm:inline">Lihat Detail RAB (Read-Only)</span>
+                    <span className="sm:hidden">RAB</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleSaveSurvey}
-                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer"
+                    className="px-4 sm:px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 sm:gap-2 shadow-md cursor-pointer"
                   >
-                    <Check className="w-4 h-4" /> Simpan Survey Lapangan
+                    <Check className="w-4 h-4" />
+                    <span className="hidden sm:inline">Simpan Survey Lapangan</span>
+                    <span className="sm:hidden">Simpan Survey</span>
                   </button>
                 </div>
               )}

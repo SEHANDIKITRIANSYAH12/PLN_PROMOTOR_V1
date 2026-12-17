@@ -6,7 +6,7 @@ import type {
   SurveyRecord, DaftungRecord, WorkOrderRecord, VendorRecord, SupervisorRecord,
   ContractRecord, MaterialContractRecord, StockMaterial, AuditRecord,
   ReservationTransaction, VendorPickupTransaction, SweepingRecord,
-  StandardConstructionRules, PenyulangRecord, UlpRecord,
+  StandardConstructionRules, PenyulangRecord, UlpRecord, KhsCatalogOverrideRecord,
 } from '@/types';
 
 // ============================================================================
@@ -85,7 +85,7 @@ const WORK_ORDER_SCALAR_KEYS = [
   'pengawasRealizationVerifiedBy', 'pengawasRealizationNotes',
   'suratJalanNumber', 'suratJalanNumberNonStock', 'suratJalanPhoto', 'suratJalanDate',
   'sjVerificationStatus', 'sjVerifiedAt', 'sjVerifiedBy', 'sjVerificationNotes',
-  'slipReturNumber', 'slipReturDate', 'returStatus', 'returApprovedAt', 'returApprovedBy',
+  'slipReturNumber', 'slipReturDate', 'returGiNumber', 'returStatus', 'returApprovedAt', 'returApprovedBy',
   'returRejectedAt', 'returRejectedBy', 'returRejectionReason', 'returNotes',
   'approverName', 'approverRole', 'approverSignature',
   'creatorName', 'creatorRole', 'creatorSignature', 'catatan',
@@ -98,9 +98,10 @@ const WORK_ORDER_SCALAR_KEYS = [
 const WO_MATERIAL_SCALAR_KEYS = [
   'material', 'qtyReksis', 'qtyAllocated', 'qtyReserved', 'qtyReservedSap',
   'qtyReservedNonSap', 'qtyTaken', 'qtyTakenSap', 'qtyTakenNonSap', 'isTaken',
-  'takenAt', 'qtyInstalled', 'qtyReturned', 'isVerified', 'verificationNote',
+  'takenAt', 'qtyInstalled', 'qtyReturned', 'qtyReturnedAccepted', 'returConditionNote',
+  'isVerified', 'verificationNote',
   'unit', 'kategori', 'hargaSatuan', 'kode', 'isReplaced', 'originalMaterialName',
-  'isHold', 'holdReason', 'vendorNotes', 'stockType',
+  'replacementReason', 'isHold', 'holdReason', 'vendorNotes', 'stockType',
 ] as const;
 
 const WO_JASA_SCALAR_KEYS = [
@@ -112,6 +113,72 @@ const WO_JASA_SCALAR_KEYS = [
 const STOCK_SCALAR_KEYS = [
   'code', 'name', 'category', 'qtyFisik', 'qtySap', 'qtyMrwi',
   'qtyAlokasi', 'qtySisa', 'unit', 'status', 'lastUpdatedAt',
+] as const;
+
+const RESERVATION_TX_SCALAR_KEYS = [
+  'id', 'woId', 'noWorkOrder', 'date', 'supervisorName', 'vendorName',
+  'customerName', 'category', 'reservationNumberStock', 'reservationNumberNonStock', 'notes',
+] as const;
+
+const PICKUP_TX_SCALAR_KEYS = [
+  'id', 'woId', 'noWorkOrder', 'date', 'vendorName', 'supervisorName',
+  'customerName', 'suratJalanNumber', 'reservationNumber', 'giNumber',
+  'notes', 'status', 'verifiedAt', 'verifiedBy', 'verificationNotes',
+] as const;
+
+const VENDOR_SCALAR_KEYS = [
+  'id', 'name', 'director', 'address', 'npwp', 'phone', 'email',
+  'validFrom', 'validTo', 'status', 'bankAccount', 'paketType',
+] as const;
+
+const CONTRACT_SCALAR_KEYS = [
+  'id', 'spkNumber', 'title', 'vendorId', 'vendorName', 'jenisPekerjaan',
+  'tipePengadaan', 'nilaiKontrak', 'totalPagu', 'usedPagu', 'sisaPagu',
+  'validFrom', 'validTo', 'nomorAmandemen', 'amandemenWaktu',
+  'supervisorId', 'supervisorName', 'supervisorRole', 'status', 'createdAt', 'paketType',
+] as const;
+
+const MATERIAL_CONTRACT_SCALAR_KEYS = [
+  'id', 'notaDinas', 'tanggalNotaDinas', 'judulPengadaan', 'nilaiRabNodin',
+  'nomorSpk', 'namaVendor', 'nilaiSpk', 'validFrom', 'validTo', 'status', 'keterangan',
+] as const;
+
+const MATERIAL_CONTRACT_ITEM_SCALAR_KEYS = [
+  'id', 'kode', 'deskripsi', 'satuan', 'volume', 'hargaSatuan', 'totalHarga', 'keterangan',
+] as const;
+
+const SUPERVISOR_SCALAR_KEYS = [
+  'id', 'name', 'role', 'category', 'unit', 'nip', 'phone', 'status',
+] as const;
+
+const PENYULANG_SCALAR_KEYS = [
+  'id', 'kode', 'name', 'garduInduk', 'ulp', 'status',
+] as const;
+
+const ULP_SCALAR_KEYS = [
+  'id', 'code', 'name', 'address', 'manager', 'status',
+] as const;
+
+const SWEEPING_SCALAR_KEYS = [
+  'id', 'nomorSweeping', 'namaPekerjaan', 'noSpk', 'tanggal', 'lokasi',
+  'pelaksana', 'status', 'createdAt', 'catatan',
+  'ttdVendorName', 'ttdVendorSignature',
+  'ttdPengawasName', 'ttdPengawasSignature',
+  'ttdGudangName', 'ttdGudangSignature',
+  'ttdAsmanName', 'ttdAsmanSignature',
+  'verifiedAt', 'approvedAt',
+  'rejectionReason', 'rejectedBy', 'rejectedAt',
+] as const;
+
+const SWEEPING_ITEM_SCALAR_KEYS = [
+  'id', 'kode', 'material', 'volPengambilan', 'satPengambilan', 'noTug9',
+  'sjNumber', 'ketPengambilan', 'volTerpasang', 'satTerpasang', 'ketTerpasang',
+  'volDikembalikan', 'satDikembalikan', 'noTug10', 'ketDikembalikan',
+] as const;
+
+const KHS_OVERRIDE_SCALAR_KEYS = [
+  'id', 'paket', 'section', 'subSection', 'no', 'kode', 'desc', 'sat',
+  'hargaSatuan', 'keterangan', 'tahunBerlaku', 'updatedBy', 'updatedAt',
 ] as const;
 
 /** Kolom Json tidak boleh menerima null; biarkan default kolom yang bekerja. */
@@ -246,11 +313,21 @@ async function readWorkOrders(tx: Tx) {
     },
     orderBy: { sysIdx: 'asc' },
   });
-  return rows.map((r) => ({
-    ...hydrate(drop(r, [...SYS_KEYS, 'materials', 'jasaItems'])),
-    materials: r.materials.map((m) => hydrate(drop(m, ['woId', 'idx']))),
-    jasaItems: r.jasaItems.map((j) => hydrate(drop(j, ['woId', 'idx']))),
-  }));
+  return rows.map((r) => {
+    const hydrated = hydrate(drop(r, [...SYS_KEYS, 'materials', 'jasaItems'])) as Record<string, unknown>;
+    if (
+      Array.isArray(hydrated.pendingJasaItems) &&
+      hydrated.pendingJasaItems.length === 0 &&
+      hydrated.progressStatus !== 'MENUNGGU_VERIFIKASI_PROGRESS'
+    ) {
+      delete hydrated.pendingJasaItems;
+    }
+    return {
+      ...hydrated,
+      materials: r.materials.map((m) => hydrate(drop(m, ['woId', 'idx']))),
+      jasaItems: r.jasaItems.map((j) => hydrate(drop(j, ['woId', 'idx']))),
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +337,11 @@ async function writeReservationTx(tx: Tx, rows: ReservationTransaction[]) {
   await tx.reservationTransaction.deleteMany();
   if (rows.length === 0) return;
   await tx.reservationTransaction.createMany({
-    data: rows.map((r, i) => ({ ...drop(r, ['items']), items: json(r.items ?? []), sysIdx: i })),
+    data: rows.map((r, i) => ({
+      ...(pick(r, RESERVATION_TX_SCALAR_KEYS) as unknown as Prisma.ReservationTransactionCreateManyInput),
+      items: json(r.items ?? []),
+      sysIdx: i,
+    })),
   });
 }
 
@@ -273,7 +354,7 @@ async function writePickupTx(tx: Tx, rows: VendorPickupTransaction[]) {
   if (rows.length === 0) return;
   await tx.vendorPickupTransaction.createMany({
     data: rows.map((r, i) => ({
-      ...drop(r, ['items', 'suratJalanPhotos']),
+      ...(pick(r, PICKUP_TX_SCALAR_KEYS) as unknown as Prisma.VendorPickupTransactionCreateManyInput),
       items: json(r.items ?? []),
       suratJalanPhotos: r.suratJalanPhotos ?? [],
       sysIdx: i,
@@ -292,7 +373,11 @@ async function writeVendors(tx: Tx, rows: VendorRecord[]) {
   await tx.vendor.deleteMany();
   if (rows.length === 0) return;
   await tx.vendor.createMany({
-    data: rows.map((r, i) => ({ ...drop(r, ['jenisPekerjaan']), jenisPekerjaan: r.jenisPekerjaan ?? [], sysIdx: i })),
+    data: rows.map((r, i) => ({
+      ...(pick(r, VENDOR_SCALAR_KEYS) as unknown as Prisma.VendorCreateManyInput),
+      jenisPekerjaan: r.jenisPekerjaan ?? [],
+      sysIdx: i,
+    })),
   });
 }
 
@@ -303,7 +388,10 @@ async function writeContracts(tx: Tx, rows: ContractRecord[]) {
   await tx.contract.deleteMany();
   if (rows.length === 0) return;
   await tx.contract.createMany({
-    data: rows.map((r, i) => ({ ...drop(r, []), sysIdx: i })),
+    data: rows.map((r, i) => ({
+      ...(pick(r, CONTRACT_SCALAR_KEYS) as unknown as Prisma.ContractCreateManyInput),
+      sysIdx: i,
+    })),
   });
 }
 
@@ -316,10 +404,13 @@ async function writeMaterialContracts(tx: Tx, rows: MaterialContractRecord[]) {
     const r = rows[i];
     await tx.materialContract.create({
       data: {
-        ...drop(r, ['rincianMaterial']),
+        ...(pick(r, MATERIAL_CONTRACT_SCALAR_KEYS) as unknown as Prisma.MaterialContractCreateInput),
         sysIdx: i,
         rincian: {
-          create: (r.rincianMaterial ?? []).map((m, idx) => ({ ...drop(m, []), idx })),
+          create: (r.rincianMaterial ?? []).map((m, idx) => ({
+            ...(pick(m, MATERIAL_CONTRACT_ITEM_SCALAR_KEYS) as unknown as Prisma.MaterialContractItemCreateWithoutKontrakInput),
+            idx,
+          })),
         },
       },
     });
@@ -341,7 +432,10 @@ async function writeSupervisors(tx: Tx, rows: SupervisorRecord[]) {
   await tx.supervisor.deleteMany();
   if (rows.length === 0) return;
   await tx.supervisor.createMany({
-    data: rows.map((r, i) => ({ ...drop(r, []), sysIdx: i })),
+    data: rows.map((r, i) => ({
+      ...(pick(r, SUPERVISOR_SCALAR_KEYS) as unknown as Prisma.SupervisorCreateManyInput),
+      sysIdx: i,
+    })),
   });
 }
 
@@ -352,7 +446,10 @@ async function writePenyulangs(tx: Tx, rows: PenyulangRecord[]) {
   await tx.penyulang.deleteMany();
   if (rows.length === 0) return;
   await tx.penyulang.createMany({
-    data: rows.map((r, i) => ({ ...drop(r, []), sysIdx: i })),
+    data: rows.map((r, i) => ({
+      ...(pick(r, PENYULANG_SCALAR_KEYS) as unknown as Prisma.PenyulangCreateManyInput),
+      sysIdx: i,
+    })),
   });
 }
 
@@ -363,7 +460,10 @@ async function writeUlps(tx: Tx, rows: UlpRecord[]) {
   await tx.ulp.deleteMany();
   if (rows.length === 0) return;
   await tx.ulp.createMany({
-    data: rows.map((r, i) => ({ ...drop(r, []), sysIdx: i })),
+    data: rows.map((r, i) => ({
+      ...(pick(r, ULP_SCALAR_KEYS) as unknown as Prisma.UlpCreateManyInput),
+      sysIdx: i,
+    })),
   });
 }
 
@@ -394,10 +494,15 @@ async function writeSweepings(tx: Tx, rows: SweepingRecord[]) {
     const r = rows[i];
     await tx.sweeping.create({
       data: {
-        ...drop(r, ['items', 'woIds']),
+        ...(pick(r, SWEEPING_SCALAR_KEYS) as unknown as Prisma.SweepingCreateInput),
         woIds: r.woIds ?? [],
         sysIdx: i,
-        items: { create: (r.items ?? []).map((m, idx) => ({ ...drop(m, []), idx })) },
+        items: {
+          create: (r.items ?? []).map((m, idx) => ({
+            ...(pick(m, SWEEPING_ITEM_SCALAR_KEYS) as unknown as Prisma.SweepingItemCreateWithoutSweepingInput),
+            idx,
+          })),
+        },
       },
     });
   }
@@ -479,6 +584,24 @@ async function readKhsPrices(tx: Tx) {
   return out;
 }
 
+async function writeKhsCatalogOverrides(tx: Tx, rows: KhsCatalogOverrideRecord[]) {
+  await tx.khsCatalogOverride.deleteMany();
+  if (rows.length === 0) return;
+  await tx.khsCatalogOverride.createMany({
+    data: rows.map((r, i) => ({
+      ...(pick(r, KHS_OVERRIDE_SCALAR_KEYS) as unknown as Prisma.KhsCatalogOverrideCreateManyInput),
+      isCustom: Boolean(r.isCustom),
+      isActive: r.isActive !== false,
+      sysIdx: i,
+    })),
+  });
+}
+
+const readKhsCatalogOverrides = (tx: Tx) =>
+  tx.khsCatalogOverride
+    .findMany({ orderBy: { sysIdx: 'asc' } })
+    .then((r) => r.map((x) => hydrate(drop(x, [...SYS_KEYS]))));
+
 async function writeMaterialCodeMap(tx: Tx, map: Record<string, string>) {
   await tx.materialCodeMapping.deleteMany();
   for (const [key, value] of Object.entries(map)) {
@@ -519,6 +642,7 @@ export const SLICE_SPECS: SliceSpec[] = [
   { key: 'audits', isMap: false, write: writeAudits as never, read: readAudits },
   { key: 'constructionRules', isMap: true, write: writeConstructionRules as never, read: readConstructionRules },
   { key: 'customKhsPrices', isMap: true, write: writeKhsPrices as never, read: readKhsPrices },
+  { key: 'khsCatalogOverrides', isMap: false, write: writeKhsCatalogOverrides as never, read: readKhsCatalogOverrides },
   { key: 'materialCodeMap', isMap: true, write: writeMaterialCodeMap as never, read: readMaterialCodeMap },
   { key: 'penyulangs', isMap: false, write: writePenyulangs as never, read: readPenyulangs },
   { key: 'ulps', isMap: false, write: writeUlps as never, read: readUlps },
@@ -535,4 +659,78 @@ export async function readAllState(tx: Tx): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const spec of SLICE_SPECS) out[spec.key] = await spec.read(tx);
   return out;
+}
+
+/** Baca hanya slice tertentu (dipakai auto-refresh ringan ketika versi berubah). */
+export async function readSelectedState(tx: Tx, slices: string[]): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const key of slices) {
+    const spec = findSlice(key);
+    if (spec) out[spec.key] = await spec.read(tx);
+  }
+  return out;
+}
+
+export interface SliceChangeEntry {
+  version: number;
+  keys: string[];
+  deletedKeys: string[];
+}
+
+export async function readAllVersions(tx: Tx): Promise<Record<string, number>> {
+  const rows = await tx.sliceMeta.findMany();
+  const map: Record<string, number> = {};
+  for (const key of SLICE_KEYS) map[key] = 1;
+  for (const r of rows) map[r.slice] = r.version;
+  return map;
+}
+
+export async function getSliceMeta(tx: Tx, slice: string) {
+  const row = await tx.sliceMeta.findUnique({ where: { slice } });
+  const recent = Array.isArray(row?.recentChanges)
+    ? (row.recentChanges as unknown as SliceChangeEntry[])
+    : [];
+  return {
+    version: row?.version ?? 1,
+    recentChanges: recent,
+    updatedBy: row?.updatedBy ?? null,
+  };
+}
+
+export async function bumpSliceMeta(
+  tx: Tx,
+  slice: string,
+  prevRecent: SliceChangeEntry[],
+  nextVersion: number,
+  keys: string[],
+  deletedKeys: string[],
+  updatedBy: string
+) {
+  const nextRecent = [...prevRecent, { version: nextVersion, keys, deletedKeys }].slice(-30);
+  await tx.sliceMeta.upsert({
+    where: { slice },
+    update: {
+      version: nextVersion,
+      recentChanges: nextRecent as unknown as Prisma.InputJsonValue,
+      updatedBy,
+    },
+    create: {
+      slice,
+      version: nextVersion,
+      recentChanges: nextRecent as unknown as Prisma.InputJsonValue,
+      updatedBy,
+    },
+  });
+}
+
+export async function bumpAllSliceVersions(tx: Tx, updatedBy: string) {
+  for (const key of SLICE_KEYS) {
+    const cur = await tx.sliceMeta.findUnique({ where: { slice: key } });
+    const nextVersion = (cur?.version ?? 1) + 1;
+    await tx.sliceMeta.upsert({
+      where: { slice: key },
+      update: { version: nextVersion, recentChanges: [], updatedBy },
+      create: { slice: key, version: nextVersion, recentChanges: [], updatedBy },
+    });
+  }
 }

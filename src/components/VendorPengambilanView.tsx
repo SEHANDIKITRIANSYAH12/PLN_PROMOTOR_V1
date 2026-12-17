@@ -33,9 +33,19 @@ import {
 import { usePromotorStore } from '@/store/usePromotorStore';
 import { WorkOrderRecord, WoJasaItem, WoMaterialItem } from '@/types';
 import { calculateRabFromSurvey } from '@/data/rabMasterData';
+import { calculateTiangRabFromSurvey } from '@/data/surveyRabCalculator';
 import { ModalRekapProgresJasa } from '@/components/ModalRekapProgresJasa';
 import { SweepingWoModal } from '@/components/SweepingWoModal';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
+import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
+import { Pagination } from '@/components/Pagination';
+import { uploadImageToServer, UploadCategory } from '@/lib/uploadClient';
+import {
+  computeAutoMaterialRealizationFromJasa,
+  getTug10JasaGateStatus,
+  isWoSelesaiOpsiA,
+  AutoMaterialRealizationRow,
+} from '@/lib/jasaToMaterialMapper';
 
 // Nomor Surat Jalan TUG-9 & Slip Retur TUG-10 baru (dipanggil hanya dari event handler).
 const generateSjNumber = () => `SJ-${String(Date.now()).slice(-5)}/GDG-PLN/${new Date().getFullYear()}`;
@@ -85,10 +95,10 @@ export const VendorPengambilanView: React.FC = () => {
     workOrders, 
     surveys,
     customKhsPrices,
+    khsCatalogOverrides,
     vendorConfirmMaterialTaken, 
     vendorSubmitRealization, 
     vendorSubmitProgress,
-    deleteWorkOrder,
     showToast,
     vendorPickupTransactions,
     currentUser,
@@ -99,6 +109,10 @@ export const VendorPengambilanView: React.FC = () => {
   const [filterVendor, setFilterVendor] = useState<string>('ALL');
   const [filterPackage, setFilterPackage] = useState<'ALL' | 'WO Paket 1' | 'WO Paket 2' | 'WO Tiang'>('ALL');
   const [activeTab, setActiveTab] = useState<'ALL' | 'SIAP_AMBIL' | 'VERIFIKASI_SJ' | 'PROGRES_JASA' | 'REALISASI' | 'SELESAI' | 'RIWAYAT_PENGAMBILAN'>('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [riwayatPage, setRiwayatPage] = useState(1);
+  const [riwayatPageSize, setRiwayatPageSize] = useState(10);
 
   // Modal 1: Lihat Kebutuhan Material WO
   const [selectedWoForDetail, setSelectedWoForDetail] = useState<WorkOrderRecord | null>(null);
@@ -116,16 +130,9 @@ export const VendorPengambilanView: React.FC = () => {
   const [vendorReceiptNote, setVendorReceiptNote] = useState('');
   const [fullscreenImage, setFullscreenImage] = useState<{ title: string; url: string } | null>(null);
 
-  // Modal 3: Konfirmasi Realisasi Terpasang & Retur (TUG-10)
+  // Modal 3: Konfirmasi Realisasi Terpasang & Retur (TUG-10) — Opsi 1 Full Auto-Lock
   const [realizationWo, setRealizationWo] = useState<WorkOrderRecord | null>(null);
-  const [realizationItems, setRealizationItems] = useState<{
-    material: string;
-    unit: string;
-    qtyTaken: number;
-    qtyInstalled: number;
-    qtyReturned: number;
-    notes: string;
-  }[]>([]);
+  const [realizationItems, setRealizationItems] = useState<AutoMaterialRealizationRow[]>([]);
   const [vendorRealizationNote, setVendorRealizationNote] = useState('');
   const [slipReturNumberInput, setSlipReturNumberInput] = useState('');
   const [slipReturDateInput, setSlipReturDateInput] = useState('');
@@ -162,25 +169,18 @@ export const VendorPengambilanView: React.FC = () => {
       return wo.jasaItems;
     }
 
-    // 3. Hubungkan dengan survey terkait untuk mengambil Kelompok Jasa murni dari Dokumen WO / RAB
-    const matchedSurvey = surveys.find(
-      (s) => s.id === wo.surveyId || s.id === wo.daftungId || s.customerName === wo.customerName
-    ) || surveys[0];
+    // 3. Hubungkan dengan survey terkait untuk mengambil Kelompok Jasa murni dari Dokumen WO / RAB (tanpa fallback survey pelanggan lain)
+    const normCust = (wo.customerName || '').trim().toLowerCase();
+    const matchedSurvey =
+      surveys.find((s) => (!!wo.surveyId && s.id === wo.surveyId) || (!!wo.daftungId && s.id === wo.daftungId)) ||
+      (normCust ? surveys.find((s) => s.customerName.trim().toLowerCase() === normCust) : undefined);
 
     if (matchedSurvey) {
       const isPaket2 = wo.category === 'WO Paket 2';
       const isTiang = wo.category === 'WO Tiang';
-      const paketKey = isPaket2 ? 'paket2' : 'paket1';
-
-      if (isTiang) {
-        return [
-          { id: 'JSA-TB-01', kode: 'JSA-TNG-12-350', subKategori: 'A. PEKERJAAN PENDIRIAN & PENANAMAN TIANG BETON', deskripsi: 'Pendirian & Penanaman Tiang Beton 12 Meter 350 daN', qtyTarget: 2, qtyRealisasi: 0, unit: 'btg', hargaSatuan: 485000, bobotPersen: 45.1, progresPersen: 0 },
-          { id: 'JSA-TB-02', kode: 'JSA-TNG-12-200', subKategori: 'A. PEKERJAAN PENDIRIAN & PENANAMAN TIANG BETON', deskripsi: 'Pendirian & Penanaman Tiang Beton 12 Meter 200 daN', qtyTarget: 1, qtyRealisasi: 0, unit: 'btg', hargaSatuan: 425000, bobotPersen: 19.8, progresPersen: 0 },
-          { id: 'JSA-TB-03', kode: 'JSA-TNG-09-200', subKategori: 'A. PEKERJAAN PENDIRIAN & PENANAMAN TIANG BETON', deskripsi: 'Pendirian & Penanaman Tiang Beton 9 Meter 200 daN', qtyTarget: 2, qtyRealisasi: 0, unit: 'btg', hargaSatuan: 370000, bobotPersen: 35.1, progresPersen: 0 },
-        ];
-      }
-
-      const rab = calculateRabFromSurvey(matchedSurvey, paketKey, customKhsPrices);
+      const rab = isTiang
+        ? calculateTiangRabFromSurvey(matchedSurvey, customKhsPrices, khsCatalogOverrides)
+        : calculateRabFromSurvey(matchedSurvey, isPaket2 ? 'paket2' : 'paket1', customKhsPrices, khsCatalogOverrides);
       const rawJasa = rab.filter((r) => !r.isHeader && r.section === 'JASA' && r.rencanaVol > 0);
 
       if (rawJasa.length > 0) {
@@ -221,7 +221,7 @@ export const VendorPengambilanView: React.FC = () => {
     const totalRealisasiRp = items.reduce((sum, it) => sum + ((it.qtyRealisasi || 0) * (it.hargaSatuan || 0)), 0);
 
     if (totalRencanaRp > 0) {
-      return Math.min(100, Math.round((totalRealisasiRp / totalRencanaRp) * 100));
+      return Math.min(100, Math.round((totalRealisasiRp / totalRencanaRp) * 10000) / 100);
     }
 
     // Fallback: terbobot bobotPersen
@@ -403,6 +403,7 @@ export const VendorPengambilanView: React.FC = () => {
       progressNote.trim(),
       progressPhotosInput
     );
+    alert(`✓ Progres Jasa WO ${progressWo.noWorkOrder || progressWo.id} berhasil dikirim ke Pengawas untuk diverifikasi.`);
     setProgressWo(null);
   };
 
@@ -428,13 +429,6 @@ export const VendorPengambilanView: React.FC = () => {
   const vendorOptions = useMemo(() => {
     return Array.from(new Set(approvedWos.map((w) => w.vendor))).filter(Boolean);
   }, [approvedWos]);
-
-  // Helper cek apakah WO sudah 100% diambil & seluruh SJ telah diverifikasi pengawas
-  const isWoPickupAndSjDone = (w: WorkOrderRecord) => {
-    const mats = w.materials || [];
-    const allTaken = mats.length > 0 && mats.every((m) => !m.isHold && (m.qtyTaken || 0) >= (m.qtyAllocated || m.qtyReksis || 1));
-    return allTaken && w.sjVerificationStatus === 'SESUAI';
-  };
 
   // Tab Filtering
   const filteredWos = useMemo(() => {
@@ -467,15 +461,28 @@ export const VendorPengambilanView: React.FC = () => {
         return w.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS' || (w.progressJasa !== undefined && w.progressJasa > 0);
       }
       if (activeTab === 'REALISASI') {
-        return w.vendorReceiptConfirmed && (!w.pengawasRealizationVerified);
+        return (
+          w.vendorReceiptConfirmed &&
+          (Boolean(w.progressJasaLocked) || w.status === 'Closeout' || Boolean(w.vendorRealizationSubmitted)) &&
+          !w.pengawasRealizationVerified
+        );
       }
       if (activeTab === 'SELESAI') {
-        return isWoPickupAndSjDone(w) || w.pengawasRealizationVerified || w.status === 'Selesai' || w.status === 'Closeout';
+        return isWoSelesaiOpsiA(w);
       }
 
       return true;
     });
   }, [approvedWos, searchTerm, filterVendor, filterPackage, activeTab]);
+
+  const safePage = Math.min(page, Math.max(1, Math.ceil(filteredWos.length / pageSize)));
+  const paginatedWos = filteredWos.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const safeRiwayatPage = Math.min(riwayatPage, Math.max(1, Math.ceil(vendorPickupTransactions.length / riwayatPageSize)));
+  const paginatedTransactions = vendorPickupTransactions.slice(
+    (safeRiwayatPage - 1) * riwayatPageSize,
+    safeRiwayatPage * riwayatPageSize
+  );
 
   // Counts for tabs
   const tabCounts = useMemo(() => {
@@ -492,8 +499,13 @@ export const VendorPengambilanView: React.FC = () => {
       }).length,
       verifikasiSj: approvedWos.filter((w) => Boolean(w.suratJalanNumber) && (!w.sjVerificationStatus || w.sjVerificationStatus === 'BELUM_DIPERIKSA')).length,
       progresJasa: approvedWos.filter((w) => w.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS').length,
-      realisasi: approvedWos.filter((w) => w.vendorReceiptConfirmed && !w.pengawasRealizationVerified).length,
-      selesai: approvedWos.filter((w) => isWoPickupAndSjDone(w) || w.pengawasRealizationVerified || w.status === 'Selesai' || w.status === 'Closeout').length,
+      realisasi: approvedWos.filter(
+        (w) =>
+          w.vendorReceiptConfirmed &&
+          (Boolean(w.progressJasaLocked) || w.status === 'Closeout' || Boolean(w.vendorRealizationSubmitted)) &&
+          !w.pengawasRealizationVerified
+      ).length,
+      selesai: approvedWos.filter((w) => isWoSelesaiOpsiA(w)).length,
     };
   }, [approvedWos]);
 
@@ -650,20 +662,42 @@ export const VendorPengambilanView: React.FC = () => {
     }));
   };
 
-  // Helper Multi-Upload Surat Jalan
-  const handleFileSelectSj = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
+  // Helper upload terkompresi ke VPS storage (/api/upload) untuk multi-foto
+  const uploadMultipleImages = async (
+    files: FileList | null,
+    category: UploadCategory,
+    onUrls: (urls: string[]) => void
+  ) => {
     if (!files || files.length === 0) return;
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (loadEvt) => {
-        const res = loadEvt.target?.result as string;
-        if (res) {
-          setSjPhotos((prev) => [...prev, res]);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    const uploaded: string[] = [];
+    let offlineUsed = false;
+    let failedCount = 0;
+
+    for (const file of Array.from(files)) {
+      try {
+        const res = await uploadImageToServer(file, category);
+        uploaded.push(res.url);
+        if (res.usedOfflineFallback) offlineUsed = true;
+      } catch {
+        failedCount++;
+      }
+    }
+
+    if (uploaded.length > 0) {
+      onUrls(uploaded);
+      if (offlineUsed) {
+        showToast('📶 Offline/server tidak terjangkau — foto disimpan sementara di perangkat.');
+      }
+    }
+    if (failedCount > 0) {
+      showToast(`⚠️ ${failedCount} foto gagal diproses (format tidak didukung atau melebihi batas).`);
+    }
+  };
+
+  // Helper Multi-Upload Surat Jalan
+  const handleFileSelectSj = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    await uploadMultipleImages(files, 'tug9', (urls) => setSjPhotos((prev) => [...prev, ...urls]));
     e.target.value = '';
   };
 
@@ -682,19 +716,9 @@ export const VendorPengambilanView: React.FC = () => {
   };
 
   // Helper Multi-Upload Bukti Penerimaan Material
-  const handleFileSelectReceipt = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelectReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0) return;
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (loadEvt) => {
-        const res = loadEvt.target?.result as string;
-        if (res) {
-          setReceiptPhotos((prev) => [...prev, res]);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    await uploadMultipleImages(files, 'receipt', (urls) => setReceiptPhotos((prev) => [...prev, ...urls]));
     e.target.value = '';
   };
 
@@ -778,10 +802,11 @@ export const VendorPengambilanView: React.FC = () => {
       receiptPhotos
     );
     showToast(`✓ Surat Jalan ${noSjInput.trim()} & Pengambilan Material berhasil disimpan!`);
+    alert(`✓ Surat Jalan (TUG-9) No. ${noSjInput.trim()} untuk WO ${uploadSjWo.noWorkOrder || uploadSjWo.id} berhasil dikirim ke Pengawas untuk diverifikasi.`);
     setUploadSjWo(null);
   };
 
-  // Handlers Modal 3: Realisasi & Retur (TUG-10)
+  // Handlers Modal 3: Realisasi & Retur (TUG-10) — Opsi 1 Full Auto-Lock dari Progres Jasa
   const handleOpenRealization = (wo: WorkOrderRecord) => {
     const mats = wo.materials || [];
     const takenMats = mats.filter((m) => (m.qtyTaken || 0) > 0);
@@ -789,9 +814,17 @@ export const VendorPengambilanView: React.FC = () => {
       showToast('⚠️ Belum ada material yang diambil (TUG-9) dari gudang untuk WO ini.');
       return;
     }
-    if (!wo.vendorRealizationSubmitted && wo.sjVerificationStatus !== 'SESUAI') {
-      showToast('⚠️ Surat Jalan (TUG-9) harus diverifikasi SESUAI oleh Pengawas terlebih dahulu sebelum melaporkan realisasi / retur TUG-10.');
-      return;
+
+    const isLockedHistorical =
+      wo.returStatus === 'RETUR_DISETUJUI' ||
+      (Boolean(wo.pengawasRealizationVerified) && wo.returStatus !== 'RETUR_DITOLAK');
+
+    if (!isLockedHistorical) {
+      const jasaGate = getTug10JasaGateStatus(wo);
+      if (!jasaGate.ready) {
+        showToast(`🔒 ${jasaGate.reason || 'Progres Jasa wajib disahkan & Closeout oleh Pengawas terlebih dahulu.'}`);
+        return;
+      }
     }
 
     setRealizationWo(wo);
@@ -804,35 +837,29 @@ export const VendorPengambilanView: React.FC = () => {
     );
     setSlipReturPhotosInput(wo.slipReturPhotos || []);
 
-    const initialRows = takenMats.map((m) => {
-      const taken = m.qtyTaken || 0;
-      const installed = m.qtyInstalled !== undefined ? Math.min(taken, Math.max(0, m.qtyInstalled)) : taken;
-      const returned = m.qtyReturned !== undefined ? Math.min(taken, Math.max(0, taken - installed)) : Math.max(0, taken - installed);
-      return {
-        material: m.material,
-        unit: m.unit,
-        qtyTaken: taken,
-        qtyInstalled: installed,
-        qtyReturned: returned,
-        notes: m.vendorNotes || '',
-      };
-    });
-    setRealizationItems(initialRows);
+    const autoRows = computeAutoMaterialRealizationFromJasa(wo);
+    if (isLockedHistorical) {
+      const lockedRows = autoRows.map((row) => {
+        const stored = takenMats.find((m) => m.material === row.material);
+        if (!stored || stored.qtyInstalled === undefined) return row;
+        const inst = stored.qtyInstalled;
+        const ret = stored.qtyReturned !== undefined ? stored.qtyReturned : Math.max(0, row.qtyTaken - inst);
+        return {
+          ...row,
+          qtyInstalled: inst,
+          qtyReturned: ret,
+          notes: stored.vendorNotes || row.notes,
+        };
+      });
+      setRealizationItems(lockedRows);
+    } else {
+      setRealizationItems(autoRows);
+    }
   };
 
-  const handleFileSelectTug10 = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelectTug10 = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0) return;
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (loadEvt) => {
-        const res = loadEvt.target?.result as string;
-        if (res) {
-          setSlipReturPhotosInput((prev) => [...prev, res]);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    await uploadMultipleImages(files, 'tug10', (urls) => setSlipReturPhotosInput((prev) => [...prev, ...urls]));
     e.target.value = '';
   };
 
@@ -850,51 +877,6 @@ export const VendorPengambilanView: React.FC = () => {
     setSlipReturPhotosInput((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleRealizationInstalledChange = (materialName: string, installedVal: number) => {
-    setRealizationItems((prev) =>
-      prev.map((it) => {
-        if (it.material === materialName) {
-          const validInstalled = Math.min(it.qtyTaken, Math.max(0, installedVal));
-          const autoReturned = Math.max(0, it.qtyTaken - validInstalled);
-          return {
-            ...it,
-            qtyInstalled: validInstalled,
-            qtyReturned: autoReturned,
-          };
-        }
-        return it;
-      })
-    );
-  };
-
-  const handleRealizationReturnChange = (materialName: string, retVal: number) => {
-    setRealizationItems((prev) =>
-      prev.map((it) => {
-        if (it.material === materialName) {
-          const validRet = Math.min(it.qtyTaken, Math.max(0, retVal));
-          const autoInstalled = Math.max(0, it.qtyTaken - validRet);
-          return {
-            ...it,
-            qtyReturned: validRet,
-            qtyInstalled: autoInstalled,
-          };
-        }
-        return it;
-      })
-    );
-  };
-
-  const handlePasangSemua = () => {
-    setRealizationItems((prev) =>
-      prev.map((it) => ({
-        ...it,
-        qtyInstalled: it.qtyTaken,
-        qtyReturned: 0,
-      }))
-    );
-    showToast('✓ Seluruh item diset terpasang 100% (Nihil Retur TUG-10)');
-  };
-
   const handleSubmitRealization = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canActAsVendor) {
@@ -908,7 +890,7 @@ export const VendorPengambilanView: React.FC = () => {
       return;
     }
 
-    vendorSubmitRealization(
+    const ok = vendorSubmitRealization(
       realizationWo.id,
       realizationItems.map((it) => ({
         material: it.material,
@@ -921,6 +903,8 @@ export const VendorPengambilanView: React.FC = () => {
       hasRetur ? (slipReturDateInput || new Date().toISOString().split('T')[0]) : undefined,
       hasRetur ? slipReturPhotosInput : []
     );
+    if (!ok) return;
+    alert(`✓ Realisasi Material & Retur (TUG-10) untuk WO ${realizationWo.noWorkOrder || realizationWo.id} berhasil dikirim ke Pengawas untuk diverifikasi.`);
     setRealizationWo(null);
   };
 
@@ -1017,7 +1001,7 @@ export const VendorPengambilanView: React.FC = () => {
           }`}
         >
           <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>Selesai / Closeout</span>
+          <span>Selesai (Closeout)</span>
           <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 font-normal">{tabCounts.selesai}</span>
         </button>
         <button
@@ -1100,12 +1084,12 @@ export const VendorPengambilanView: React.FC = () => {
               <Boxes className="w-10 h-10 mx-auto mb-2 text-slate-300" />
               <p className="text-xs font-semibold text-slate-600">Belum Ada Riwayat Transaksi Pengambilan</p>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Ketika vendor melakukan konfirmasi pengambilan material (baik sebagian atau lunas), catatan transaksi akan otomatis tercatat di sini.
+                Ketika vendor melakukan konfirmasi pengambilan material (baik sebagian maupun penuh), catatan transaksi akan otomatis tercatat di sini.
               </p>
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {vendorPickupTransactions.map((trx) => (
+              {paginatedTransactions.map((trx) => (
                 <div key={trx.id} className="p-5 hover:bg-slate-50/60 transition">
                   <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                     <div className="space-y-2 flex-1">
@@ -1185,11 +1169,225 @@ export const VendorPengambilanView: React.FC = () => {
               ))}
             </div>
           )}
+          <Pagination
+            currentPage={safeRiwayatPage}
+            totalItems={vendorPickupTransactions.length}
+            itemsPerPage={riwayatPageSize}
+            onPageChange={setRiwayatPage}
+            onItemsPerPageChange={setRiwayatPageSize}
+            pageSizeOptions={[5, 10, 25, 50]}
+          />
         </div>
       ) : (
       /* Tabel Utama WO Rekanan */
       <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-200">
+          {filteredWos.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-400">
+              <Package className="w-8 h-8 mx-auto mb-2 opacity-40 text-blue-500" />
+              Tidak ada Work Order yang sesuai dengan filter.
+            </div>
+          ) : (
+            paginatedWos.map((wo) => {
+              const mats = wo.materials || [];
+              const hasSj = Boolean(wo.suratJalanNumber);
+              const isReceiptConfirmed = Boolean(wo.vendorReceiptConfirmed);
+              const isRealizationSubmitted = Boolean(wo.vendorRealizationSubmitted);
+              const isReserved = Boolean(
+                wo.reservationNumber ||
+                wo.reservationStatus === 'Siap Ambil' ||
+                wo.reservationStatus === 'Siap Ambil Sebagian' ||
+                wo.reservationStatus === 'Reservasi Sebagian' ||
+                wo.reservationStatus === 'Selesai' ||
+                wo.reservationStatus === 'Suplai Pabrikan' ||
+                hasSj ||
+                mats.some((m) => m.isTaken)
+              );
+              const isHold = wo.reservationStatus === 'Hold' || Boolean(wo.isHold);
+              const takenItems = mats.filter((m) => (m.qtyTaken || 0) > 0);
+              const itemsWithRemaining = mats.filter((m) => {
+                if (m.isHold) return false;
+                const resQty = m.qtyReserved !== undefined ? m.qtyReserved : 0;
+                return resQty > 0 && (m.qtyTaken || 0) < resQty;
+              });
+              const hasUnheldPending = itemsWithRemaining.length > 0;
+              const hasTakenAny = takenItems.length > 0;
+              const isAllCompleted =
+                mats.length > 0 &&
+                mats.every((m) => {
+                  if (m.isHold) return false;
+                  const fullReq = m.qtyAllocated || m.qtyReksis || 1;
+                  return (m.qtyTaken || 0) >= fullReq;
+                });
+              const currentProg =
+                wo.progressJasa !== undefined
+                  ? wo.progressJasa
+                  : calculateJasaProgress(wo.jasaItems || []);
+
+              return (
+                <div key={wo.id} className="p-3.5 space-y-2.5 bg-white">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-bold text-blue-700">
+                        {wo.noWorkOrder || wo.id}
+                      </div>
+                      <div className="font-bold text-slate-900 text-sm leading-snug mt-0.5">
+                        {wo.customerName}
+                      </div>
+                    </div>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold whitespace-nowrap border shrink-0 ${
+                      isHold
+                        ? 'bg-rose-50 text-rose-700 border-rose-300'
+                        : isAllCompleted
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        : isReserved
+                        ? 'bg-blue-50 text-blue-800 border-blue-300'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}>
+                      {isHold
+                        ? '⛔ Hold'
+                        : isAllCompleted
+                        ? '✓ Lengkap Diambil'
+                        : hasTakenAny && hasUnheldPending
+                        ? '🔔 Siap Ambil Sisa'
+                        : isReserved
+                        ? 'Siap Ambil'
+                        : 'Belum Reservasi'}
+                    </span>
+                  </div>
+
+                  {/* Ringkasan Status Lapangan */}
+                  <div className="grid grid-cols-3 gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-200/80 text-[10.5px]">
+                    <div>
+                      <span className="text-slate-400 block">Material</span>
+                      <b className="text-slate-800">{takenItems.length}/{mats.length} Item</b>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Progres Jasa</span>
+                      <b className="text-indigo-700">{currentProg}%</b>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Verif SJ</span>
+                      <b className={
+                        wo.sjVerificationStatus === 'SESUAI'
+                          ? 'text-emerald-700'
+                          : wo.sjVerificationStatus === 'ADA_SELISIH'
+                          ? 'text-rose-700'
+                          : 'text-amber-700'
+                      }>
+                        {wo.sjVerificationStatus === 'SESUAI'
+                          ? '✓ Sesuai'
+                          : wo.sjVerificationStatus === 'ADA_SELISIH'
+                          ? '! Selisih'
+                          : hasTakenAny
+                          ? 'Menunggu'
+                          : '—'}
+                      </b>
+                    </div>
+                  </div>
+
+                  {/* Tombol Aksi Mobile Ramah Jempol */}
+                  <div className="flex flex-col gap-1.5 pt-0.5">
+                    {!isHold && isReserved ? (
+                      (!isReceiptConfirmed || hasUnheldPending) ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenUploadSj(wo)}
+                          className="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                        >
+                          <Upload className="w-4 h-4 shrink-0" />
+                          <span>{hasTakenAny ? 'Ambil Sisa Material (TUG-9)' : 'Input TUG-9 (Ambil & SJ)'}</span>
+                        </button>
+                      ) : wo.sjVerificationStatus === 'SESUAI' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSjIndex(0);
+                            setViewSjMode('REKAP');
+                            setViewSjPhotoWo(wo);
+                          }}
+                          className="w-full py-2 px-3 rounded-xl font-bold text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                        >
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>TUG-9 Selesai • Rekap SJ ✓</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenUploadSj(wo)}
+                          className="w-full py-2 px-3 rounded-xl font-bold text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <FileCheck2 className="w-4 h-4 text-blue-600 shrink-0" />
+                          <span>Lihat / Edit TUG-9</span>
+                        </button>
+                      )
+                    ) : null}
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {wo.progressJasaLocked ? (
+                        <div className="py-2 px-2.5 rounded-xl font-bold text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center justify-center gap-1">
+                          <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>Closeout</span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenProgressModal(wo)}
+                          className="py-2 px-2.5 rounded-xl font-bold text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <span>Progres Jasa ({currentProg}%)</span>
+                        </button>
+                      )}
+
+                      {hasTakenAny && wo.sjVerificationStatus === 'SESUAI' ? (
+                        (() => {
+                          const gate = getTug10JasaGateStatus(wo);
+                          const canOpen =
+                            gate.ready ||
+                            wo.returStatus === 'RETUR_DISETUJUI' ||
+                            Boolean(wo.pengawasRealizationVerified);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenRealization(wo)}
+                              className={`py-2 px-2.5 rounded-xl font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer shadow-2xs ${
+                                canOpen
+                                  ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-300'
+                              }`}
+                            >
+                              {canOpen ? <RotateCcw className="w-3.5 h-3.5 shrink-0" /> : <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                              <span>{canOpen ? (isRealizationSubmitted ? 'Lihat TUG-10' : 'Input TUG-10') : gate.badgeLabel}</span>
+                            </button>
+                          );
+                        })()
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedWoForDetail(wo)}
+                          className="py-2 px-2.5 rounded-xl font-bold text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          <span>Rincian WO</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {currentRole === 'Super Admin' && (
+                      <div className="flex items-center justify-end gap-1.5">
+                        <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase font-semibold text-[10.5px] tracking-wider whitespace-nowrap">
               <tr className="divide-x divide-slate-200">
@@ -1216,7 +1414,7 @@ export const VendorPengambilanView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredWos.map((wo) => {
+                paginatedWos.map((wo) => {
                   const mats = wo.materials || [];
                   const hasSj = Boolean(wo.suratJalanNumber);
                   const isReceiptConfirmed = Boolean(wo.vendorReceiptConfirmed);
@@ -1573,7 +1771,7 @@ export const VendorPengambilanView: React.FC = () => {
                       <td className="py-3.5 px-3 text-center whitespace-nowrap">
                         {(() => {
                           const currentProg = wo.progressJasa !== undefined ? wo.progressJasa : calculateJasaProgress(wo.jasaItems || []);
-                          const pendingProg = wo.pendingJasaItems ? calculateJasaProgress(wo.pendingJasaItems) : null;
+                          const pendingProg = Array.isArray(wo.pendingJasaItems) && wo.pendingJasaItems.length > 0 ? calculateJasaProgress(wo.pendingJasaItems) : null;
                           const isPending = wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS';
                           const isApproved = wo.progressStatus === 'DISETUJUI';
                           const isRejected = wo.progressStatus === 'DITOLAK';
@@ -1614,15 +1812,6 @@ export const VendorPengambilanView: React.FC = () => {
                                 </span>
                               ) : (
                                 <span className="text-[9px] text-slate-400 group-hover:text-blue-600">Lihat Rekap 🔍</span>
-                              )}
-                              {wo.progressJasaLocked && (
-                                <span
-                                  className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-800 text-amber-300 border border-slate-700 flex items-center gap-1"
-                                  title={`Dikunci oleh ${wo.progressLockedBy || 'Pengawas'}${wo.progressLockedAt ? ` pada ${new Date(wo.progressLockedAt).toLocaleString('id-ID')}` : ''}. WO sudah Closeout — update progres jasa vendor tidak diterima lagi.`}
-                                >
-                                  <Lock className="w-3 h-3 shrink-0" />
-                                  <span>Terkunci • Closeout</span>
-                                </span>
                               )}
                             </button>
                           );
@@ -1690,12 +1879,26 @@ export const VendorPengambilanView: React.FC = () => {
                                 </span>
                               );
                             }
+                            const gate = getTug10JasaGateStatus(wo);
+                            if (!gate.ready) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRealization(wo)}
+                                  className="px-2 py-0.5 rounded-full text-[9.5px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-300 inline-flex items-center gap-1 cursor-pointer transition"
+                                  title={gate.reason || 'TUG-10 hanya dapat diisi setelah Pengawas melakukan Closeout'}
+                                >
+                                  <Lock className="w-3 h-3 text-amber-600 shrink-0" />
+                                  <span>{gate.badgeLabel}</span>
+                                </button>
+                              );
+                            }
                             return (
                               <button
                                 type="button"
                                 onClick={() => handleOpenRealization(wo)}
-                                className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 cursor-pointer transition shadow-2xs"
-                                title="Laporkan realisasi material terpasang atau buat Slip Pengembalian TUG-10 ke Gudang"
+                                className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 cursor-pointer transition shadow-2xs animate-pulse"
+                                title="WO telah Closeout — laporkan realisasi material terpasang atau buat Slip Pengembalian TUG-10 ke Gudang"
                               >
                                 <RotateCcw className="w-3 h-3 shrink-0" />
                                 <span>+ Input TUG-10 / Retur</span>
@@ -1825,8 +2028,8 @@ export const VendorPengambilanView: React.FC = () => {
                                 );
                               }
 
-                              // Kasus C: Pengambilan sudah lengkap / lunas
-                              if (isAllCompleted && wo.sjVerificationStatus === 'SESUAI') {
+                              // Kasus C: Pengambilan sudah disahkan Pengawas (TUG-9 Selesai -> Buka Rekap Surat Jalan Vendor)
+                              if (hasTakenAny && !hasUnheldPending && wo.sjVerificationStatus === 'SESUAI') {
                                 return (
                                   <button
                                     type="button"
@@ -1836,10 +2039,10 @@ export const VendorPengambilanView: React.FC = () => {
                                       setViewSjPhotoWo(wo);
                                     }}
                                     className="w-full py-1.5 px-2 rounded-lg font-bold text-[11px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-2xs"
-                                    title="Seluruh material telah diambil & TUG-9 telah disahkan Pengawas. Klik untuk melihat Rekap Qty Diambil SAP & Non-SAP."
+                                    title="TUG-9 telah selesai & disahkan Pengawas. Klik untuk melihat Detail Rekapan Surat Jalan Vendor."
                                   >
                                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                    <span>TUG-9 Selesai ✓</span>
+                                    <span>TUG-9 Selesai (Rekap SJ) ✓</span>
                                   </button>
                                 );
                               }
@@ -1866,48 +2069,13 @@ export const VendorPengambilanView: React.FC = () => {
                             </div>
                           )}
 
-                          {/* Tombol TUG-10: Realisasi Terpasang & Slip Retur Gudang */}
-                          {hasTakenAny && !wo.progressJasaLocked && wo.sjVerificationStatus === 'SESUAI' && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenRealization(wo)}
-                              className={`w-full py-1.5 px-2 rounded-lg font-bold text-[10.5px] transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap ${
-                                wo.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS'
-                                  ? 'bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-300'
-                                  : wo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
-                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
-                                  : wo.returStatus === 'RETUR_DITOLAK'
-                                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 animate-pulse'
-                                  : isRealizationSubmitted
-                                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                  : 'bg-teal-600 hover:bg-teal-700 text-white'
-                              }`}
-                              title="Laporkan material terpasang di lapangan atau buat Slip Retur TUG-10 ke Gudang PLN"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                              <span>
-                                {wo.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS'
-                                  ? 'TUG-10 (Verif Pengawas)'
-                                  : wo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
-                                  ? 'TUG-10 (Verif Gudang)'
-                                  : wo.returStatus === 'RETUR_DITOLAK'
-                                  ? 'Revisi TUG-10 (Ditolak)'
-                                  : wo.returStatus === 'RETUR_DISETUJUI'
-                                  ? 'TUG-10 Disetujui ✓'
-                                  : isRealizationSubmitted
-                                  ? 'Lihat Realisasi TUG-10'
-                                  : 'Input TUG-10 (Pasang & Retur)'}
-                              </span>
-                            </button>
-                          )}
-
                           {/* Tombol Input/Update Progres Jasa Lapangan */}
                           {wo.progressJasaLocked ? (
                             <div
-                              className="w-full py-1.5 px-2 rounded-lg font-bold text-[10.5px] bg-slate-800 text-amber-300 border border-slate-700 flex items-center justify-center gap-1.5 cursor-not-allowed whitespace-nowrap"
+                              className="w-full py-1.5 px-2 rounded-lg font-bold text-[10.5px] bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center justify-center gap-1.5 cursor-not-allowed whitespace-nowrap"
                               title={`Progres jasa WO ini sudah dikunci oleh ${wo.progressLockedBy || 'Pengawas'}${wo.progressLockedAt ? ` pada ${new Date(wo.progressLockedAt).toLocaleString('id-ID')}` : ''} dan WO sudah Closeout. Vendor tidak dapat memperbarui lagi — minta Pengawas membuka kunci bila perlu revisi.`}
                             >
-                              <Lock className="w-3.5 h-3.5 shrink-0" />
+                              <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                               <span>Closeout (Terkunci)</span>
                             </div>
                           ) : (
@@ -1965,6 +2133,8 @@ export const VendorPengambilanView: React.FC = () => {
                                 <span>Hold ({heldItems.length})</span>
                               </span>
                             )}
+
+                            <SuperAdminDeleteWoButton wo={wo} size="sm" />
                           </div>
                         </div>
                       </td>
@@ -1975,6 +2145,14 @@ export const VendorPengambilanView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={safePage}
+          totalItems={filteredWos.length}
+          itemsPerPage={pageSize}
+          onPageChange={setPage}
+          onItemsPerPageChange={setPageSize}
+          pageSizeOptions={[5, 10, 25, 50]}
+        />
       </div>
       )}
 
@@ -2128,9 +2306,9 @@ export const VendorPengambilanView: React.FC = () => {
       {/* MODAL 2: KONFIRMASI MATERIAL DITERIMA & UPLOAD SURAT JALAN GUDANG         */}
       {/* ========================================================================= */}
       {uploadSjWo && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-2xs">
-          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200">
-            <div className="p-4 bg-emerald-700 text-white flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-2xs">
+          <div className="bg-white rounded-none sm:rounded-2xl max-w-4xl w-full h-dvh sm:h-auto sm:max-h-[92vh] overflow-hidden flex flex-col shadow-2xl border-0 sm:border border-slate-200">
+            <div className="p-3.5 sm:p-4 bg-emerald-700 text-white flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
                 <FileCheck2 className="w-5 h-5 text-emerald-200" />
                 <div>
@@ -2417,7 +2595,7 @@ export const VendorPengambilanView: React.FC = () => {
                                   <div className="mt-0.5">
                                     <span className="inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800">
                                       <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                      <span>Lunas Diambil di Tahap Sebelumnya</span>
+                                      <span>Sudah Diambil Penuh di Tahap Sebelumnya</span>
                                     </span>
                                   </div>
                                 ) : prevTaken > 0 ? (
@@ -2444,9 +2622,9 @@ export const VendorPengambilanView: React.FC = () => {
                                     0 (Ditahan)
                                   </span>
                                 ) : sisa === 0 ? (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-block">
-                                    ✓ Lunas
-                                  </span>
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-block whitespace-nowrap">
+                                      ✓ Terambil Penuh
+                                    </span>
                                 ) : (
                                   <div className="flex items-center justify-center gap-1.5">
                                     <input
@@ -2715,16 +2893,14 @@ export const VendorPengambilanView: React.FC = () => {
         const hasAnyRetur = returnedItems.length > 0;
         const totalReturUnits = returnedItems.reduce((acc, it) => acc + (it.qtyReturned || 0), 0);
         const isRealizationLocked = Boolean(
-          realizationWo.progressJasaLocked ||
-          realizationWo.status === 'Closeout' ||
           realizationWo.returStatus === 'RETUR_DISETUJUI' ||
           (realizationWo.pengawasRealizationVerified && realizationWo.returStatus !== 'RETUR_DITOLAK')
         );
 
         return (
-          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-2xs">
-            <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200">
-              <div className="p-4 bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex items-center justify-between shrink-0">
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-2xs">
+            <div className="bg-white rounded-none sm:rounded-2xl max-w-4xl w-full h-dvh sm:h-auto sm:max-h-[92vh] overflow-hidden flex flex-col shadow-2xl border-0 sm:border border-slate-200">
+              <div className="p-3.5 sm:p-4 bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2.5">
                   <RotateCcw className="w-5 h-5 text-emerald-200" />
                   <div>
@@ -2744,33 +2920,108 @@ export const VendorPengambilanView: React.FC = () => {
               </div>
 
               <form onSubmit={handleSubmitRealization} className="flex-1 overflow-y-auto p-4 space-y-4">
-                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2">
-                    <Info className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                    <span>
-                      Rumus otomatis: <b>Qty Diambil (TUG-9) = Qty Terpasang + Qty Retur (TUG-10)</b>. Jika seluruh material habis terpasang, klik tombol cepat di kanan. Jika ada sisa, isi kolom <b>Qty Retur (TUG-10)</b> lalu lengkapi nomor dokumen TUG-10 di bawah.
-                    </span>
+                {realizationWo.returStatus === 'RETUR_DITOLAK' && (
+                  <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 space-y-1">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Pengajuan Retur TUG-10 Ditolak oleh Admin Gudang</span>
+                    </div>
+                    {realizationWo.returRejectionReason && (
+                      <p className="text-[11.5px] text-rose-800">
+                        <b>Alasan Penolakan:</b> {realizationWo.returRejectionReason}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-rose-700">
+                      Perbarui foto bukti / nomor slip / catatan TUG-10 di bawah lalu ajukan ulang ke Pengawas.
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handlePasangSemua}
-                    className="px-3.5 py-1.5 bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 rounded-lg text-xs font-bold shrink-0 cursor-pointer transition shadow-2xs whitespace-nowrap"
-                  >
-                    ⚡ Habis Terpasang 100% (Tanpa TUG-10)
-                  </button>
+                )}
+
+                <div className="p-3.5 bg-indigo-50/90 border border-indigo-200 rounded-xl text-xs text-indigo-950 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                  <div className="flex items-start gap-2.5">
+                    <Lock className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-indigo-950 flex flex-wrap items-center gap-1.5">
+                        <span>Penguncian Penuh Otomatis Berbasis Progres Jasa (Full Auto-Lock)</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-indigo-200/80 text-indigo-900">
+                          Jasa Sah: {realizationWo.progressJasa ?? 0}%
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-indigo-800 mt-0.5">
+                        Seluruh angka <b>Qty Terpasang</b> dan <b>Qty Retur (TUG-10)</b> dihitung otomatis dari realisasi Progres Jasa yang telah disahkan &amp; di-Closeout Pengawas (<b>Read-Only</b>). Apabila terdapat koreksi volume fisik terpasang, minta Pengawas membuka kunci Closeout terlebih dahulu.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Tabel Rincian Realisasi & Retur */}
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                {/* MOBILE STACKED LIST (< md) — READ-ONLY AUTO-LOCK */}
+                <div className="md:hidden space-y-2.5">
+                  {realizationItems.map((it, idx) => {
+                    const isFullInstalled = it.qtyInstalled === it.qtyTaken && it.qtyReturned === 0;
+                    const hasRetur = it.qtyReturned > 0;
+                    return (
+                      <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-white space-y-2 shadow-2xs text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-mono text-slate-400">#{idx + 1}</span>
+                            <div className="font-bold text-slate-900 leading-snug">{it.material}</div>
+                            <div className="text-[10px] text-indigo-700 font-medium mt-0.5">
+                              🔗 {it.jasaSourceLabel}
+                            </div>
+                          </div>
+                          {isFullInstalled ? (
+                            <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-emerald-100 text-emerald-800 shrink-0">
+                              Terpasang Penuh
+                            </span>
+                          ) : hasRetur ? (
+                            <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-amber-100 text-amber-800 shrink-0">
+                              Retur {it.qtyReturned} {it.unit}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] px-2 py-0.5 rounded font-medium bg-slate-100 text-slate-600 shrink-0">
+                              Nihil
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] pt-1">
+                          <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-200">
+                            <span className="block text-[9.5px] text-slate-500">Diambil (TUG-9)</span>
+                            <b className="font-mono text-slate-900">{it.qtyTaken} {it.unit}</b>
+                          </div>
+                          <div className="p-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+                            <span className="block text-[9.5px] text-emerald-800 font-semibold">🔒 Terpasang</span>
+                            <b className="font-mono text-emerald-900">{it.qtyInstalled} {it.unit}</b>
+                          </div>
+                          <div className="p-1.5 rounded-lg bg-rose-50/70 border border-rose-200">
+                            <span className="block text-[9.5px] text-rose-800 font-semibold">🔒 Retur TUG-10</span>
+                            <b className="font-mono text-rose-900">{it.qtyReturned} {it.unit}</b>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Tabel Rincian Realisasi & Retur (Desktop md+) — READ-ONLY AUTO-LOCK */}
+                <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-100 text-slate-700 font-bold text-[11px] border-b border-slate-200">
                       <tr>
                         <th className="py-2.5 px-3">No</th>
-                        <th className="py-2.5 px-3">Nama Material</th>
+                        <th className="py-2.5 px-3">Nama Material &amp; Acuan Progres Jasa</th>
                         <th className="py-2.5 px-3 text-center">Satuan</th>
                         <th className="py-2.5 px-3 text-center">Qty Diambil (TUG-9)</th>
-                        <th className="py-2.5 px-3 text-center w-32 bg-emerald-50 text-emerald-800">Qty Terpasang</th>
-                        <th className="py-2.5 px-3 text-center w-32 bg-rose-50 text-rose-800">Qty Retur (TUG-10)</th>
+                        <th className="py-2.5 px-3 text-center w-36 bg-emerald-50 text-emerald-800">
+                          <span className="inline-flex items-center gap-1 justify-center">
+                            <Lock className="w-3 h-3" /> Qty Terpasang
+                          </span>
+                        </th>
+                        <th className="py-2.5 px-3 text-center w-36 bg-rose-50 text-rose-800">
+                          <span className="inline-flex items-center gap-1 justify-center">
+                            <Lock className="w-3 h-3" /> Qty Retur (TUG-10)
+                          </span>
+                        </th>
                         <th className="py-2.5 px-3 text-center w-28">Status</th>
                       </tr>
                     </thead>
@@ -2781,36 +3032,39 @@ export const VendorPengambilanView: React.FC = () => {
                         return (
                           <tr key={idx} className="hover:bg-slate-50/70">
                             <td className="py-2.5 px-3 text-center font-mono text-slate-500">{idx + 1}</td>
-                            <td className="py-2.5 px-3 font-semibold text-slate-800">
-                              {it.material}
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold text-slate-800">{it.material}</div>
+                              <div className="text-[10px] text-indigo-700 font-medium mt-0.5">
+                                🔗 {it.jasaSourceLabel}
+                              </div>
                             </td>
                             <td className="py-2.5 px-3 text-center text-slate-600">{it.unit}</td>
                             <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-700">
                               {it.qtyTaken}
                             </td>
-                            {/* Input Qty Terpasang */}
+                            {/* Read-Only Locked Qty Terpasang */}
                             <td className="py-2 px-3 text-center bg-emerald-50/40">
-                              <input
-                                type="number"
-                                min="0"
-                                max={it.qtyTaken}
-                                step="any"
-                                value={it.qtyInstalled}
-                                onChange={(e) => handleRealizationInstalledChange(it.material, parseFloat(e.target.value) || 0)}
-                                className="w-20 p-1 text-center font-mono font-bold rounded-lg border border-emerald-300 text-emerald-900 bg-white text-xs focus:ring-2 focus:ring-emerald-500/20"
-                              />
+                              <span
+                                className="inline-flex items-center justify-center gap-1 min-w-20 px-2.5 py-1 font-mono font-bold rounded-lg border border-emerald-200 text-emerald-900 bg-emerald-50/80 text-xs select-none"
+                                title="Terkunci otomatis mengikuti Progres Jasa yang disahkan Pengawas"
+                              >
+                                <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <span>{it.qtyInstalled}</span>
+                              </span>
                             </td>
-                            {/* Input Qty Retur */}
+                            {/* Read-Only Locked Qty Retur */}
                             <td className="py-2 px-3 text-center bg-rose-50/40">
-                              <input
-                                type="number"
-                                min="0"
-                                max={it.qtyTaken}
-                                step="any"
-                                value={it.qtyReturned}
-                                onChange={(e) => handleRealizationReturnChange(it.material, parseFloat(e.target.value) || 0)}
-                                className="w-20 p-1 text-center font-mono font-bold rounded-lg border border-rose-300 text-rose-900 bg-white text-xs focus:ring-2 focus:ring-rose-500/20"
-                              />
+                              <span
+                                className={`inline-flex items-center justify-center gap-1 min-w-20 px-2.5 py-1 font-mono font-bold rounded-lg border text-xs select-none ${
+                                  hasRetur
+                                    ? 'border-rose-300 text-rose-900 bg-rose-100/80'
+                                    : 'border-slate-200 text-slate-500 bg-slate-100/80'
+                                }`}
+                                title="Otomatis: Qty Diambil (TUG-9) dikurangi Qty Terpasang"
+                              >
+                                <Lock className={`w-3 h-3 shrink-0 ${hasRetur ? 'text-rose-600' : 'text-slate-400'}`} />
+                                <span>{it.qtyReturned}</span>
+                              </span>
                             </td>
                             {/* Status Badge */}
                             <td className="py-2.5 px-3 text-center whitespace-nowrap">
@@ -2978,7 +3232,7 @@ export const VendorPengambilanView: React.FC = () => {
                       <span>
                         {realizationWo.returStatus === 'RETUR_DISETUJUI'
                           ? 'Retur TUG-10 Telah Disetujui Gudang (Terkunci)'
-                          : 'Telah Disahkan Pengawas / Closeout (Terkunci)'}
+                          : 'Realisasi & TUG-10 Telah Disahkan Pengawas (Terkunci)'}
                       </span>
                     </span>
                   ) : (
@@ -3005,80 +3259,137 @@ export const VendorPengambilanView: React.FC = () => {
       {/* MODAL 4: LIHAT DOKUMEN SURAT JALAN & BUKTI PENERIMAAN MATERIAL             */}
       {/* ========================================================================= */}
       {viewSjPhotoWo && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-100 flex flex-col max-h-[92vh]">
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-none sm:rounded-2xl max-w-4xl w-full h-dvh sm:h-auto sm:max-h-[92vh] overflow-hidden shadow-2xl border-0 sm:border border-slate-100 flex flex-col">
 
             {(() => {
-              const allSjRecords: NonNullable<WorkOrderRecord['suratJalanList']> = viewSjPhotoWo.suratJalanList && viewSjPhotoWo.suratJalanList.length > 0
-                ? viewSjPhotoWo.suratJalanList
-                : (viewSjPhotoWo.suratJalanNumber ? [{
-                    suratJalanNumber: viewSjPhotoWo.suratJalanNumber,
-                    suratJalanDate: viewSjPhotoWo.suratJalanDate || '',
-                    giNumber: viewSjPhotoWo.giNumber,
-                    reservationNumber: viewSjPhotoWo.reservationNumber,
-                    photos: viewSjPhotoWo.suratJalanPhotos || (viewSjPhotoWo.suratJalanPhoto ? [viewSjPhotoWo.suratJalanPhoto] : []),
-                    notes: viewSjPhotoWo.vendorReceiptNotes,
-                  }] : []);
+              const woTxForRekap = vendorPickupTransactions.filter((t) => t.woId === viewSjPhotoWo.id);
+              const rawSjList: NonNullable<WorkOrderRecord['suratJalanList']> =
+                viewSjPhotoWo.suratJalanList && viewSjPhotoWo.suratJalanList.length > 0
+                  ? viewSjPhotoWo.suratJalanList
+                  : woTxForRekap.length > 0
+                  ? woTxForRekap.map((tx) => ({
+                      suratJalanNumber: tx.suratJalanNumber,
+                      suratJalanDate: tx.date,
+                      giNumber: tx.giNumber,
+                      reservationNumber: tx.reservationNumber,
+                      photos: tx.suratJalanPhotos || [],
+                      notes: tx.notes,
+                      items: (tx.items || []).map((it) => ({
+                        material: it.material,
+                        qtyTaken: it.qtyTakenCurrent,
+                      })),
+                    }))
+                  : viewSjPhotoWo.suratJalanNumber
+                  ? [
+                      {
+                        suratJalanNumber: viewSjPhotoWo.suratJalanNumber,
+                        suratJalanDate: viewSjPhotoWo.suratJalanDate || '',
+                        giNumber: viewSjPhotoWo.giNumber,
+                        reservationNumber: viewSjPhotoWo.reservationNumber,
+                        photos:
+                          viewSjPhotoWo.suratJalanPhotos ||
+                          (viewSjPhotoWo.suratJalanPhoto ? [viewSjPhotoWo.suratJalanPhoto] : []),
+                        notes: viewSjPhotoWo.vendorReceiptNotes,
+                      },
+                    ]
+                  : [];
+
+              // Deduplikasi berdasarkan suratJalanNumber agar rapi
+              const seenSj = new Set<string>();
+              const allSjRecords = rawSjList.filter((r) => {
+                if (!r.suratJalanNumber || seenSj.has(r.suratJalanNumber)) return false;
+                seenSj.add(r.suratJalanNumber);
+                return true;
+              });
 
               const activeSj = allSjRecords[selectedSjIndex] || allSjRecords[0];
               const activeChannelModal = activeSj ? getSjChannel(viewSjPhotoWo, activeSj) : 'SAP';
-              // Tab tahap hanya menampilkan SJ yang sejalur dengan dokumen yang dibuka (pada mode SINGLE)
-              const channelTabs = allSjRecords
-                .map((rec, idx) => ({ rec, idx }))
-                .filter(({ rec }) => getSjChannel(viewSjPhotoWo, rec) === activeChannelModal);
-
               const isNonSap = activeChannelModal === 'NON_SAP';
               const isRekapMode = viewSjMode === 'REKAP';
 
-              // Ambil SJ utama untuk jalur SAP dan Non-SAP (tanpa menjumlahkan riwayat duplikat lama)
-              const primarySapSj = allSjRecords.find((r) => getSjChannel(viewSjPhotoWo, r) === 'SAP');
-              const primaryNonSapSj = allSjRecords.find((r) => getSjChannel(viewSjPhotoWo, r) === 'NON_SAP');
-
-              const getSjItemQty = (rec: NonNullable<WorkOrderRecord['suratJalanList']>[number] | undefined, matName: string) => {
+              const getSjItemQty = (
+                rec: NonNullable<WorkOrderRecord['suratJalanList']>[number] | undefined,
+                matName: string
+              ) => {
                 if (!rec) return 0;
-                const tx = vendorPickupTransactions.find((t) => t.woId === viewSjPhotoWo.id && t.suratJalanNumber === rec.suratJalanNumber);
-                const recItems = (rec.items && rec.items.length > 0)
-                  ? rec.items
-                  : (tx?.items?.map((it) => ({ material: it.material, qtyTaken: it.qtyTakenCurrent })) || []);
+                const tx = vendorPickupTransactions.find(
+                  (t) => t.woId === viewSjPhotoWo.id && t.suratJalanNumber === rec.suratJalanNumber
+                );
+                const recItems =
+                  rec.items && rec.items.length > 0
+                    ? rec.items
+                    : tx?.items?.map((it) => ({ material: it.material, qtyTaken: it.qtyTakenCurrent })) || [];
                 const found = recItems.find((it) => it.material === matName);
                 return found ? found.qtyTaken : 0;
               };
 
-              const rekapRows = (viewSjPhotoWo.materials || []).map((m, idx) => {
-                const req = m.qtyAllocated || m.qtyReksis || 1;
-                const qtySap = m.qtyTakenSap !== undefined
-                  ? m.qtyTakenSap
-                  : (primarySapSj ? getSjItemQty(primarySapSj, m.material) : getPrevTaken(m, 'SAP'));
-                const qtyNonSap = m.qtyTakenNonSap !== undefined
-                  ? m.qtyTakenNonSap
-                  : (primaryNonSapSj ? getSjItemQty(primaryNonSapSj, m.material) : getPrevTaken(m, 'NON_SAP'));
-                const totalTaken = (qtySap + qtyNonSap) > 0 ? (qtySap + qtyNonSap) : (m.qtyTaken || 0);
+              const rekapRows = (viewSjPhotoWo.materials || [])
+                .map((m, idx) => {
+                  const req = m.qtyAllocated || m.qtyReksis || 1;
+                  const qtyRes =
+                    m.qtyReserved !== undefined
+                      ? m.qtyReserved
+                      : (m.qtyReservedSap || 0) + (m.qtyReservedNonSap || 0) || req;
 
-                return {
-                  no: idx + 1,
-                  material: m.material,
-                  unit: m.unit || 'bh',
-                  req,
-                  qtySap,
-                  qtyNonSap,
-                  totalTaken,
-                };
-              }).filter((r) => r.totalTaken > 0 || r.qtySap > 0 || r.qtyNonSap > 0);
+                  const perSjBreakdown = allSjRecords
+                    .map((rec, sjIdx) => ({
+                      sjIdx,
+                      seq: sjIdx + 1,
+                      sjNo: rec.suratJalanNumber,
+                      channel: getSjChannel(viewSjPhotoWo, rec),
+                      qty: getSjItemQty(rec, m.material),
+                    }))
+                    .filter((b) => b.qty > 0);
+
+                  const sumFromSj = perSjBreakdown.reduce((s, b) => s + b.qty, 0);
+                  const totalTaken = (m.qtyTaken || 0) > 0 ? (m.qtyTaken || 0) : sumFromSj;
+                  const sisa = Math.max(0, qtyRes - totalTaken);
+
+                  return {
+                    no: idx + 1,
+                    kode: m.kode || '—',
+                    material: m.material,
+                    unit: m.unit || 'bh',
+                    req,
+                    qtyRes,
+                    totalTaken,
+                    sisa,
+                    perSjBreakdown,
+                  };
+                })
+                .filter((r) => r.totalTaken > 0 || r.qtyRes > 0);
 
               const matchedTx = vendorPickupTransactions.find(
                 (tx) => tx.woId === viewSjPhotoWo.id && tx.suratJalanNumber === activeSj?.suratJalanNumber
               );
 
-              const itemsToShow: { material: string; qtyTaken: number }[] = (activeSj?.items && activeSj.items.length > 0)
-                ? activeSj.items
-                : (matchedTx?.items && matchedTx.items.length > 0)
-                ? matchedTx.items.map(it => ({ material: it.material, qtyTaken: it.qtyTakenCurrent }))
-                : [];
+              const itemsToShow: { material: string; qtyTaken: number }[] =
+                activeSj?.items && activeSj.items.length > 0
+                  ? activeSj.items
+                  : matchedTx?.items && matchedTx.items.length > 0
+                  ? matchedTx.items.map((it) => ({ material: it.material, qtyTaken: it.qtyTakenCurrent }))
+                  : [];
+
+              const cleanPhotos = (arr?: string[]) =>
+                (arr || []).filter((u) => Boolean(u) && !u.includes('photo-1586528116311-ad8dd3c8310d'));
+
+              // Kumpulan seluruh foto SJ & Bukti Penerimaan untuk mode Rekap
+              const allCombinedSjPhotos = allSjRecords.flatMap((rec, idx) => {
+                const tx = vendorPickupTransactions.find(
+                  (t) => t.woId === viewSjPhotoWo.id && t.suratJalanNumber === rec.suratJalanNumber
+                );
+                const urls = cleanPhotos(rec.photos?.length ? rec.photos : tx?.suratJalanPhotos);
+                return urls.map((url) => ({
+                  url,
+                  label: `SJ #${idx + 1} (${rec.suratJalanNumber})`,
+                }));
+              });
 
               return (
                 <>
                   {/* ── HEADER ── */}
-                  <div className={`px-5 py-4 flex items-center justify-between shrink-0 ${
+                  <div className={`px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0 ${
                     isRekapMode
                       ? 'bg-gradient-to-r from-emerald-700 to-teal-800'
                       : isNonSap 
@@ -3094,10 +3405,10 @@ export const VendorPengambilanView: React.FC = () => {
                           isRekapMode ? 'text-emerald-200' : isNonSap ? 'text-indigo-200' : 'text-blue-200'
                         }`}>
                           {isRekapMode
-                            ? 'Rekapitulasi Pengambilan TUG-9 Selesai • Gabungan SAP & Non-SAP'
-                            : `Dokumen Surat Jalan ${isNonSap ? '• Jalur Non-SAP (Pabrikan / Tiang)' : '• Jalur SAP (Gudang PLN)'}`}
+                            ? `Detail Rekapan Surat Jalan Vendor (${allSjRecords.length} Surat Jalan)`
+                            : `Rincian Surat Jalan #${selectedSjIndex + 1} ${isNonSap ? '• Non-SAP (Pabrikan / Tiang)' : '• SAP (Gudang PLN)'}`}
                         </p>
-                        <p className="text-sm font-bold text-white truncate font-mono">
+                        <p className="text-xs sm:text-sm font-bold text-white truncate font-mono">
                           {isRekapMode
                             ? `${viewSjPhotoWo.noWorkOrder || viewSjPhotoWo.id} — ${viewSjPhotoWo.customerName}`
                             : (activeSj?.suratJalanNumber || viewSjPhotoWo.suratJalanNumber || '-')}
@@ -3113,73 +3424,78 @@ export const VendorPengambilanView: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* ── TAB PILIH SJ BERTAHAP (Hanya untuk Mode Single jika > 1 tahap) ── */}
-                  {!isRekapMode && channelTabs.length > 1 && (
-                    <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0">
-                      <span className="text-[10px] font-semibold text-slate-500 shrink-0 uppercase tracking-wide">
-                        Tahap SJ:
-                      </span>
-                      {channelTabs.map(({ rec: s, idx }, tabPos) => (
+                  {/* ── TAB SWITCHER: REKAP SEMUA SJ vs PER SURAT JALAN ── */}
+                  <div className="px-4 sm:px-5 py-2.5 bg-slate-100/90 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewSjMode('REKAP')}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
+                        isRekapMode
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:text-emerald-700'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Rekap Semua SJ ({allSjRecords.length})</span>
+                    </button>
+
+                    {allSjRecords.map((s, idx) => {
+                      const ch = getSjChannel(viewSjPhotoWo, s);
+                      const isActive = !isRekapMode && selectedSjIndex === idx;
+                      return (
                         <button
                           key={idx}
                           type="button"
-                          onClick={() => setSelectedSjIndex(idx)}
-                          className={`px-3 py-1 rounded-full text-[11px] font-semibold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
-                            selectedSjIndex === idx
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                              : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-600'
+                          onClick={() => {
+                            setSelectedSjIndex(idx);
+                            setViewSjMode('SINGLE');
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
+                            isActive
+                              ? ch === 'NON_SAP'
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                : 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-700'
                           }`}
                         >
-                          <FileCheck2 className="w-3 h-3" />
-                          <span>Tahap #{channelTabs.length - tabPos}</span>
-                          <span className="font-mono opacity-75 text-[10px]">{s.suratJalanNumber}</span>
+                          <FileCheck2 className="w-3.5 h-3.5" />
+                          <span>SJ #{idx + 1}</span>
+                          <span className="font-mono opacity-85 text-[10px]">{s.suratJalanNumber}</span>
                         </button>
-                      ))}
-                    </div>
-                  )}
+                      );
+                    })}
+                  </div>
 
                   {/* ── METADATA CARDS ── */}
                   {isRekapMode ? (
-                    <div className="px-5 py-3 bg-white border-b border-slate-100 grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0">
+                    <div className="px-4 sm:px-5 py-3 bg-white border-b border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
                       <div className="flex flex-col gap-0.5">
                         <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Vendor Pelaksana</span>
-                        <span className="text-xs font-semibold text-slate-800 leading-tight truncate" title={viewSjPhotoWo.vendor}>
+                        <span className="text-xs font-bold text-slate-800 leading-tight truncate" title={viewSjPhotoWo.vendor}>
                           {viewSjPhotoWo.vendor || '—'}
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10px] text-blue-600 font-bold uppercase tracking-wide">TUG-9 (SJ SAP)</span>
-                        <span className="text-xs font-semibold font-mono text-blue-700 truncate">
-                          {primarySapSj?.suratJalanNumber || '—'}
+                        <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Total Surat Jalan</span>
+                        <span className="text-xs font-bold text-blue-700">
+                          {allSjRecords.length} Dokumen TUG-9
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10px] text-indigo-600 font-bold uppercase tracking-wide">TUG-9 (SJ Non-SAP)</span>
-                        <span className="text-xs font-semibold font-mono text-indigo-700 truncate">
-                          {primaryNonSapSj?.suratJalanNumber || '—'}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">No. Reservasi SAP</span>
-                        <span className="text-xs font-semibold font-mono text-slate-700 truncate">
-                          {viewSjPhotoWo.reservationNumber || '—'}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">No. Reservasi Non-SAP</span>
-                        <span className="text-xs font-semibold font-mono text-slate-700 truncate">
-                          {viewSjPhotoWo.reservationNumberNonStock || '—'}
+                        <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">No. Reservasi SAP / Non-SAP</span>
+                        <span className="text-[11px] font-semibold font-mono text-slate-700 truncate">
+                          {viewSjPhotoWo.reservationNumber || '—'}{viewSjPhotoWo.reservationNumberNonStock ? ` / ${viewSjPhotoWo.reservationNumberNonStock}` : ''}
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5">
                         <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Status Verifikasi Pengawas</span>
                         <span className="text-xs font-bold text-emerald-700 truncate">
-                          ✓ Disahkan Pengawas
+                          {viewSjPhotoWo.sjVerificationStatus === 'SESUAI' ? '✓ TUG-9 Disahkan Pengawas' : '⏳ Menunggu Verifikasi'}
                         </span>
                       </div>
                     </div>
                   ) : (
-                    <div className="px-5 py-3 bg-white border-b border-slate-100 grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0">
+                    <div className="px-4 sm:px-5 py-3 bg-white border-b border-slate-100 grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0">
                       <div className="flex flex-col gap-0.5">
                         <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Vendor Pelaksana</span>
                         <span className="text-xs font-semibold text-slate-800 leading-tight truncate" title={viewSjPhotoWo.vendor}>
@@ -3214,7 +3530,70 @@ export const VendorPengambilanView: React.FC = () => {
                   )}
 
                   {/* ── BODY ── */}
-                  <div className="p-5 overflow-y-auto space-y-5 flex-1">
+                  <div className="p-4 sm:p-5 overflow-y-auto space-y-5 flex-1">
+                    {/* Daftar Ringkas Dokumen Surat Jalan (Khusus Mode Rekap) */}
+                    {isRekapMode && allSjRecords.length > 0 && (
+                      <div>
+                        <div className="flex items-center justify-between mb-2.5">
+                          <span className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                            <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Daftar Dokumen Surat Jalan Vendor ({allSjRecords.length} SJ)</span>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {allSjRecords.map((rec, idx) => {
+                            const ch = getSjChannel(viewSjPhotoWo, rec);
+                            const tx = vendorPickupTransactions.find(
+                              (t) => t.woId === viewSjPhotoWo.id && t.suratJalanNumber === rec.suratJalanNumber
+                            );
+                            const recPhotos = cleanPhotos(rec.photos?.length ? rec.photos : tx?.suratJalanPhotos);
+                            const itemCount =
+                              rec.items && rec.items.length > 0
+                                ? rec.items.filter((i) => i.qtyTaken > 0).length
+                                : (tx?.items || []).filter((i) => i.qtyTakenCurrent > 0).length;
+
+                            return (
+                              <div
+                                key={idx}
+                                className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white hover:border-emerald-300 transition flex items-center justify-between gap-2 shadow-2xs"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold ${
+                                      ch === 'NON_SAP'
+                                        ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
+                                        : 'bg-blue-100 text-blue-800 border border-blue-200'
+                                    }`}>
+                                      SJ #{idx + 1} • {ch === 'NON_SAP' ? 'Non-SAP' : 'SAP'}
+                                    </span>
+                                    <span className="text-[10px] text-slate-400">
+                                      {rec.suratJalanDate || tx?.date || viewSjPhotoWo.suratJalanDate || '—'}
+                                    </span>
+                                  </div>
+                                  <div className="font-mono font-bold text-xs text-slate-900 truncate" title={rec.suratJalanNumber}>
+                                    {rec.suratJalanNumber}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-500">
+                                    {itemCount > 0 ? `${itemCount} jenis material` : 'Dokumen SJ'} • {recPhotos.length} foto
+                                    {(rec.giNumber || viewSjPhotoWo.giNumber) ? ` • GI: ${rec.giNumber || viewSjPhotoWo.giNumber}` : ''}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedSjIndex(idx);
+                                    setViewSjMode('SINGLE');
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-slate-200 hover:border-emerald-300 text-[11px] font-bold shrink-0 cursor-pointer transition"
+                                >
+                                  Buka SJ ›
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Seksi Material */}
                     <div>
@@ -3225,8 +3604,8 @@ export const VendorPengambilanView: React.FC = () => {
                           </div>
                           <span className="text-sm font-bold text-slate-800">
                             {isRekapMode
-                              ? 'Rekap Material Diambil (SAP & Non-SAP)'
-                              : 'Daftar Material yang Diambil'}
+                              ? 'Rekapan Pengambilan Material per Surat Jalan'
+                              : `Daftar Material pada Surat Jalan #${selectedSjIndex + 1}`}
                           </span>
                         </div>
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100 text-[11px] font-bold">
@@ -3237,34 +3616,64 @@ export const VendorPengambilanView: React.FC = () => {
                       </div>
 
                       {isRekapMode ? (
-                        <div className="rounded-xl overflow-hidden border border-slate-200">
+                        <div className="rounded-xl overflow-x-auto border border-slate-200">
                           <table className="w-full text-xs">
                             <thead>
                               <tr className="bg-slate-50 border-b border-slate-200">
-                                <th className="py-2.5 px-3 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wide w-10">No</th>
+                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wide w-10">No</th>
+                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wide w-24">No. Material</th>
                                 <th className="py-2.5 px-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wide">Nama Material</th>
-                                <th className="py-2.5 px-2 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wide w-14">Sat</th>
-                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wide w-20">Kebutuhan WO</th>
-                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-blue-700 bg-blue-50/60 uppercase tracking-wide w-24">Diambil SAP</th>
-                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-indigo-700 bg-indigo-50/60 uppercase tracking-wide w-24">Diambil Non-SAP</th>
-                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-emerald-800 bg-emerald-50/60 uppercase tracking-wide w-20">Total</th>
+                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wide w-24">Kebutuhan WO</th>
+                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-blue-700 bg-blue-50/60 uppercase tracking-wide w-24">Qty Reservasi</th>
+                                <th className="py-2.5 px-3 text-center text-[10px] font-bold text-emerald-800 bg-emerald-50/60 uppercase tracking-wide min-w-[140px]">Diambil Vendor (Per SJ)</th>
+                                <th className="py-2.5 px-2.5 text-center text-[10px] font-bold text-amber-800 bg-amber-50/60 uppercase tracking-wide w-24">Status</th>
                               </tr>
                             </thead>
                             <tbody>
                               {rekapRows.map((r, i) => (
                                 <tr key={i} className="border-b border-slate-100 last:border-0 hover:bg-slate-50 transition-colors">
-                                  <td className="py-2.5 px-3 text-center text-slate-400">{r.no}</td>
+                                  <td className="py-2.5 px-2.5 text-center text-slate-400 font-mono">{r.no}</td>
+                                  <td className="py-2.5 px-2.5 text-center font-mono font-semibold text-slate-700">{r.kode}</td>
                                   <td className="py-2.5 px-3 font-medium text-slate-800">{r.material}</td>
-                                  <td className="py-2.5 px-2 text-center text-slate-500">{r.unit}</td>
-                                  <td className="py-2.5 px-2.5 text-center font-semibold text-slate-600 bg-slate-50/60 font-mono">{r.req}</td>
-                                  <td className="py-2.5 px-2.5 text-center font-bold text-blue-700 bg-blue-50/30 font-mono">
-                                    {r.qtySap > 0 ? r.qtySap : '—'}
+                                  <td className="py-2.5 px-2.5 text-center font-semibold text-slate-600 bg-slate-50/60 font-mono whitespace-nowrap">
+                                    {r.req} <span className="text-[10px] font-sans text-slate-400">{r.unit}</span>
                                   </td>
-                                  <td className="py-2.5 px-2.5 text-center font-bold text-indigo-700 bg-indigo-50/30 font-mono">
-                                    {r.qtyNonSap > 0 ? r.qtyNonSap : '—'}
+                                  <td className="py-2.5 px-2.5 text-center font-bold text-blue-700 bg-blue-50/30 font-mono whitespace-nowrap">
+                                    {r.qtyRes} <span className="text-[10px] font-sans text-blue-500">{r.unit}</span>
                                   </td>
-                                  <td className="py-2.5 px-2.5 text-center font-extrabold text-emerald-800 bg-emerald-50/40 font-mono">
-                                    {r.totalTaken}
+                                  <td className="py-2.5 px-3 text-center bg-emerald-50/30">
+                                    <div className="font-extrabold text-emerald-800 font-mono">
+                                      {r.totalTaken} <span className="text-[10px] font-sans font-semibold text-emerald-600">{r.unit}</span>
+                                    </div>
+                                    {r.perSjBreakdown.length > 0 && (
+                                      <div className="flex flex-wrap justify-center gap-1 mt-1">
+                                        {r.perSjBreakdown.map((b) => (
+                                          <button
+                                            key={b.sjNo}
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedSjIndex(b.sjIdx);
+                                              setViewSjMode('SINGLE');
+                                            }}
+                                            title={`Klik untuk lihat rincian ${b.sjNo}`}
+                                            className="px-1.5 py-0.2 rounded bg-white border border-slate-300 hover:border-blue-400 text-[9.5px] font-mono text-slate-700 cursor-pointer"
+                                          >
+                                            SJ #{b.seq}: <b>{b.qty}</b>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-2.5 text-center whitespace-nowrap bg-amber-50/20">
+                                    {r.sisa === 0 ? (
+                                      <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                        ✓ Terambil Penuh
+                                      </span>
+                                    ) : (
+                                      <span className="font-mono font-bold text-amber-800">
+                                        Sisa {r.sisa} {r.unit}
+                                      </span>
+                                    )}
                                   </td>
                                 </tr>
                               ))}
@@ -3358,15 +3767,17 @@ export const VendorPengambilanView: React.FC = () => {
 
                     {/* Seksi 1: Berkas Surat Jalan */}
                     {(() => {
-                      const cleanPhotos = (arr?: string[]) =>
-                        (arr || []).filter((u) => Boolean(u) && !u.includes('photo-1586528116311-ad8dd3c8310d'));
-                      const list = activeSj
+                      const singleList = activeSj
                         ? cleanPhotos(activeSj.photos?.length ? activeSj.photos : matchedTx?.suratJalanPhotos)
                         : cleanPhotos(
                             viewSjPhotoWo.suratJalanPhotos && viewSjPhotoWo.suratJalanPhotos.length > 0
                               ? viewSjPhotoWo.suratJalanPhotos
                               : (viewSjPhotoWo.suratJalanPhoto ? [viewSjPhotoWo.suratJalanPhoto] : [])
                           );
+                      const photoEntries = isRekapMode
+                        ? allCombinedSjPhotos
+                        : singleList.map((url, idx) => ({ url, label: `SJ #${idx + 1}` }));
+
                       return (
                         <div className="border-t border-slate-100 pt-4">
                           <div className="flex items-center justify-between mb-3">
@@ -3374,29 +3785,33 @@ export const VendorPengambilanView: React.FC = () => {
                               <div className="w-6 h-6 rounded-md bg-emerald-50 flex items-center justify-center">
                                 <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
                               </div>
-                              <span className="text-sm font-bold text-slate-800">Berkas Surat Jalan</span>
-                              <span className="text-[10px] text-slate-400 font-mono">({activeSj?.suratJalanNumber || 'Gudang'})</span>
+                              <span className="text-sm font-bold text-slate-800">
+                                {isRekapMode ? 'Seluruh Berkas Foto Surat Jalan' : 'Berkas Surat Jalan'}
+                              </span>
+                              {!isRekapMode && (
+                                <span className="text-[10px] text-slate-400 font-mono">({activeSj?.suratJalanNumber || 'Gudang'})</span>
+                              )}
                             </div>
-                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${list.length > 0 ? 'text-emerald-700 bg-emerald-50 border-emerald-100' : 'text-slate-400 bg-slate-50 border-slate-100'}`}>
-                              {list.length} File
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${photoEntries.length > 0 ? 'text-emerald-700 bg-emerald-50 border-emerald-100' : 'text-slate-400 bg-slate-50 border-slate-100'}`}>
+                              {photoEntries.length} File
                             </span>
                           </div>
-                          {list.length === 0 ? (
+                          {photoEntries.length === 0 ? (
                             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 py-5 text-center">
                               <FileCheck2 className="w-5 h-5 mx-auto mb-1.5 text-slate-300" />
                               <p className="text-xs text-slate-400">Belum ada foto surat jalan yang diunggah.</p>
                             </div>
                           ) : (
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                              {list.map((url, idx) => (
+                              {photoEntries.map((entry, idx) => (
                                 <div
                                   key={idx}
                                   className="relative group rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-4/3 cursor-pointer hover:shadow-md hover:border-blue-300 transition"
-                                  onClick={() => setFullscreenImage({ title: `Surat Jalan (File #${idx + 1})`, url })}
+                                  onClick={() => setFullscreenImage({ title: entry.label, url: entry.url })}
                                 >
-                                  <img src={url} alt={`Surat Jalan ${idx + 1}`} className="w-full h-full object-cover" />
-                                  <span className="absolute bottom-1.5 left-1.5 bg-black/60 backdrop-blur-sm text-white text-[9px] font-mono px-1.5 py-0.5 rounded-md">
-                                    SJ #{idx + 1}
+                                  <img src={entry.url} alt={entry.label} className="w-full h-full object-cover" />
+                                  <span className="absolute bottom-1.5 left-1.5 bg-black/65 backdrop-blur-sm text-white text-[9px] font-mono px-1.5 py-0.5 rounded-md truncate max-w-[90%]">
+                                    {entry.label}
                                   </span>
                                 </div>
                               ))}
@@ -3819,17 +4234,19 @@ export const VendorPengambilanView: React.FC = () => {
                                               accept="image/*"
                                               capture="environment"
                                               className="hidden"
-                                              onChange={(e) => {
+                                              onChange={async (e) => {
                                                 const file = e.target.files?.[0];
-                                                if (file) {
-                                                  const reader = new FileReader();
-                                                  reader.onload = (ev) => {
-                                                    const res = ev.target?.result as string;
-                                                    if (res) handleUpdateItemPhoto(originalIndex, res, `Foto Progres: ${item.deskripsi}`);
-                                                  };
-                                                  reader.readAsDataURL(file);
-                                                }
                                                 e.target.value = '';
+                                                if (!file) return;
+                                                try {
+                                                  const res = await uploadImageToServer(file, 'progress');
+                                                  handleUpdateItemPhoto(originalIndex, res.url, `Foto Progres: ${item.deskripsi}`);
+                                                  if (res.usedOfflineFallback) {
+                                                    showToast('📶 Offline/server tidak terjangkau — foto progres disimpan sementara di perangkat.');
+                                                  }
+                                                } catch {
+                                                  showToast('⚠️ Foto progres gagal diproses (format tidak didukung atau melebihi batas).');
+                                                }
                                               }}
                                             />
                                           </label>
@@ -3947,7 +4364,7 @@ export const VendorPengambilanView: React.FC = () => {
                     <div className="bg-white p-3 rounded-xl border border-blue-100 shadow-2xs flex items-center justify-between">
                       <div>
                         <div className="text-[10.5px] font-bold text-indigo-700 uppercase tracking-tight">Akumulasi Progres Fisik</div>
-                        <div className="text-2xl font-black text-blue-700 font-mono mt-0.5">{progressVal}%</div>
+                        <div className="text-2xl font-black text-blue-700 font-mono mt-0.5">{progressVal.toFixed(2)}%</div>
                       </div>
                       <span className={`px-2.5 py-1 rounded-xl text-xs font-bold font-mono shadow-2xs ${
                         progressVal > 100 
@@ -4019,19 +4436,11 @@ export const VendorPengambilanView: React.FC = () => {
                         accept="image/*"
                         multiple
                         className="hidden"
-                        onChange={(e) => {
+                        onChange={async (e) => {
                           const files = e.target.files;
-                          if (!files || files.length === 0) return;
-                          Array.from(files).forEach((file) => {
-                            const reader = new FileReader();
-                            reader.onload = (loadEvt) => {
-                              const res = loadEvt.target?.result as string;
-                              if (res) {
-                                setProgressPhotosInput((prev) => [...prev, res]);
-                              }
-                            };
-                            reader.readAsDataURL(file);
-                          });
+                          await uploadMultipleImages(files, 'progress', (urls) =>
+                            setProgressPhotosInput((prev) => [...prev, ...urls])
+                          );
                           e.target.value = '';
                         }}
                       />

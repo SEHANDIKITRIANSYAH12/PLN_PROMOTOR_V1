@@ -112,21 +112,22 @@ export function exportSweepingToExcel(data: SweepingExcelExportData, filename?: 
       const p = picks[r];
       const inst = instList[r];
       const ret = retList[r];
+      const hasRet = Boolean(ret && ((ret.vol || 0) > 0 || (ret.tug10 && ret.tug10 !== '—')));
 
       rows.push([
         r === 0 ? itemIdx + 1 : null,
         r === 0 ? item.material : null,
-        p ? p.vol : 0,
-        item.unit || 'SET',
-        p ? p.ref : '—',
+        p ? Math.round((p.vol || 0) * 100) / 100 : null,
+        p ? item.unit || 'SET' : '',
+        p ? p.ref : '',
         p ? p.ket || '' : '',
-        inst ? inst.vol : 0,
-        item.unit || 'SET',
+        inst ? Math.round((inst.vol || 0) * 100) / 100 : null,
+        inst ? item.unit || 'SET' : '',
         inst ? inst.ket || '' : '',
-        ret ? ret.vol : 0,
-        item.unit || 'SET',
-        ret ? ret.tug10 || '' : '',
-        ret ? ret.ket || '' : '',
+        hasRet ? Math.round((ret.vol || 0) * 100) / 100 : null,
+        hasRet ? item.unit || 'SET' : '',
+        hasRet ? ret.tug10 || '' : '',
+        hasRet ? ret.ket || '' : '',
       ]);
     }
 
@@ -135,26 +136,6 @@ export function exportSweepingToExcel(data: SweepingExcelExportData, filename?: 
       merges.push({ s: { r: startRowIndex, c: 0 }, e: { r: startRowIndex + maxSubRows - 1, c: 0 } });
       merges.push({ s: { r: startRowIndex, c: 1 }, e: { r: startRowIndex + maxSubRows - 1, c: 1 } });
     }
-
-    // Baris Subtotal per Item
-    const subtotalRowIndex = rows.length;
-    rows.push([
-      null,
-      `SUBTOTAL ${item.material}`,
-      subTotalPick,
-      item.unit || 'SET',
-      null,
-      null,
-      subTotalInst,
-      item.unit || 'SET',
-      null,
-      subTotalRet,
-      item.unit || 'SET',
-      null,
-      null,
-    ]);
-    merges.push({ s: { r: subtotalRowIndex, c: 4 }, e: { r: subtotalRowIndex, c: 5 } });
-    merges.push({ s: { r: subtotalRowIndex, c: 11 }, e: { r: subtotalRowIndex, c: 12 } });
   });
 
   // 5. BARIS GRAND TOTAL KESELURUHAN
@@ -163,15 +144,15 @@ export function exportSweepingToExcel(data: SweepingExcelExportData, filename?: 
   const grandTotalRowIndex = rows.length;
   rows.push([
     null,
-    'GRAND TOTAL KESELURUHAN',
-    grandTotalPick,
+    'TOTAL VOLUME :',
+    Math.round(grandTotalPick * 100) / 100,
     grandTotalUnit,
     null,
     null,
-    grandTotalInst,
+    Math.round(grandTotalInst * 100) / 100,
     grandTotalUnit,
     null,
-    grandTotalRet,
+    Math.round(grandTotalRet * 100) / 100,
     grandTotalUnit,
     null,
     null,
@@ -189,13 +170,13 @@ export function exportSweepingToExcel(data: SweepingExcelExportData, filename?: 
     jabatan1: 'Direksi Pekerjaan',
     jabatan2: 'Asisten Manager Jaringan',
     unit: 'UP3 Banten Selatan',
-    nama: 'HENDRO PRASETYO',
+    nama: '',
   };
   const pemeriksa = sig.pemeriksa || {
     jabatan1: 'Pemeriksa',
     jabatan2: 'TL Logistik',
     unit: 'UP3 Banten Selatan',
-    nama: 'BUDI ARIWIBOWO ASRI',
+    nama: '',
   };
   const direksiPengawas = sig.direksiPengawas || {
     jabatan1: 'Direksi Pengawas',
@@ -204,9 +185,9 @@ export function exportSweepingToExcel(data: SweepingExcelExportData, filename?: 
     nama: '',
   };
   const pelaksana = sig.pelaksana || {
-    perusahaan: data.pelaksana || 'PT HILMAN PRIMA PERKASA',
+    perusahaan: data.pelaksana || '',
     jabatan: 'DIREKTUR',
-    nama: 'ADI CANDRA',
+    nama: '',
   };
 
   // Baris 1: Jabatan Utama
@@ -343,6 +324,7 @@ export function exportSavedSweepingToExcel(swp: {
   ttdVendorName?: string;
   ttdPengawasName?: string;
   ttdGudangName?: string;
+  ttdAsmanName?: string;
 }) {
   const grouped: Record<
     string,
@@ -366,14 +348,14 @@ export function exportSavedSweepingToExcel(swp: {
       };
     }
     const g = grouped[it.material];
-    if (it.volPengambilan > 0 || (it.noTug9 && it.noTug9 !== '—')) {
-      g.picks.push({ vol: it.volPengambilan, ref: it.noTug9 || '—', ket: it.ketPengambilan });
-    }
-    if (it.volTerpasang > 0 || (it.ketTerpasang && it.ketTerpasang !== '—')) {
-      g.installed.push({ vol: it.volTerpasang, ket: it.ketTerpasang });
-    }
-    if (it.volDikembalikan > 0 || (it.noTug10 && it.noTug10 !== '—')) {
-      g.returs.push({ vol: it.volDikembalikan, tug10: it.noTug10, ket: it.ketDikembalikan });
+    const hasPick = it.volPengambilan > 0 || Boolean(it.noTug9 && it.noTug9 !== '—') || Boolean(it.ketPengambilan && it.ketPengambilan !== '—');
+    const hasInstalled = it.volTerpasang > 0 || Boolean(it.ketTerpasang && it.ketTerpasang !== '—');
+    const hasRetur = it.volDikembalikan > 0 || Boolean(it.noTug10 && it.noTug10 !== '—') || Boolean(it.ketDikembalikan && it.ketDikembalikan !== '—');
+    if (hasPick || hasInstalled || hasRetur) {
+      // Jaga keselarasan indeks baris antar kolom (terutama pada Multi-WO yang memiliki padding)
+      g.picks.push(hasPick ? { vol: it.volPengambilan, ref: it.noTug9 || '—', ket: it.ketPengambilan } : { vol: 0, ref: '', ket: '' });
+      g.installed.push(hasInstalled ? { vol: it.volTerpasang, ket: it.ketTerpasang } : { vol: 0, ket: '' });
+      g.returs.push(hasRetur ? { vol: it.volDikembalikan, tug10: it.noTug10, ket: it.ketDikembalikan } : { vol: 0, tug10: '', ket: '' });
     }
   });
 
@@ -398,13 +380,13 @@ export function exportSavedSweepingToExcel(swp: {
           jabatan1: 'Direksi Pekerjaan',
           jabatan2: 'Asisten Manager Jaringan',
           unit: 'UP3 Banten Selatan',
-          nama: 'HENDRO PRASETYO',
+          nama: swp.ttdAsmanName || '',
         },
         pemeriksa: {
           jabatan1: 'Pemeriksa',
           jabatan2: 'TL Logistik',
           unit: 'UP3 Banten Selatan',
-          nama: swp.ttdGudangName || 'BUDI ARIWIBOWO ASRI',
+          nama: swp.ttdGudangName || '',
         },
         direksiPengawas: {
           jabatan1: 'Direksi Pengawas',
@@ -413,9 +395,9 @@ export function exportSavedSweepingToExcel(swp: {
           nama: swp.ttdPengawasName || '',
         },
         pelaksana: {
-          perusahaan: swp.pelaksana || 'PT HILMAN PRIMA PERKASA',
+          perusahaan: swp.pelaksana || '',
           jabatan: 'DIREKTUR',
-          nama: swp.ttdVendorName || 'ADI CANDRA',
+          nama: swp.ttdVendorName || '',
         },
       },
     },

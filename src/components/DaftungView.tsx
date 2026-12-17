@@ -23,6 +23,7 @@ import { DaftungRecord, SurveyRecord, WorkOrderRecord } from '@/types';
 import { Pagination } from '@/components/Pagination';
 import { RabDocumentModal } from '@/components/RabDocumentModal';
 import { formatDaya } from '@/data/surveyRabCalculator';
+import { isWoSelesaiOpsiA } from '@/lib/jasaToMaterialMapper';
 
 const parseSupervisor = (s?: string) => {
   if (!s || s === '—') return { name: '—', role: '' };
@@ -44,9 +45,9 @@ interface WoStageInfo {
 }
 
 const getWoOperationalStage = (w: WorkOrderRecord): WoStageInfo => {
-  const matPct = Math.round(w.progressMaterial || 0);
-  const jasaPct = Math.round(w.progressJasa || 0);
-  const totalPct = Math.round(w.progress || 0);
+  const matPct = Math.round((w.progressMaterial || 0) * 100) / 100;
+  const jasaPct = Math.round((w.progressJasa || 0) * 100) / 100;
+  const totalPct = Math.round((w.progress || 0) * 100) / 100;
   const mats = w.materials || [];
   const hasAnyTaken = mats.some((m) => (m.qtyTaken || 0) > 0);
   const hasPendingSj =
@@ -59,30 +60,6 @@ const getWoOperationalStage = (w: WorkOrderRecord): WoStageInfo => {
     (w.reservationStatus && w.reservationStatus !== 'Belum Reservasi')
   );
 
-  if (w.status === 'Closeout' || w.progressJasaLocked) {
-    return {
-      label: 'Closeout (Terkunci)',
-      shortHint: 'Progres jasa dikunci & siap nyala',
-      badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-300',
-      dotCls: 'bg-emerald-500',
-      barCls: 'bg-emerald-500',
-      nextActionLabel: 'Lihat Sweeping Material',
-      nextActionPage: 'sweeping-material',
-      isDone: true,
-    };
-  }
-  if (w.status === 'Selesai' || totalPct >= 100) {
-    return {
-      label: 'Selesai (Siap Nyala)',
-      shortHint: 'Material & jasa 100% tercapai',
-      badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-300',
-      dotCls: 'bg-emerald-500',
-      barCls: 'bg-emerald-500',
-      nextActionLabel: 'Buka Verifikasi & Closeout',
-      nextActionPage: 'verifikasi-pengawas',
-      isDone: true,
-    };
-  }
   if (w.isHold || w.reservationStatus === 'Hold') {
     return {
       label: 'Ditahan (HOLD)',
@@ -95,30 +72,6 @@ const getWoOperationalStage = (w: WorkOrderRecord): WoStageInfo => {
       isDone: false,
     };
   }
-  if (w.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS') {
-    return {
-      label: 'Verif Retur Pengawas',
-      shortHint: 'Menunggu pengesahan realisasi & TUG-10 Pengawas',
-      badgeCls: 'bg-purple-50 text-purple-800 border-purple-300',
-      dotCls: 'bg-purple-500',
-      barCls: 'bg-purple-500',
-      nextActionLabel: 'Buka Verifikasi Pengawas',
-      nextActionPage: 'verifikasi-pengawas',
-      isDone: false,
-    };
-  }
-  if (w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG') {
-    return {
-      label: 'Verifikasi Retur',
-      shortHint: 'Menunggu persetujuan TUG-10 Admin Gudang',
-      badgeCls: 'bg-orange-50 text-orange-800 border-orange-300',
-      dotCls: 'bg-orange-500',
-      barCls: 'bg-orange-500',
-      nextActionLabel: 'Buka Mutasi Gudang',
-      nextActionPage: 'mutasi-material',
-      isDone: false,
-    };
-  }
   if (w.returStatus === 'RETUR_DITOLAK') {
     return {
       label: 'Revisi Retur TUG-10',
@@ -128,6 +81,74 @@ const getWoOperationalStage = (w: WorkOrderRecord): WoStageInfo => {
       barCls: 'bg-rose-500',
       nextActionLabel: 'Buka Menu Vendor',
       nextActionPage: 'vendor-ambil',
+      isDone: false,
+    };
+  }
+  if (w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG') {
+    return {
+      label: 'Verifikasi Retur Gudang',
+      shortHint: 'Menunggu persetujuan TUG-10 Admin Gudang',
+      badgeCls: 'bg-orange-50 text-orange-800 border-orange-300',
+      dotCls: 'bg-orange-500',
+      barCls: 'bg-orange-500',
+      nextActionLabel: 'Buka Mutasi Gudang',
+      nextActionPage: 'mutasi-material',
+      isDone: false,
+    };
+  }
+  if (
+    w.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS' ||
+    (w.vendorRealizationSubmitted && !w.pengawasRealizationVerified)
+  ) {
+    return {
+      label: 'Verif TUG-10 Pengawas',
+      shortHint: 'Menunggu pengesahan realisasi & TUG-10 Pengawas',
+      badgeCls: 'bg-purple-50 text-purple-800 border-purple-300',
+      dotCls: 'bg-purple-500',
+      barCls: 'bg-purple-500',
+      nextActionLabel: 'Buka Verifikasi Pengawas',
+      nextActionPage: 'verifikasi-pengawas',
+      isDone: false,
+    };
+  }
+  if (w.status === 'Closeout' || w.progressJasaLocked) {
+    const hasTakenMats = (w.materials || []).some((m) => !m.isHold && (m.qtyTaken || 0) > 0);
+    if (hasTakenMats && !w.vendorRealizationSubmitted) {
+      return {
+        label: 'Closeout • Menunggu TUG-10',
+        shortHint: 'Progres jasa dikunci — menunggu Vendor lapor TUG-10',
+        badgeCls: 'bg-amber-50 text-amber-900 border-amber-300',
+        dotCls: 'bg-amber-500',
+        barCls: 'bg-amber-500',
+        nextActionLabel: 'Input TUG-10 Vendor',
+        nextActionPage: 'vendor-ambil',
+        isDone: false,
+      };
+    }
+    if (isWoSelesaiOpsiA(w)) {
+      return {
+        label: 'Selesai (Closeout)',
+        shortHint: 'Closeout & TUG-10 tuntas — siap Sweeping & Nyala',
+        badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+        dotCls: 'bg-emerald-500',
+        barCls: 'bg-emerald-500',
+        nextActionLabel: 'Lihat Sweeping Material',
+        nextActionPage: 'sweeping-material',
+        isDone: true,
+      };
+    }
+  }
+  const hasVerifiedJasa =
+    w.progressStatus === 'DISETUJUI' || Boolean(w.progressVerifiedAt) || (w.jasaItems || []).length === 0;
+  if ((!hasAnyTaken || w.sjVerificationStatus === 'SESUAI') && hasVerifiedJasa && totalPct >= 100) {
+    return {
+      label: 'Menunggu Closeout',
+      shortHint: 'Material & jasa terverifikasi — menunggu Kunci & Closeout Pengawas',
+      badgeCls: 'bg-blue-50 text-blue-800 border-blue-300',
+      dotCls: 'bg-blue-500',
+      barCls: 'bg-blue-500',
+      nextActionLabel: 'Buka Verifikasi & Closeout',
+      nextActionPage: 'verifikasi-pengawas',
       isDone: false,
     };
   }
@@ -206,7 +227,7 @@ export const DaftungView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'KONSTRUKSI' | 'SELESAI'>('ALL');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modal Dokumen WO / RAB
   const [selectedDocModal, setSelectedDocModal] = useState<{
@@ -238,7 +259,7 @@ export const DaftungView: React.FC = () => {
     
     if (!matchesSearch) return false;
 
-    const allCompleted = relWos.every((w) => w.status === 'Selesai' || w.status === 'Closeout' || w.progress === 100);
+    const allCompleted = relWos.every((w) => isWoSelesaiOpsiA(w));
 
     if (statusFilter === 'SELESAI') return allCompleted;
     if (statusFilter === 'KONSTRUKSI') return !allCompleted;
@@ -266,7 +287,7 @@ export const DaftungView: React.FC = () => {
   const totalDaftung = approvedDaftungs.length;
   const countSelesai = approvedDaftungs.filter((d) => {
     const wos = getCustomerWorkOrders(d);
-    return wos.length > 0 && wos.every(w => w.status === 'Selesai' || w.status === 'Closeout' || w.progress === 100);
+    return wos.length > 0 && wos.every((w) => isWoSelesaiOpsiA(w));
   }).length;
   const countKonstruksi = totalDaftung - countSelesai;
 
@@ -572,9 +593,9 @@ export const DaftungView: React.FC = () => {
                           <div className="divide-y divide-slate-300">
                             {relWos.map((w) => {
                               const stage = getWoOperationalStage(w);
-                              const matPct = Math.round(w.progressMaterial || 0);
-                              const jasaPct = Math.round(w.progressJasa || 0);
-                              const totalPct = Math.round(w.progress || 0);
+                              const matPct = Math.round((w.progressMaterial || 0) * 100) / 100;
+                              const jasaPct = Math.round((w.progressJasa || 0) * 100) / 100;
+                              const totalPct = Math.round((w.progress || 0) * 100) / 100;
 
                               return (
                                 <button
@@ -662,7 +683,7 @@ export const DaftungView: React.FC = () => {
           itemsPerPage={pageSize}
           onPageChange={setPage}
           onItemsPerPageChange={setPageSize}
-          pageSizeOptions={[5, 10, 25]}
+          pageSizeOptions={[5, 10, 25, 50]}
         />
       </div>
 
@@ -688,9 +709,9 @@ export const DaftungView: React.FC = () => {
         const stage = getWoOperationalStage(activeWo);
         const mats = activeWo.materials || [];
         const jasas = activeWo.jasaItems || [];
-        const matPct = Math.round(activeWo.progressMaterial || 0);
-        const jasaPct = Math.round(activeWo.progressJasa || 0);
-        const totalPct = Math.round(activeWo.progress || 0);
+        const matPct = Math.round((activeWo.progressMaterial || 0) * 100) / 100;
+        const jasaPct = Math.round((activeWo.progressJasa || 0) * 100) / 100;
+        const totalPct = Math.round((activeWo.progress || 0) * 100) / 100;
 
         const reservedMatCount = mats.filter((m) => (m.qtyReserved || 0) > 0).length;
         const takenMatCount = mats.filter((m) => (m.qtyTaken || 0) > 0).length;
@@ -710,8 +731,6 @@ export const DaftungView: React.FC = () => {
           takenMatCount > 0
         );
         const isSjVerified = activeWo.sjVerificationStatus === 'SESUAI' || verifiedMatCount > 0;
-        const isJasaDone = jasaPct >= 100 || (activeWo.progressStatus === 'DISETUJUI' && jasaPct >= 100);
-        const isClosed = activeWo.status === 'Closeout' || Boolean(activeWo.progressJasaLocked) || activeWo.status === 'Selesai';
 
         const timelineSteps: {
           title: string;
@@ -777,40 +796,51 @@ export const DaftungView: React.FC = () => {
                 : 'Belum memasuki tahap verifikasi fisik',
           },
           {
-            title: '5. Realisasi Pekerjaan Jasa Lapangan',
+            title: '5. Realisasi Progres Jasa & Closeout Pengawas',
             status:
               activeWo.progressStatus === 'DITOLAK'
                 ? 'warning'
-                : isJasaDone
+                : activeWo.progressJasaLocked || activeWo.status === 'Closeout'
                 ? 'done'
                 : activeWo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS' || jasaPct > 0 || isSjVerified
                 ? 'active'
                 : 'pending',
             meta:
-              activeWo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS'
+              activeWo.progressJasaLocked || activeWo.status === 'Closeout'
+                ? `Terkunci Closeout pada ${jasaPct}%${activeWo.progressLockedBy ? ` oleh ${activeWo.progressLockedBy}` : ''}`
+                : activeWo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS'
                 ? `Vendor mengirim update progres (${activeWo.progressSubmittedAt || 'baru saja'}) — menunggu verifikasi Pengawas`
                 : activeWo.progressStatus === 'DITOLAK'
                 ? `Ditolak Pengawas: ${activeWo.progressRejectedReason || '-'}`
                 : jasaPct > 0
-                ? `Realisasi ${jasaPct}% (${doneJasaCount}/${jasas.length} item selesai, ${activeJasaCount} item berjalan)`
+                ? `Realisasi ${jasaPct}% (${doneJasaCount}/${jasas.length} item selesai, ${activeJasaCount} item berjalan) — menunggu Closeout Pengawas`
                 : 'Belum ada realisasi jasa dilaporkan',
           },
           {
-            title: '6. Retur Material (TUG-10) & Closeout',
-            status: isClosed
-              ? 'done'
-              : activeWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
-              ? 'active'
-              : 'pending',
-            meta: isClosed
-              ? activeWo.progressJasaLocked
-                ? `Terkunci Closeout ${activeWo.progressLockedAt || ''}${activeWo.progressLockedBy ? ` oleh ${activeWo.progressLockedBy}` : ''}`
-                : 'Pekerjaan selesai (Siap Nyala)'
-              : activeWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
-              ? `Slip Retur ${activeWo.slipReturNumber || '-'} menunggu persetujuan Admin Gudang`
-              : activeWo.returStatus === 'RETUR_DISETUJUI'
-              ? `Retur disetujui Gudang (${returnedMatCount} item) — siap kunci Closeout`
-              : 'Menunggu penyelesaian pekerjaan & penutupan WO',
+            title: '6. Realisasi Material & Retur Gudang (TUG-10)',
+            status:
+              activeWo.returStatus === 'RETUR_DITOLAK'
+                ? 'warning'
+                : activeWo.pengawasRealizationVerified &&
+                  (returnedMatCount === 0 || activeWo.returStatus === 'RETUR_DISETUJUI')
+                ? 'done'
+                : activeWo.progressJasaLocked || activeWo.status === 'Closeout' || activeWo.vendorRealizationSubmitted
+                ? 'active'
+                : 'pending',
+            meta:
+              activeWo.returStatus === 'RETUR_DITOLAK'
+                ? `Slip Retur ditolak Gudang: ${activeWo.returRejectionReason || '-'}`
+                : activeWo.returStatus === 'RETUR_DISETUJUI'
+                ? `Retur disetujui Gudang (${returnedMatCount} item) — siap Sweeping Material`
+                : activeWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
+                ? `Slip Retur ${activeWo.slipReturNumber || '-'} menunggu persetujuan Admin Gudang`
+                : activeWo.vendorRealizationSubmitted && !activeWo.pengawasRealizationVerified
+                ? 'Vendor telah mengajukan TUG-10 — menunggu pengesahan Pengawas'
+                : activeWo.pengawasRealizationVerified && returnedMatCount === 0
+                ? 'Realisasi 100% terpasang (Nihil Retur) disahkan Pengawas — siap Sweeping Material'
+                : activeWo.progressJasaLocked || activeWo.status === 'Closeout'
+                ? 'WO telah Closeout — menunggu Vendor mengajukan laporan Realisasi & Retur TUG-10'
+                : 'Terbuka setelah Pengawas melakukan Kunci & Closeout',
           },
         ];
 

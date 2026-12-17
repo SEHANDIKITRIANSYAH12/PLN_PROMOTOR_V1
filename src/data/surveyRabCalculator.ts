@@ -1,4 +1,4 @@
-import { PoleData, SurveyRecord } from '@/types';
+import { PoleData, SurveyRecord, KhsCatalogOverrideRecord } from '@/types';
 import { RabRowItem, PAKET_1_TEMPLATE_RAW, PAKET_2_TEMPLATE_RAW } from './rabMasterData';
 
 /** Sumber judul pekerjaan: SurveyRecord atau Work Order (cukup field yang sama namanya). */
@@ -99,8 +99,8 @@ export function generateWorkTitlePln(
   const jtrType = jtrRaw.includes('SKUTR') ? 'SKUTR' : jtrRaw.includes('SUTR') ? 'SUTR' : jtrRaw.includes('SKTR') ? 'SKTR' : 'SKUTR';
   const jtrSeg = perluasan.jtr ? `Pembangunan ${jtrType}` : '';
 
-  const pasangBox = dayaBaruVA >= 53000;
-  const bongkarBox = dayaLamaVA >= 53000;
+  const pasangBox = dayaBaruVA >= 53000 && dayaBaruVA <= 197000;
+  const bongkarBox = dayaLamaVA >= 53000 && dayaLamaVA <= 197000;
   const boxSeg = pasangBox || bongkarBox
     ? `${[pasangBox && 'Pemasangan', bongkarBox && 'Pembongkaran'].filter(Boolean).join(' Dan ')} Box APP`
     : '';
@@ -493,7 +493,8 @@ export function formatDayaInput(raw: string): string {
 export function calculateRabFromSurvey(
   survey: RabSurveyInput,
   paket: 'paket1' | 'paket2' | 'PAKET_1' | 'PAKET_2',
-  customPrices?: Record<string, number>
+  customPrices?: Record<string, number>,
+  khsOverrides?: KhsCatalogOverrideRecord[]
 ): RabRowItem[] {
   const isPaket2 = (paket || '').toString().toLowerCase().includes('2');
 
@@ -709,7 +710,7 @@ export function calculateRabFromSurvey(
     volMap[127] = ticLen > 1000 && ticLen <= 2000 ? 1 : 0;
     volMap[128] = ticLen > 2000 ? Math.ceil(ticLen / 4000) : 0;
 
-    return buildActiveRabList(PAKET_2_TEMPLATE_RAW, volMap, customPrices);
+    return buildActiveRabList(PAKET_2_TEMPLATE_RAW, volMap, customPrices, khsOverrides);
   }
 
   // ===========================================================================
@@ -1132,7 +1133,7 @@ export function calculateRabFromSurvey(
   volMapP1[466] = hasTrafoLama ? 1 : 0;
   volMapP1[467] = hasTrafoLama ? 1 : 0;
 
-  return buildActiveRabList(PAKET_1_TEMPLATE_RAW, volMapP1, customPrices);
+  return buildActiveRabList(PAKET_1_TEMPLATE_RAW, volMapP1, customPrices, khsOverrides);
 }
 
 /**
@@ -1162,15 +1163,26 @@ export function getHeaderDepth(item: Omit<RabRowItem, 'rencanaVol' | 'rencanaTot
 function buildActiveRabList(
   template: Array<Omit<RabRowItem, 'rencanaVol' | 'rencanaTotal' | 'realisasiVol' | 'realisasiTotal'>>,
   volMap: Record<number, number>,
-  customPrices?: Record<string, number>
+  customPrices?: Record<string, number>,
+  khsOverrides?: KhsCatalogOverrideRecord[]
 ): RabRowItem[] {
+  const overrideById = new Map<string, KhsCatalogOverrideRecord>();
+  if (Array.isArray(khsOverrides)) {
+    for (const ov of khsOverrides) {
+      if (!ov.isCustom) overrideById.set(ov.id, ov);
+    }
+  }
+
   // 1. Hitung seluruh item
   const evaluated = template.map((raw) => {
     const rowNum = parseInt(raw.rowNumber, 10);
-    const vol = volMap[rowNum] || 0;
+    const ov = overrideById.get(raw.id);
+    const isDeactivated = ov?.isActive === false;
+    const vol = isDeactivated ? 0 : volMap[rowNum] || 0;
 
-    const effectiveHarga =
-      customPrices && customPrices[raw.id] !== undefined
+    const effectiveHarga = ov
+      ? ov.hargaSatuan
+      : customPrices && customPrices[raw.id] !== undefined
         ? customPrices[raw.id]
         : raw.hargaSatuan || 0;
 
@@ -1178,6 +1190,16 @@ function buildActiveRabList(
 
     return {
       ...raw,
+      ...(ov && !raw.isHeader
+        ? {
+            no: ov.no || raw.no,
+            kode: ov.kode ?? raw.kode,
+            desc: ov.desc || raw.desc,
+            sat: ov.sat || raw.sat,
+            subSection: ov.subSection || raw.subSection,
+            keterangan: ov.keterangan ?? raw.keterangan,
+          }
+        : {}),
       hargaSatuan: effectiveHarga,
       rencanaVol: vol,
       rencanaTotal: total,
@@ -1370,10 +1392,11 @@ export const isTiangRabRow = (row: RabRowItem) => {
 /** RAB WO Tiang hasil survey: baris tiang dari kalkulasi Paket 1 dan Paket 2. */
 export function calculateTiangRabFromSurvey(
   survey: RabSurveyInput,
-  customPrices?: Record<string, number>
+  customPrices?: Record<string, number>,
+  khsOverrides?: KhsCatalogOverrideRecord[]
 ): RabRowItem[] {
   return (['paket1', 'paket2'] as const).flatMap((paket) =>
-    calculateRabFromSurvey(survey, paket, customPrices)
+    calculateRabFromSurvey(survey, paket, customPrices, khsOverrides)
       .filter((row) => !row.isHeader && row.rencanaVol > 0 && isTiangRabRow(row))
       .map((row) => ({ ...row, id: `tb-${paket}-${row.id}` }))
   );

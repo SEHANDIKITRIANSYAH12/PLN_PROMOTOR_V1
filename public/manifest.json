@@ -1,0 +1,25 @@
+{
+  "name": "PROMOTOR - PT PLN (Persero) UP3 Banten Selatan",
+  "short_name": "PROMOTOR PLN",
+  "description": "Aplikasi Monitoring, Survey & Manajemen Konstruksi Terpadu PLN UP3 Banten Selatan (Offline-First)",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1f5f9",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    {
+      "src": "/Logo_PLN.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/Logo_PLN.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

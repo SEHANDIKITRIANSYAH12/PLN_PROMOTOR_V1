@@ -259,6 +259,7 @@ model WorkOrder {
   slipReturNumber String?
   slipReturDate   String?
   slipReturPhotos String[] @default([])
+  returGiNumber   String?
   returStatus     String?
   returApprovedAt String?
   returApprovedBy String?
@@ -330,6 +331,8 @@ model WoMaterial {
   takenAt            String?
   qtyInstalled       Float?
   qtyReturned        Float?
+  qtyReturnedAccepted Float?
+  returConditionNote String?
   isVerified         Boolean?
   verificationNote   String?
   unit               String   @default("")
@@ -338,6 +341,7 @@ model WoMaterial {
   kode               String?
   isReplaced         Boolean?
   originalMaterialName String?
+  replacementReason  String?
   isHold             Boolean?
   holdReason         String?
   vendorNotes        String?
@@ -598,8 +602,18 @@ model Sweeping {
   createdAt      String
   catatan        String?
   ttdVendorName  String?
+  ttdVendorSignature String?
   ttdPengawasName String?
+  ttdPengawasSignature String?
   ttdGudangName   String?
+  ttdGudangSignature String?
+  ttdAsmanName    String?
+  ttdAsmanSignature String?
+  verifiedAt      String?
+  approvedAt      String?
+  rejectionReason String?
+  rejectedBy      String?
+  rejectedAt      String?
   woIds          String[] @default([])
 
   sysIdx       Int      @default(0)
@@ -620,6 +634,7 @@ model SweepingItem {
   volPengambilan Float  @default(0)
   satPengambilan String @default("")
   noTug9         String?
+  sjNumber       String?
   ketPengambilan String?
   volTerpasang   Float  @default(0)
   satTerpasang   String @default("")
@@ -656,6 +671,31 @@ model KhsPrice {
   price  Float   @default(0)
 }
 
+/// Penyesuaian / item baru / status aktif katalog Master HS (WO Paket 1 & Paket 2).
+model KhsCatalogOverride {
+  id           String   @id
+  paket        String
+  section      String
+  subSection   String   @default("")
+  no           String   @default("")
+  kode         String   @default("")
+  desc         String
+  sat          String   @default("")
+  hargaSatuan  Float    @default(0)
+  keterangan   String   @default("")
+  tahunBerlaku String?
+  isCustom     Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  updatedBy    String?
+  updatedAt    String?
+
+  sysIdx       Int      @default(0)
+  sysCreatedAt DateTime @default(now())
+  sysUpdatedAt DateTime @updatedAt
+
+  @@index([paket, section])
+}
+
 /// Log audit. Tidak punya kunci alami di aplikasi, jadi pakai bigserial.
 model Audit {
   seq      Int     @id @default(autoincrement())
@@ -667,4 +707,35 @@ model Audit {
   sysIdx   Int      @default(0)
 
   @@index([time])
+}
+
+/// Akun pengguna aplikasi (login server-side + RBAC).
+model User {
+  id             String   @id
+  name           String
+  username       String   @unique
+  passwordHash   String
+  role           String
+  vendorId       String?
+  vendorName     String?
+  supervisorId   String?
+  supervisorName String?
+  nip            String?
+  unit           String?
+  phone          String?
+  email          String?
+  status         String   @default("AKTIF")
+  mustChangePass Boolean  @default(false)
+
+  sysCreatedAt DateTime @default(now())
+  sysUpdatedAt DateTime @updatedAt
+}
+
+/// Metadata versi per slice state untuk optimistic locking & auto-refresh multi-user.
+model SliceMeta {
+  slice         String   @id
+  version       Int      @default(1)
+  recentChanges Json?
+  updatedBy     String?
+  updatedAt     DateTime @updatedAt
 }

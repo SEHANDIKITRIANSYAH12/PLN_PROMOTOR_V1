@@ -139,6 +139,8 @@ export interface WoMaterialItem {
   takenAt?: string; // Waktu pengambilan
   qtyInstalled?: number; // Jumlah fisik terpasang di lapangan (input vendor & pengawas)
   qtyReturned?: number; // Jumlah sisa yang dikembalikan / retur ke gudang
+  qtyReturnedAccepted?: number; // Jumlah retur yang diterima layak masuk stok gudang
+  returConditionNote?: string; // Catatan kondisi fisik barang retur (Baik / Rusak / Selisih)
   isVerified?: boolean; // Status verifikasi pengawas
   verificationNote?: string; // Catatan verifikasi material
   unit: string;
@@ -148,6 +150,7 @@ export interface WoMaterialItem {
   // Tambahan substitusi & hold
   isReplaced?: boolean;
   originalMaterialName?: string;
+  replacementReason?: string;
   isHold?: boolean;
   holdReason?: string;
   vendorNotes?: string;
@@ -382,6 +385,7 @@ export interface WorkOrderRecord {
   slipReturNumber?: string;
   slipReturDate?: string;
   slipReturPhotos?: string[];
+  returGiNumber?: string;
   returStatus?: 'Draft' | 'MENUNGGU_VERIFIKASI_PENGAWAS' | 'MENUNGGU_VERIFIKASI_GUDANG' | 'RETUR_DISETUJUI' | 'RETUR_DITOLAK';
   returApprovedAt?: string;
   returApprovedBy?: string;
@@ -575,6 +579,7 @@ export interface SweepingMaterialItem {
   volPengambilan: number;
   satPengambilan: string;
   noTug9?: string;
+  sjNumber?: string;
   ketPengambilan?: string;
   // Material Terpasang
   volTerpasang: number;
@@ -601,8 +606,18 @@ export interface SweepingRecord {
   createdAt: string;
   catatan?: string;
   ttdVendorName?: string;
+  ttdVendorSignature?: string;
   ttdPengawasName?: string;
+  ttdPengawasSignature?: string;
   ttdGudangName?: string;
+  ttdGudangSignature?: string;
+  ttdAsmanName?: string;
+  ttdAsmanSignature?: string;
+  verifiedAt?: string;
+  approvedAt?: string;
+  rejectionReason?: string;
+  rejectedBy?: string;
+  rejectedAt?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -624,4 +639,25 @@ export interface UlpRecord {
   address?: string;
   manager?: string;
   status: 'AKTIF' | 'NONAKTIF';
+}
+
+// ---------------------------------------------------------------------------
+// MASTER HARGA SATUAN KHS (WO PAKET 1 & PAKET 2 - CRUD OVERRIDE & CUSTOM ITEM)
+// ---------------------------------------------------------------------------
+export interface KhsCatalogOverrideRecord {
+  id: string; // ID bawaan ('p1-...', 'p2-...') atau ID custom ('khs-p1-...', 'khs-p2-...')
+  paket: 'paket1' | 'paket2';
+  section: 'MATERIAL' | 'JASA';
+  subSection: string;
+  no: string;
+  kode: string;
+  desc: string;
+  sat: string;
+  hargaSatuan: number;
+  keterangan: string;
+  tahunBerlaku?: string;
+  isCustom?: boolean;
+  isActive?: boolean; // false = dinonaktifkan untuk item bawaan
+  updatedBy?: string;
+  updatedAt?: string;
 }

@@ -13,6 +13,7 @@ import {
   formatDaya,
 } from '@/data/surveyRabCalculator';
 import { usePromotorStore, isWoEditable } from '@/store/usePromotorStore';
+import { resolveKhsCatalog, ResolvedKhsItem } from '@/lib/khsCatalog';
 import {
   X,
   Printer,
@@ -22,7 +23,9 @@ import {
   Trash2,
   CheckCircle2,
   RotateCcw,
-  Eye
+  Eye,
+  Plus,
+  Search
 } from 'lucide-react';
 import { SignaturePadModal } from './SignaturePadModal';
 
@@ -116,8 +119,12 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
   allowVolumeEdit = false,
   onSavePreviewVolumes,
 }) => {
-  const { workOrders, surveys, customKhsPrices, updateWoVolumes, removeWoMaterialItem, removeWoJasaItem, updateWoSignatures, currentPage } = usePromotorStore();
+  const { workOrders, surveys, customKhsPrices, khsCatalogOverrides, updateWoVolumes, removeWoMaterialItem, removeWoJasaItem, addWoMaterialItem, addWoJasaItem, updateWoSignatures, currentPage } = usePromotorStore();
   const isAsmanPage = currentPage === 'persetujuan-wo';
+  const [showKhsPicker, setShowKhsPicker] = useState(false);
+  const [khsPickerSearch, setKhsPickerSearch] = useState('');
+  const [khsPickerSection, setKhsPickerSection] = useState<'JASA' | 'MATERIAL'>('JASA');
+  const [khsPickerQty, setKhsPickerQty] = useState<string>('1');
 
   // --- Tab dokumen WO: satu tab per WO milik pelanggan yang sama ---
   const tabWos = useMemo(
@@ -354,9 +361,9 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
     //    tiang), jadi jangan dihitung ulang dari survey paket 2. Di mode RAB survey,
     //    WO Tiang = baris tiang dari Paket 1 & 2, dan paket tanpa pemicu tidak dihitung.
     if (isSurveyTiang && survey) {
-      baseItems = calculateTiangRabFromSurvey(survey, customKhsPrices);
+      baseItems = calculateTiangRabFromSurvey(survey, customKhsPrices, khsCatalogOverrides);
     } else if (survey && !noSurveyDoc && !docMeta.isTiang) {
-      baseItems = calculateRabFromSurvey(survey, activePaket, customKhsPrices);
+      baseItems = calculateRabFromSurvey(survey, activePaket, customKhsPrices, khsCatalogOverrides);
     }
 
     // 2. Jika item aktif dari survey kosong, gunakan material langsung dari Work Order (Fallback cerdas)
@@ -457,8 +464,16 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
           }
           return item;
         }
-        if (!isWoCustomized) return { ...item, woRef: fromWo.ref };
+        // Snapshot harga WO selalu dipertahankan agar perubahan tarif KHS tahun baru tidak mengubah nilai WO lama
         const harga = fromWo.harga > 0 ? fromWo.harga : item.hargaSatuan;
+        if (!isWoCustomized) {
+          return {
+            ...item,
+            woRef: fromWo.ref,
+            hargaSatuan: harga,
+            rencanaTotal: Math.round(item.rencanaVol * harga),
+          };
+        }
         return {
           ...item,
           woRef: fromWo.ref,
@@ -466,6 +481,60 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
           rencanaVol: fromWo.vol,
           rencanaTotal: Math.round(fromWo.vol * harga),
         };
+      });
+
+      // Sisipkan item tambahan yang ditambah manual ke WO dari Master KHS (di luar hasil survey otomatis)
+      const matchedMatIdx = new Set(baseItems.filter((b) => b.woRef?.group === 'materials').map((b) => b.woRef!.index));
+      const matchedJasIdx = new Set(baseItems.filter((b) => b.woRef?.group === 'jasaItems').map((b) => b.woRef!.index));
+      (targetWo.materials || []).forEach((m, index) => {
+        if (matchedMatIdx.has(index)) return;
+        const vol = m.qtyAllocated || m.qtyReksis || 0;
+        const harga = m.hargaSatuan || 0;
+        baseItems.push({
+          id: `wo-extra-mat-${index}`,
+          rowNumber: String(index + 1),
+          no: String(index + 1),
+          kode: m.kode || '',
+          desc: m.material,
+          sat: m.unit || 'bh',
+          isHeader: false,
+          headerLevel: null,
+          section: 'MATERIAL',
+          subSection: m.kategori || 'ITEM MATERIAL TAMBAHAN KHS',
+          hargaSatuan: harga,
+          rencanaVol: vol,
+          rencanaTotal: Math.round(vol * harga),
+          realisasiVol: 0,
+          realisasiTotal: 0,
+          keterangan: 'Item Tambahan WO',
+          isSurveyItem: true,
+          woRef: { group: 'materials', index },
+        });
+      });
+      (targetWo.jasaItems || []).forEach((j, index) => {
+        if (matchedJasIdx.has(index)) return;
+        const vol = j.qtyTarget || 0;
+        const harga = j.hargaSatuan || 0;
+        baseItems.push({
+          id: `wo-extra-jasa-${index}`,
+          rowNumber: String(index + 1),
+          no: String(index + 1),
+          kode: j.kode || '',
+          desc: j.deskripsi,
+          sat: j.unit || 'ls',
+          isHeader: false,
+          headerLevel: null,
+          section: 'JASA',
+          subSection: j.subKategori || 'ITEM JASA TAMBAHAN KHS',
+          hargaSatuan: harga,
+          rencanaVol: vol,
+          rencanaTotal: Math.round(vol * harga),
+          realisasiVol: j.qtyRealisasi || 0,
+          realisasiTotal: Math.round((j.qtyRealisasi || 0) * harga),
+          keterangan: 'Item Tambahan WO',
+          isSurveyItem: true,
+          woRef: { group: 'jasaItems', index },
+        });
       });
     }
 
@@ -496,7 +565,24 @@ export const RabDocumentModal: React.FC<RabDocumentModalProps> = ({
       }
       return item;
     });
-  }, [survey, activePaket, realisasiOverrides, customKhsPrices, woData, matchedWo, docMeta, isVolumeEditActive, isSurveyTiang, noSurveyDoc, isWoMode]);
+  }, [survey, activePaket, realisasiOverrides, customKhsPrices, khsCatalogOverrides, woData, matchedWo, docMeta, isVolumeEditActive, isSurveyTiang, noSurveyDoc, isWoMode]);
+
+  const khsPickerItems: ResolvedKhsItem[] = useMemo(() => {
+    if (!showKhsPicker) return [];
+    const paketKey = activePaket === 'paket2' ? 'paket2' : 'paket1';
+    const q = khsPickerSearch.trim().toLowerCase();
+    return resolveKhsCatalog(paketKey, customKhsPrices, khsCatalogOverrides)
+      .filter((it) => !it.isHeader && it.isActive && it.section === khsPickerSection)
+      .filter((it) => {
+        if (!q) return true;
+        return (
+          it.desc.toLowerCase().includes(q) ||
+          it.kode.toLowerCase().includes(q) ||
+          it.subSection.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 40);
+  }, [showKhsPicker, activePaket, customKhsPrices, khsCatalogOverrides, khsPickerSection, khsPickerSearch]);
 
   // Volume yang sedang diketik Asman (belum disimpan) langsung dihitung ke total dokumen.
   const rabItems = useMemo(() => {
@@ -1111,6 +1197,17 @@ ${signatureBlock}
             {canEditVolume && (
               isVolumeEditActive ? (
                 <div className="flex items-center gap-1.5 bg-slate-800/90 p-1 rounded-xl border border-slate-700 shadow-inner">
+                  {woData && (
+                    <button
+                      type="button"
+                      onClick={() => setShowKhsPicker(true)}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                      title="Tambahkan item jasa atau material dari Master KHS ke Work Order ini"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Tambah Item KHS</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={stopVolumeEdit}
@@ -1787,6 +1884,128 @@ ${signatureBlock}
           </div>
         </div>
       </div>
+
+      {/* Modal Picker Tambah Item dari Master KHS */}
+      {showKhsPicker && woData && (
+        <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[82vh]">
+            <div className="p-4 px-5 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-sm">Tambah Item Jasa / Material dari Master KHS</h3>
+                <p className="text-[11px] text-slate-300">
+                  WO {woData.noWorkOrder || woData.id} ({activePaket === 'paket2' ? 'WO Paket 2' : 'WO Paket 1'})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowKhsPicker(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex rounded-lg border border-slate-300 bg-white overflow-hidden">
+                {(['JASA', 'MATERIAL'] as const).map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setKhsPickerSection(sec)}
+                    className={`px-3 py-1.5 font-bold cursor-pointer transition ${
+                      khsPickerSection === sec
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {sec}
+                  </button>
+                ))}
+              </div>
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                <input
+                  type="text"
+                  value={khsPickerSearch}
+                  onChange={(e) => setKhsPickerSearch(e.target.value)}
+                  placeholder="Cari uraian / kode item KHS..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-600 font-semibold">Volume:</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  value={khsPickerQty}
+                  onChange={(e) => setKhsPickerQty(e.target.value)}
+                  className="w-20 px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-mono font-bold text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-y-auto divide-y divide-slate-100 flex-1 text-xs">
+              {khsPickerItems.length === 0 ? (
+                <div className="p-8 text-center text-slate-500">
+                  Tidak ada item aktif yang cocok dengan pencarian.
+                </div>
+              ) : (
+                khsPickerItems.map((it) => (
+                  <div key={it.id} className="p-3 px-4 flex items-center justify-between gap-3 hover:bg-blue-50/40">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {it.isCustom && (
+                          <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-[10px] font-bold">
+                            BARU
+                          </span>
+                        )}
+                        <span className="font-bold text-slate-900 truncate">{it.desc}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {it.subSection || it.section} • Sat: <b>{it.sat || '-'}</b> • Harga: <b>Rp {it.hargaSatuan.toLocaleString('id-ID')}</b>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const qty = parseFloat(khsPickerQty);
+                        if (isNaN(qty) || qty <= 0) {
+                          alert('Masukkan volume lebih dari 0');
+                          return;
+                        }
+                        if (it.section === 'JASA') {
+                          addWoJasaItem(woData.id, {
+                            deskripsi: it.desc,
+                            subKategori: it.subSection || 'KELOMPOK JASA',
+                            unit: it.sat || 'ls',
+                            qtyTarget: qty,
+                            hargaSatuan: it.hargaSatuan,
+                            kode: it.kode,
+                          });
+                        } else {
+                          addWoMaterialItem(woData.id, {
+                            material: it.desc,
+                            qtyReksis: qty,
+                            unit: it.sat || 'bh',
+                            kategori: it.subSection || 'KELOMPOK MATERIAL',
+                            hargaSatuan: it.hargaSatuan,
+                            kode: it.kode,
+                          });
+                        }
+                        setShowKhsPicker(false);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shrink-0 cursor-pointer"
+                    >
+                      + Tambah
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Tanda Tangan Digital */}
       <SignaturePadModal

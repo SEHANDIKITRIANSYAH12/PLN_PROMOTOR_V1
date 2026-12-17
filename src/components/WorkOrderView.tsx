@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useEffectEvent, useMemo } from 'react';
 import { usePromotorStore, deriveVendorOptions, nextFreeWoBase } from '@/store/usePromotorStore';
+import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
 import { WorkOrderRecord } from '@/types';
 import {
   HardHat,
@@ -32,6 +33,7 @@ import {
 import { Pagination } from '@/components/Pagination';
 import { RabDocumentModal } from '@/components/RabDocumentModal';
 import { formatDaya } from '@/data/surveyRabCalculator';
+import { isWoSelesaiOpsiA } from '@/lib/jasaToMaterialMapper';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
 import { getSurveyPackages, calculateRabFromSurvey, calculateTiangRabFromSurvey } from '@/data/surveyRabCalculator';
 import { WoMaterialItem, WoJasaItem } from '@/types';
@@ -61,6 +63,7 @@ export const WorkOrderView: React.FC = () => {
     deleteWorkOrder, 
     showToast,
     customKhsPrices,
+    khsCatalogOverrides,
     submitWoToAsman,
     reassignSupervisor,
     currentUser,
@@ -110,7 +113,7 @@ export const WorkOrderView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [woPage, setWoPage] = useState(1);
-  const [woPageSize, setWoPageSize] = useState(5);
+  const [woPageSize, setWoPageSize] = useState(10);
 
   // Modal Alihkan Pengawas
   const [reassignModalWo, setReassignModalWo] = useState<WorkOrderRecord | null>(null);
@@ -192,7 +195,7 @@ export const WorkOrderView: React.FC = () => {
       if (matched.director) setTbNarahubung(matched.director);
       if (matched.phone) setTbPhone(matched.phone);
     }
-    const matchedContract = contracts.find((c) => c.vendorName.trim().toLowerCase() === vName.trim().toLowerCase() && c.jenisPekerjaan === 'Tiang');
+    const matchedContract = contracts.find((c) => c.vendorName.trim().toLowerCase() === vName.trim().toLowerCase() && c.jenisPekerjaan === 'Tiang' && c.status === 'AKTIF');
     if (matchedContract) {
       setTbContractId(matchedContract.id);
       if (matchedContract.supervisorName) setTbPengawas1(matchedContract.supervisorName);
@@ -257,7 +260,7 @@ export const WorkOrderView: React.FC = () => {
       (cand?.surveyId ? surveys.find((item) => item.id === cand.surveyId) : undefined);
 
     if (!s) {
-      return { hasP1: true, hasP2: true, hasTiang: true };
+      return { hasP1: true, hasP2: true, hasTiang: false };
     }
 
     // Aturan paket sama dengan output RAB di menu Survey (lihat getSurveyPackages).
@@ -315,13 +318,13 @@ export const WorkOrderView: React.FC = () => {
     setCandidateHasTiang(hasTiang);
 
     const initialP1Vendor = existingP1?.vendor || activeP1[0]?.vendorName || 'PT. HILMAN PRIMA PERKASA';
-    const initialP1Contract = contracts.find((c) => c.vendorName.trim().toLowerCase() === initialP1Vendor.trim().toLowerCase() && c.jenisPekerjaan === 'Paket 1') || activeP1[0];
+    const initialP1Contract = activeP1.find((c) => c.vendorName.trim().toLowerCase() === initialP1Vendor.trim().toLowerCase()) || activeP1[0];
 
     const initialP2Vendor = existingP2?.vendor || activeP2[0]?.vendorName || 'PT. TAWAKAL KARYA TEKNIK';
-    const initialP2Contract = contracts.find((c) => c.vendorName.trim().toLowerCase() === initialP2Vendor.trim().toLowerCase() && c.jenisPekerjaan === 'Paket 2') || activeP2[0];
+    const initialP2Contract = activeP2.find((c) => c.vendorName.trim().toLowerCase() === initialP2Vendor.trim().toLowerCase()) || activeP2[0];
 
     const defaultTbVendor = existingTb?.vendor || activeTb[0]?.vendorName || 'PT. ENERGI BANTEN SEJAHTERA';
-    const initialTbContract = contracts.find((c) => c.vendorName.trim().toLowerCase() === defaultTbVendor.trim().toLowerCase() && c.jenisPekerjaan === 'Tiang') || activeTb[0];
+    const initialTbContract = activeTb.find((c) => c.vendorName.trim().toLowerCase() === defaultTbVendor.trim().toLowerCase()) || activeTb[0];
     const matchedTbVendor = vendors.find((v) => v.name === defaultTbVendor);
 
     setP1Enabled(hasP1 && (!existingP1 || isRevision(existingP1)));
@@ -407,9 +410,12 @@ export const WorkOrderView: React.FC = () => {
       return;
     }
 
-    const selP1 = contracts.find((c) => c.id === p1ContractId);
-    const selP2 = contracts.find((c) => c.id === p2ContractId);
-    const selTb = contracts.find((c) => c.id === tbContractId) || contracts.find((c) => c.jenisPekerjaan === 'Tiang');
+    const selP1 = contracts.find((c) => c.id === p1ContractId) ||
+      contracts.find((c) => c.vendorName.trim().toLowerCase() === p1Vendor.trim().toLowerCase() && c.jenisPekerjaan === 'Paket 1' && c.status === 'AKTIF');
+    const selP2 = contracts.find((c) => c.id === p2ContractId) ||
+      contracts.find((c) => c.vendorName.trim().toLowerCase() === p2Vendor.trim().toLowerCase() && c.jenisPekerjaan === 'Paket 2' && c.status === 'AKTIF');
+    const selTb = contracts.find((c) => c.id === tbContractId) ||
+      contracts.find((c) => c.vendorName.trim().toLowerCase() === tbVendor.trim().toLowerCase() && c.jenisPekerjaan === 'Tiang' && c.status === 'AKTIF');
 
     const success = createWorkOrdersFromDaftung(selCandidate.id, selCandidate.idpel, selCandidate.customerName, {
       paket1: {
@@ -501,7 +507,7 @@ export const WorkOrderView: React.FC = () => {
 
     if (matchedSurvey) {
       if (isP1) {
-        const rab = calculateRabFromSurvey(matchedSurvey, 'paket1', customKhsPrices);
+        const rab = calculateRabFromSurvey(matchedSurvey, 'paket1', customKhsPrices, khsCatalogOverrides);
         calculatedMaterials = rab
           .filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL')
           .map((r) => ({
@@ -528,7 +534,7 @@ export const WorkOrderView: React.FC = () => {
           progresPersen: 0,
         }));
       } else if (isP2) {
-        const rab = calculateRabFromSurvey(matchedSurvey, 'paket2', customKhsPrices);
+        const rab = calculateRabFromSurvey(matchedSurvey, 'paket2', customKhsPrices, khsCatalogOverrides);
         calculatedMaterials = rab
           .filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL')
           .map((r) => ({
@@ -556,7 +562,7 @@ export const WorkOrderView: React.FC = () => {
         }));
       } else {
         // WO Tiang
-        const tiangRab = calculateTiangRabFromSurvey(matchedSurvey, customKhsPrices);
+        const tiangRab = calculateTiangRabFromSurvey(matchedSurvey, customKhsPrices, khsCatalogOverrides);
         calculatedMaterials = tiangRab
           .filter((r) => !r.isHeader && r.rencanaVol > 0 && r.section === 'MATERIAL')
           .map((r) => ({
@@ -768,18 +774,18 @@ export const WorkOrderView: React.FC = () => {
                   const isDraft = w.status === 'Draf' || w.approvalStatus === 'DRAFT';
                   const isPending = w.status === 'Menunggu Persetujuan Asman';
                   const isRejected = w.status === 'Dikembalikan' || w.approvalStatus === 'REJECTED';
-                  const isCompleted = w.progress === 100 || w.status === 'Selesai';
+                  const isCompleted = isWoSelesaiOpsiA(w);
 
                   const mats = w.materials || [];
                   const hasRemainingToTake = mats.some((m) => {
                     if (m.isHold) return true;
-                    const req = m.qtyReserved !== undefined ? m.qtyReserved : (m.qtyAllocated || m.qtyReksis || 1);
-                    return (m.qtyTaken || 0) < req;
+                    const req = m.qtyReserved !== undefined ? m.qtyReserved : (m.qtyAllocated ?? m.qtyReksis ?? 0);
+                    return req > 0 && (m.qtyTaken || 0) < req;
                   });
                   const isAllMatVerified = mats.length > 0 && mats.every((m) => {
                     if (m.isHold || !m.isVerified) return false;
-                    const req = m.qtyReserved !== undefined ? m.qtyReserved : (m.qtyAllocated || m.qtyReksis || 1);
-                    return (m.qtyTaken || 0) >= req;
+                    const req = m.qtyReserved !== undefined ? m.qtyReserved : (m.qtyAllocated ?? m.qtyReksis ?? 0);
+                    return req > 0 ? (m.qtyTaken || 0) >= req : true;
                   });
 
                   // Progres material resmi: hanya bertambah jika sudah diverifikasi pengawas
@@ -979,22 +985,49 @@ export const WorkOrderView: React.FC = () => {
                             <Clock className="w-3 h-3 text-amber-700 animate-pulse" />
                             <span>Menunggu Asman</span>
                           </span>
-                        ) : w.status === 'Closeout' ? (
+                        ) : isCompleted ? (
                           <span
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-slate-800 text-amber-300 border border-slate-700"
-                            title={`Progres jasa dikunci oleh ${w.progressLockedBy || 'Pengawas'}${w.progressLockedAt ? ` • ${new Date(w.progressLockedAt).toLocaleString('id-ID')}` : ''}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300"
+                            title={`Selesai & Closeout oleh ${w.progressLockedBy || 'Pengawas'}${w.progressLockedAt ? ` • ${new Date(w.progressLockedAt).toLocaleString('id-ID')}` : ''}`}
+                          >
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            <span>Selesai ({w.progress}%)</span>
+                          </span>
+                        ) : w.status === 'Closeout' || w.progressJasaLocked ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold border ${
+                              w.returStatus === 'RETUR_DITOLAK'
+                                ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                : w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
+                                ? 'bg-orange-50 text-orange-800 border-orange-300'
+                                : w.vendorRealizationSubmitted && !w.pengawasRealizationVerified
+                                ? 'bg-purple-50 text-purple-800 border-purple-300'
+                                : 'bg-amber-50 text-amber-900 border-amber-300'
+                            }`}
+                            title="WO telah Closeout — sedang menyelesaikan tahapan Realisasi / Retur TUG-10"
                           >
                             <Lock className="w-3 h-3" />
-                            <span>Closeout ({w.progress}%)</span>
-                          </span>
-                        ) : isCompleted ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
-                            <Check className="w-3 h-3 text-emerald-600" />
-                            <span>Selesai (100%)</span>
+                            <span>
+                              {w.returStatus === 'RETUR_DITOLAK'
+                                ? 'Closeout • Revisi Retur'
+                                : w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
+                                ? 'Closeout • Verif Gudang'
+                                : w.vendorRealizationSubmitted && !w.pengawasRealizationVerified
+                                ? 'Closeout • Verif TUG-10'
+                                : 'Closeout • Tunggu TUG-10'}
+                            </span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                            <span>{w.status}</span>
+                            <span>
+                              {w.status === 'Selesai'
+                                ? (w.progress || 0) >= 100
+                                  ? 'Menunggu Closeout'
+                                  : 'Konstruksi'
+                                : (w.progress || 0) >= 100 && w.sjVerificationStatus === 'SESUAI' && w.progressStatus === 'DISETUJUI'
+                                ? 'Menunggu Closeout'
+                                : w.status}
+                            </span>
                           </span>
                         )}
                       </td>
@@ -1122,21 +1155,8 @@ export const WorkOrderView: React.FC = () => {
                                 <span>Dokumen WO</span>
                               </button>
 
-                              {/* HANYA Super Admin yang boleh membatalkan WO yang sudah disetujui, dan HANYA JIKA belum ada material diambil & belum Closeout */}
-                              {currentRole === 'Super Admin' && !w.materials?.some((m) => (m.qtyTaken || 0) > 0) && w.status !== 'Closeout' && !w.progressJasaLocked && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (confirm(`⚠️ OVERRIDE SUPER ADMIN:\nApakah Anda yakin ingin membatalkan/menghapus Work Order resmi ${w.id}?\n\nPeringatan: WO ini telah disetujui sebelumnya.`)) {
-                                      deleteWorkOrder(w.id);
-                                    }
-                                  }}
-                                  className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                  title="Batalkan WO Resmi (Khusus Super Admin)"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
+                              {/* Super Admin boleh hapus paksa WO resmi kapan saja (mengembalikan stok & menghapus transaksi terkait) */}
+                              <SuperAdminDeleteWoButton wo={w} />
                             </>
                           )}
                         </div>
@@ -1155,7 +1175,7 @@ export const WorkOrderView: React.FC = () => {
           itemsPerPage={woPageSize}
           onPageChange={setWoPage}
           onItemsPerPageChange={setWoPageSize}
-          pageSizeOptions={[5, 10, 25]}
+          pageSizeOptions={[5, 10, 25, 50]}
         />
       </div>
 
@@ -1357,7 +1377,7 @@ export const WorkOrderView: React.FC = () => {
                           onChange={(e) => {
                             const val = e.target.value;
                             setP1Vendor(val);
-                            const matched = contracts.find((c) => c.vendorName.trim().toLowerCase() === val.trim().toLowerCase() && c.jenisPekerjaan === 'Paket 1');
+                            const matched = contracts.find((c) => c.vendorName.trim().toLowerCase() === val.trim().toLowerCase() && c.jenisPekerjaan === 'Paket 1' && c.status === 'AKTIF');
                             if (matched) {
                               setP1ContractId(matched.id);
                               if (matched.supervisorName) setP1Pengawas1(matched.supervisorName);
@@ -1484,7 +1504,7 @@ export const WorkOrderView: React.FC = () => {
                           onChange={(e) => {
                             const val = e.target.value;
                             setP2Vendor(val);
-                            const matched = contracts.find((c) => c.vendorName.trim().toLowerCase() === val.trim().toLowerCase() && c.jenisPekerjaan === 'Paket 2');
+                            const matched = contracts.find((c) => c.vendorName.trim().toLowerCase() === val.trim().toLowerCase() && c.jenisPekerjaan === 'Paket 2' && c.status === 'AKTIF');
                             if (matched) {
                               setP2ContractId(matched.id);
                               if (matched.supervisorName) setP2Pengawas1(matched.supervisorName);

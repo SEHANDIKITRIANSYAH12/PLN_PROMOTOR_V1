@@ -35,7 +35,8 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
     surveys, 
     daftungs, 
     workOrders, 
-    customKhsPrices, 
+    customKhsPrices,
+    khsCatalogOverrides,
     materialCodeMap, 
     showToast 
   } = usePromotorStore();
@@ -97,8 +98,8 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
       if (hasIssuedWo) return;
       const isPaid = srv.paymentStatus === 'Sudah Bayar' || Boolean(matchedDaftung);
 
-      const p1Items = calculateRabFromSurvey(srv, 'paket1', customKhsPrices);
-      const p2Items = calculateRabFromSurvey(srv, 'paket2', customKhsPrices);
+      const p1Items = calculateRabFromSurvey(srv, 'paket1', customKhsPrices, khsCatalogOverrides);
+      const p2Items = calculateRabFromSurvey(srv, 'paket2', customKhsPrices, khsCatalogOverrides);
       const allItems = [...p1Items, ...p2Items].filter((it) => !it.isHeader && it.section === 'MATERIAL');
 
       allItems.forEach((it) => {
@@ -142,10 +143,12 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
       });
     });
 
-    // B. Hitung Reservasi dari Work Orders Aktif
+    // B. Hitung Kebutuhan & Reservasi dari Work Orders Aktif (yang materialnya belum keluar fisik dari gudang)
     workOrders.forEach((wo) => {
+      if (wo.status === 'Dikembalikan' || wo.approvalStatus === 'REJECTED') return;
       if (wo.materials && wo.materials.length > 0) {
         wo.materials.forEach((m) => {
+          if (m.isHold) return;
           const rawKode = (m.kode || '').trim();
           const mappedKode = rawKode ? (materialCodeMap[rawKode] || rawKode) : '';
           const matchedStock = stocks.find(
@@ -158,15 +161,23 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
           if (!matCode) return;
           ensureItem(matCode);
 
-          const rVol = m.qtyAllocated || m.qtyReksis || 0;
-          if (rVol > 0) {
-            agg[matCode].reservasi += rVol;
+          const fullNeed = m.qtyAllocated || m.qtyReksis || 0;
+          const unpickedNeed = Math.max(0, fullNeed - (m.qtyTaken || 0));
+          const reservedSap =
+            m.qtyReservedSap ?? (m.stockType !== 'NON_STOK' ? (m.qtyReserved || 0) : 0);
+          const activeReserved = Math.max(0, Math.min(unpickedNeed, reservedSap - (m.qtyTakenSap || 0)));
+
+          if (unpickedNeed > 0) {
+            // Kebutuhan WO yang belum diambil secara fisik masih berada di stok gudang (masuk ke kolom DAFTUNG agar seimbang vs qtyFisik)
+            agg[matCode].daftung += unpickedNeed;
+            agg[matCode].reservasi += activeReserved;
+
             const cName = wo.customerName || `WO ${wo.id}`;
             const existing = agg[matCode].customers.find(
               (c) => c.customerName === cName && c.type === 'RESERVASI_WO'
             );
             if (existing) {
-              existing.qty += rVol;
+              existing.qty += unpickedNeed;
             } else {
               agg[matCode].customers.push({
                 customerId: wo.id,
@@ -175,7 +186,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
                 surveyId: wo.surveyId,
                 idpel: wo.idpel,
                 type: 'RESERVASI_WO',
-                qty: rVol,
+                qty: unpickedNeed,
                 unit: m.unit || 'Unit',
               });
             }
@@ -185,7 +196,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
     });
 
     return agg;
-  }, [surveys, daftungs, workOrders, customKhsPrices, materialCodeMap, stocks]);
+  }, [surveys, daftungs, workOrders, customKhsPrices, khsCatalogOverrides, materialCodeMap, stocks]);
 
   // 2. Gabungkan dengan Stok Gudang untuk membentuk Baris Neraca Material Persis Gambar Client
   const rows = useMemo(() => {
@@ -202,10 +213,13 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
       const daftung = agg.daftung;
       const reservasi = agg.reservasi;
 
-      // Formula:
+      // Formula seimbang terhadap stk.qtyFisik:
+      // - daftungBelumReservasi = Daftung Lunas (tanpa WO + WO belum direservasi)
+      // - reservasi = alokasi WO aktif yang belum diambil fisik dari gudang
+      // - totalKebutuhan = potensiDaftung + daftungBelumReservasi + reservasi
       const daftungMinusReservasi = daftung - reservasi;
       const netDaftungRemaining = Math.max(0, daftungMinusReservasi);
-      const totalKebutuhan = potensiDaftung + netDaftungRemaining;
+      const totalKebutuhan = potensiDaftung + netDaftungRemaining + reservasi;
       const stokGudang = stk.qtyFisik;
       const kekurangan = stokGudang - totalKebutuhan; // Safety Stock
 
@@ -681,7 +695,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
           <div>
             <div className="text-[11px] font-bold text-slate-500 uppercase">Total Kebutuhan Terhitung</div>
             <div className="text-2xl font-black text-blue-700 mt-1">{totalKebutuhanSemua.toLocaleString('id-ID')} Satuan</div>
-            <p className="text-[10px] text-slate-400 mt-0.5">Akumulasi survey + daftung belum reservasi</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">Akumulasi potensi survey + daftung + reservasi WO aktif</p>
           </div>
           <div className="p-3 bg-blue-50 rounded-xl text-blue-600 border border-blue-100">
             <Boxes className="w-6 h-6" />

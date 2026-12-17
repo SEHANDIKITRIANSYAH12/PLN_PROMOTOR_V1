@@ -1,20 +1,42 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { readAllState } from '@/lib/db/state';
-
-// Config `dynamic` tidak dipakai: dengan cacheComponents, GET handler sudah
-// berjalan pada saat request dan build tidak akan mem-prerender route ini
-// karena ia mengakses database. Menulis `export const dynamic` justru error.
+import { readAllState, readAllVersions, readSelectedState, SLICE_KEYS } from '@/lib/db/state';
+import { getSessionUser } from '@/lib/auth';
 
 /**
- * Titik masuk hidrasi: kembalikan seluruh state aplikasi dari PostgreSQL.
- * Kalau database tidak terjangkau, balas 503 supaya sisi klien tahu ia
- * harus lanjut dengan seed in-memory (aplikasi tidak boleh mati).
+ * Titik masuk hidrasi: kembalikan state aplikasi & versi per slice dari PostgreSQL.
+ * Mendukung query opsional ?slices=workOrders,stocks untuk auto-refresh hemat bandwidth.
  */
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const state = await prisma.$transaction((tx) => readAllState(tx));
-    return NextResponse.json({ success: true, data: state });
+    const sessionUser = await getSessionUser();
+    if (!sessionUser) {
+      return NextResponse.json(
+        { success: false, message: 'Sesi tidak ditemukan. Silakan login terlebih dahulu.' },
+        { status: 401 }
+      );
+    }
+
+    const url = new URL(req.url);
+    const slicesParam = url.searchParams.get('slices');
+    const requestedSlices = slicesParam
+      ? slicesParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => SLICE_KEYS.includes(s))
+      : null;
+
+    const { data, versions } = await prisma.$transaction(async (tx) => {
+      const [dataOut, versionsOut] = await Promise.all([
+        requestedSlices && requestedSlices.length > 0
+          ? readSelectedState(tx, requestedSlices)
+          : readAllState(tx),
+        readAllVersions(tx),
+      ]);
+      return { data: dataOut, versions: versionsOut };
+    });
+
+    return NextResponse.json({ success: true, data, versions });
   } catch (error) {
     return NextResponse.json(
       {

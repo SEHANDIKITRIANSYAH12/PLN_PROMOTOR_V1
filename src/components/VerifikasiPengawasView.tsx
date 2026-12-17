@@ -21,14 +21,20 @@ import {
   Zap,
   ChevronRight,
   Eye,
-  Layers,
-  Trash2
+  Layers
 } from 'lucide-react';
 import { usePromotorStore } from '@/store/usePromotorStore';
 import { WorkOrderRecord, WoJasaItem } from '@/types';
 import { calculateRabFromSurvey } from '@/data/rabMasterData';
+import { calculateTiangRabFromSurvey } from '@/data/surveyRabCalculator';
 import { ModalRekapProgresJasa } from '@/components/ModalRekapProgresJasa';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
+import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
+import { Pagination } from '@/components/Pagination';
+import {
+  computeAutoMaterialRealizationFromJasa,
+  getTug10JasaGateStatus,
+} from '@/lib/jasaToMaterialMapper';
 
 const parseSupervisor = (s?: string) => {
   if (!s || s === '—' || s === '-') return { name: '—', role: '' };
@@ -44,6 +50,7 @@ export const VerifikasiPengawasView: React.FC = () => {
     surveys,
     vendorPickupTransactions,
     customKhsPrices,
+    khsCatalogOverrides,
     updateWoProgress,
     pengawasVerifyReceipt,
     pengawasVerifyRealization,
@@ -51,7 +58,6 @@ export const VerifikasiPengawasView: React.FC = () => {
     pengawasRejectProgress,
     pengawasLockProgressJasa,
     pengawasUnlockProgressJasa,
-    deleteWorkOrder,
     cleanupDuplicateSuratJalan,
     showToast,
     setCurrentPage,
@@ -61,6 +67,8 @@ export const VerifikasiPengawasView: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'all' | 'menunggu_verif_progress' | 'menunggu_sj' | 'jasa_belum_mulai' | 'konstruksi' | 'jasa_selesai' | 'realisasi' | 'closeout'>('all');
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [rejectModalWo, setRejectModalWo] = useState<WorkOrderRecord | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState<string>('');
 
@@ -89,17 +97,9 @@ export const VerifikasiPengawasView: React.FC = () => {
     if (matchedSurvey) {
       const isPaket2 = wo.category === 'WO Paket 2';
       const isTiang = wo.category === 'WO Tiang';
-      const paketKey = isPaket2 ? 'paket2' : 'paket1';
-
-      if (isTiang) {
-        return [
-          { id: 'JSA-TB-01', kode: 'JSA-TNG-12-350', subKategori: 'A. PEKERJAAN PENDIRIAN & PENANAMAN TIANG BETON', deskripsi: 'Pendirian & Penanaman Tiang Beton 12 Meter 350 daN', qtyTarget: 2, qtyRealisasi: 0, unit: 'btg', hargaSatuan: 485000, bobotPersen: 45.1, progresPersen: 0 },
-          { id: 'JSA-TB-02', kode: 'JSA-TNG-12-200', subKategori: 'A. PEKERJAAN PENDIRIAN & PENANAMAN TIANG BETON', deskripsi: 'Pendirian & Penanaman Tiang Beton 12 Meter 200 daN', qtyTarget: 1, qtyRealisasi: 0, unit: 'btg', hargaSatuan: 425000, bobotPersen: 19.8, progresPersen: 0 },
-          { id: 'JSA-TB-03', kode: 'JSA-TNG-09-200', subKategori: 'A. PEKERJAAN PENDIRIAN & PENANAMAN TIANG BETON', deskripsi: 'Pendirian & Penanaman Tiang Beton 9 Meter 200 daN', qtyTarget: 2, qtyRealisasi: 0, unit: 'btg', hargaSatuan: 370000, bobotPersen: 35.1, progresPersen: 0 },
-        ];
-      }
-
-      const rab = calculateRabFromSurvey(matchedSurvey, paketKey, customKhsPrices);
+      const rab = isTiang
+        ? calculateTiangRabFromSurvey(matchedSurvey, customKhsPrices, khsCatalogOverrides)
+        : calculateRabFromSurvey(matchedSurvey, isPaket2 ? 'paket2' : 'paket1', customKhsPrices, khsCatalogOverrides);
       const rawJasa = rab.filter((r) => !r.isHeader && r.section === 'JASA' && r.rencanaVol > 0);
 
       if (rawJasa.length > 0) {
@@ -130,7 +130,7 @@ export const VerifikasiPengawasView: React.FC = () => {
     }
 
     return [];
-  }, [surveys, customKhsPrices]);
+  }, [surveys, customKhsPrices, khsCatalogOverrides]);
 
   const calculateJasaProgress = (items: WoJasaItem[]): number => {
     if (!items || items.length === 0) return 0;
@@ -140,7 +140,7 @@ export const VerifikasiPengawasView: React.FC = () => {
     const totalRealisasiRp = items.reduce((sum, it) => sum + ((it.qtyRealisasi || 0) * (it.hargaSatuan || 0)), 0);
 
     if (totalRencanaRp > 0) {
-      return Math.min(100, Math.round((totalRealisasiRp / totalRencanaRp) * 100));
+      return Math.min(100, Math.round((totalRealisasiRp / totalRencanaRp) * 10000) / 100);
     }
 
     // Fallback: terbobot bobotPersen
@@ -235,6 +235,7 @@ export const VerifikasiPengawasView: React.FC = () => {
       qtyVendorReturned: number; 
       qtyInstalled: number; 
       qtyReturned: number; 
+      jasaSourceLabel?: string;
       note: string 
     }[]
   >([]);
@@ -277,7 +278,7 @@ export const VerifikasiPengawasView: React.FC = () => {
         return jProg >= 100;
       });
     } else if (activeTab === 'realisasi') {
-      list = list.filter((w) => w.vendorRealizationSubmitted || (w.progress && w.progress >= 95));
+      list = list.filter((w) => Boolean(w.vendorRealizationSubmitted));
     } else if (activeTab === 'closeout') {
       list = list.filter((w) => w.progressJasaLocked);
     }
@@ -297,6 +298,9 @@ export const VerifikasiPengawasView: React.FC = () => {
     );
   }, [activeWos, activeTab, searchTerm, getWoJasaItems]);
 
+  const safePage = Math.min(page, Math.max(1, Math.ceil(filteredWos.length / pageSize)));
+  const paginatedWos = filteredWos.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   // Statistik Ringkasan
   const summaryStats = useMemo(() => {
     const total = activeWos.length;
@@ -314,7 +318,7 @@ export const VerifikasiPengawasView: React.FC = () => {
       const jProg = w.progressJasa !== undefined ? w.progressJasa : calculateJasaProgress(getWoJasaItems(w));
       return jProg >= 100;
     }).length;
-    const menungguRealisasi = activeWos.filter((w) => w.vendorRealizationSubmitted && !w.pengawasRealizationVerified).length;
+    const menungguRealisasi = activeWos.filter((w) => Boolean(w.vendorRealizationSubmitted)).length;
     const closeout = activeWos.filter((w) => w.progressJasaLocked).length;
     return { total, menungguVerifProgress, menungguSj, jasaBelumMulai, dalamKonstruksi, jasaSelesai, menungguRealisasi, closeout };
   }, [activeWos, getWoJasaItems]);
@@ -525,7 +529,15 @@ export const VerifikasiPengawasView: React.FC = () => {
     setProgressWo(wo);
     const initialItems = getWoJasaItems(wo).map((it) => ({ ...it }));
     setProgressJasaItems(initialItems);
-    const currentJasa = wo.progressJasa !== undefined ? wo.progressJasa : calculateJasaProgress(initialItems);
+    const hasPendingDraft =
+      wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS' &&
+      Array.isArray(wo.pendingJasaItems) &&
+      wo.pendingJasaItems.length > 0;
+    const currentJasa = hasPendingDraft
+      ? calculateJasaProgress(initialItems)
+      : wo.progressJasa !== undefined
+      ? wo.progressJasa
+      : calculateJasaProgress(initialItems);
     setProgressVal(currentJasa);
     setProgressNote(wo.catatan || '');
   };
@@ -597,7 +609,7 @@ export const VerifikasiPengawasView: React.FC = () => {
 
     const matProg = calculateMaterialProgress(progressWo);
     const jasaProg = progressVal;
-    const overallProg = Math.round((matProg + jasaProg) / 2);
+    const overallProg = Math.round(((matProg + jasaProg) / 2) * 100) / 100;
 
     updateWoProgress(
       progressWo.id,
@@ -650,18 +662,33 @@ export const VerifikasiPengawasView: React.FC = () => {
   };
 
   // --------------------------------------------------------------------------
-  // Handlers: Verifikasi Realisasi Terpasang & Retur Gudang
+  // Handlers: Verifikasi Realisasi Terpasang & Retur Gudang (Opsi 1 Auto-Lock dari Jasa)
   // --------------------------------------------------------------------------
   const handleOpenVerifRealization = (wo: WorkOrderRecord) => {
+    const isLockedHistorical = wo.returStatus === 'RETUR_DISETUJUI';
+    if (!isLockedHistorical) {
+      const jasaGate = getTug10JasaGateStatus(wo);
+      if (!jasaGate.ready) {
+        showToast(`🔒 ${jasaGate.reason || 'Progres Jasa wajib disahkan & Closeout terlebih dahulu.'}`);
+        return;
+      }
+    }
+
     setVerifRealizationWo(wo);
     setVerifRealizationOfficer(wo.supervisor1 || wo.supervisor || 'Hasian Sitorus (TC Lola Konstruksi)');
     setVerifRealizationNotes(wo.pengawasRealizationNotes || '');
 
     const takenMats = (wo.materials || []).filter((m) => (m.qtyTaken || 0) > 0);
+    const autoRows = computeAutoMaterialRealizationFromJasa(wo);
+    const autoMap = new Map(autoRows.map((r) => [r.material, r]));
+
     const items = takenMats.map((m) => {
       const taken = m.qtyTaken || 0;
-      const vInstalled = m.qtyInstalled !== undefined ? m.qtyInstalled : taken;
-      const vReturned = m.qtyReturned !== undefined ? m.qtyReturned : Math.max(0, taken - vInstalled);
+      const auto = autoMap.get(m.material);
+      const vInstalled = isLockedHistorical
+        ? (m.qtyInstalled !== undefined ? m.qtyInstalled : (auto?.qtyInstalled ?? taken))
+        : (auto?.qtyInstalled ?? (m.qtyInstalled !== undefined ? m.qtyInstalled : taken));
+      const vReturned = Math.max(0, taken - vInstalled);
 
       return {
         material: m.material,
@@ -671,7 +698,8 @@ export const VerifikasiPengawasView: React.FC = () => {
         qtyVendorReturned: vReturned,
         qtyInstalled: vInstalled,
         qtyReturned: vReturned,
-        note: m.verificationNote || m.vendorNotes || '',
+        jasaSourceLabel: auto?.jasaSourceLabel,
+        note: m.verificationNote || m.vendorNotes || auto?.notes || '',
       };
     });
     setVerifRealizationItems(items);
@@ -835,13 +863,13 @@ export const VerifikasiPengawasView: React.FC = () => {
           </div>
         </div>
 
-        {/* Baris 2: Segmented Filter Pills yang Rapi & User Friendly (Flex Wrap tanpa scrollbar) */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl border border-slate-200/70">
-          {/* 1. Tab Semua */}
+        {/* Baris 2: Filter Utama yang Ringkas & Penting Saja */}
+        <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap p-1 bg-slate-100/80 rounded-xl border border-slate-200/70">
+          {/* 1. Semua */}
           <button
             type="button"
             onClick={() => setActiveTab('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'all'
                 ? 'bg-purple-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
@@ -855,11 +883,30 @@ export const VerifikasiPengawasView: React.FC = () => {
             </span>
           </button>
 
-          {/* 2. Tab Verifikasi Progres Vendor */}
+          {/* 2. Verifikasi SJ */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('menunggu_sj')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'menunggu_sj'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+            }`}
+          >
+            <FileCheck2 className={`w-3.5 h-3.5 ${activeTab === 'menunggu_sj' ? 'text-white' : 'text-slate-400'}`} />
+            <span>Verif SJ</span>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+              activeTab === 'menunggu_sj' ? 'bg-purple-700 text-purple-100' : 'bg-slate-200/80 text-slate-600'
+            }`}>
+              {summaryStats.menungguSj}
+            </span>
+          </button>
+
+          {/* 3. Verifikasi Progres Vendor */}
           <button
             type="button"
             onClick={() => setActiveTab('menunggu_verif_progress')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'menunggu_verif_progress'
                 ? 'bg-amber-500 text-white shadow-xs'
                 : summaryStats.menungguVerifProgress > 0
@@ -868,7 +915,7 @@ export const VerifikasiPengawasView: React.FC = () => {
             }`}
           >
             <Clock className={`w-3.5 h-3.5 ${activeTab === 'menunggu_verif_progress' ? 'text-white' : 'text-amber-600'}`} />
-            <span>Verifikasi Progres Vendor</span>
+            <span>Verif Progres</span>
             <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
               activeTab === 'menunggu_verif_progress'
                 ? 'bg-amber-600 text-white'
@@ -880,86 +927,11 @@ export const VerifikasiPengawasView: React.FC = () => {
             </span>
           </button>
 
-          {/* 3. Tab Verifikasi SJ */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('menunggu_sj')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'menunggu_sj'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-            }`}
-          >
-            <FileCheck2 className={`w-3.5 h-3.5 ${activeTab === 'menunggu_sj' ? 'text-white' : 'text-slate-400'}`} />
-            <span>Verifikasi SJ</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-              activeTab === 'menunggu_sj' ? 'bg-purple-700 text-purple-100' : 'bg-slate-200/80 text-slate-600'
-            }`}>
-              {summaryStats.menungguSj}
-            </span>
-          </button>
-
-          {/* 4. Tab Jasa Belum Mulai */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('jasa_belum_mulai')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'jasa_belum_mulai'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-            }`}
-          >
-            <span>Belum Mulai</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-              activeTab === 'jasa_belum_mulai' ? 'bg-purple-700 text-purple-100' : 'bg-slate-200/80 text-slate-600'
-            }`}>
-              {summaryStats.jasaBelumMulai}
-            </span>
-          </button>
-
-          {/* 5. Tab Jasa Berjalan */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('konstruksi')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'konstruksi'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-            }`}
-          >
-            <TrendingUp className={`w-3.5 h-3.5 ${activeTab === 'konstruksi' ? 'text-white' : 'text-slate-400'}`} />
-            <span>Jasa Berjalan</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-              activeTab === 'konstruksi' ? 'bg-purple-700 text-purple-100' : 'bg-slate-200/80 text-slate-600'
-            }`}>
-              {summaryStats.dalamKonstruksi}
-            </span>
-          </button>
-
-          {/* 6. Tab Jasa Tuntas 100% */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('jasa_selesai')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'jasa_selesai'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-            }`}
-          >
-            <CheckCircle2 className={`w-3.5 h-3.5 ${activeTab === 'jasa_selesai' ? 'text-white' : 'text-slate-400'}`} />
-            <span>Tuntas 100%</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-              activeTab === 'jasa_selesai' ? 'bg-purple-700 text-purple-100' : 'bg-slate-200/80 text-slate-600'
-            }`}>
-              {summaryStats.jasaSelesai}
-            </span>
-          </button>
-
-          {/* 7. Tab Retur Sisa */}
+          {/* 4. Retur Sisa (TUG-10) */}
           <button
             type="button"
             onClick={() => setActiveTab('realisasi')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'realisasi'
                 ? 'bg-purple-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
@@ -974,11 +946,11 @@ export const VerifikasiPengawasView: React.FC = () => {
             </span>
           </button>
 
-          {/* 8. Tab Closeout (progres jasa dikunci pengawas) */}
+          {/* 5. Closeout */}
           <button
             type="button"
             onClick={() => setActiveTab('closeout')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'closeout'
                 ? 'bg-purple-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
@@ -997,7 +969,158 @@ export const VerifikasiPengawasView: React.FC = () => {
 
       {/* Tabel Verifikasi & Progres Lapangan */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-200">
+          {filteredWos.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-400">
+              <FileCheck2 className="w-9 h-9 mx-auto mb-2 opacity-40 text-purple-500" />
+              Tidak ada data Work Order dalam kategori pengawasan ini
+            </div>
+          ) : (
+            paginatedWos.map((wo) => {
+              const hasSj = Boolean(wo.vendorReceiptConfirmed || wo.suratJalanNumber || wo.suratJalanPhoto);
+              const sjVerified = wo.sjVerificationStatus === 'SESUAI';
+              const sjHasSelisih = wo.sjVerificationStatus === 'ADA_SELISIH';
+              const matProg = calculateMaterialProgress(wo);
+              const woJasaList = getWoJasaItems(wo);
+              const jasaProg = wo.progressJasa !== undefined ? wo.progressJasa : calculateJasaProgress(woJasaList);
+              const isPendingProg = wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS';
+              const isReportedRetur = Boolean(wo.vendorRealizationSubmitted);
+              const isAckRetur = Boolean(wo.pengawasRealizationVerified);
+              const returnedCount = (wo.materials || []).filter((m) => (m.qtyReturned || 0) > 0).length;
+
+              return (
+                <div key={wo.id} className="p-3.5 space-y-2.5 bg-white">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-bold text-blue-700">{wo.id}</div>
+                      <div className="font-bold text-slate-900 text-sm leading-snug mt-0.5">
+                        {wo.customerName}
+                      </div>
+                    </div>
+                    {wo.progressJasaLocked ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1 shrink-0">
+                        <Lock className="w-3 h-3 text-emerald-600" /> Closeout
+                      </span>
+                    ) : isPendingProg ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                        🟡 Lapor Progres
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 shrink-0">
+                        {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="text-xs text-slate-600 space-y-0.5">
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-700">
+                      <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                      <span className="truncate">{wo.vendor}</span>
+                    </div>
+                    {wo.location && (
+                      <div className="text-[11px] text-slate-500 line-clamp-1">📍 {wo.location}</div>
+                    )}
+                  </div>
+
+                  {/* Ringkasan 3 Kolom Progres */}
+                  <div className="grid grid-cols-3 gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-200/80 text-[10.5px]">
+                    <div>
+                      <span className="text-slate-400 block">Material</span>
+                      <b className={matProg === 100 ? 'text-emerald-700' : 'text-amber-700'}>{matProg}%</b>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRekapWo(wo)}
+                      className="text-left cursor-pointer"
+                    >
+                      <span className="text-slate-400 block">Jasa ›</span>
+                      <b className={jasaProg === 100 ? 'text-emerald-700' : 'text-blue-700'}>{jasaProg}%</b>
+                    </button>
+                    <div>
+                      <span className="text-slate-400 block">TUG-10</span>
+                      <b className={isAckRetur ? 'text-emerald-700' : isReportedRetur ? 'text-amber-700' : 'text-slate-400'}>
+                        {isReportedRetur ? (returnedCount > 0 ? `${returnedCount} Retur` : '0 Retur') : '—'}
+                      </b>
+                    </div>
+                  </div>
+
+                  {/* Tombol Aksi Pengawas Mobile */}
+                  <div className="flex flex-col gap-1.5 pt-0.5">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {hasSj ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenVerifSj(wo)}
+                          className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer ${
+                            sjVerified
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+                              : sjHasSelisih
+                              ? 'bg-rose-50 text-rose-800 border border-rose-300'
+                              : 'bg-amber-50 text-amber-900 border border-amber-300'
+                          }`}
+                        >
+                          <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{sjVerified ? 'SJ Sesuai ✓' : sjHasSelisih ? 'SJ Selisih !' : 'Verif SJ'}</span>
+                        </button>
+                      ) : (
+                        <div className="py-2 px-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-400 text-[11px] font-medium flex items-center justify-center gap-1">
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Belum SJ</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenProgressModal(wo)}
+                        className={`py-2 px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer shadow-2xs ${
+                          isPendingProg
+                            ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                            : wo.progressJasaLocked
+                            ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : 'bg-blue-600 hover:bg-blue-700 text-white'
+                        }`}
+                      >
+                        {wo.progressJasaLocked ? (
+                          <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        ) : (
+                          <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>{isPendingProg ? 'Verif Jasa' : wo.progressJasaLocked ? 'Closeout' : 'Progres %'}</span>
+                      </button>
+                    </div>
+
+                    {isReportedRetur && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenVerifRealization(wo)}
+                        className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer border ${
+                          isAckRetur
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 animate-pulse'
+                        }`}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {isAckRetur
+                            ? `Realisasi & TUG-10 Disahkan ✓`
+                            : `Sahkan Realisasi TUG-10 (${returnedCount > 0 ? `${returnedCount} Retur` : 'Nihil Retur'})`}
+                        </span>
+                      </button>
+                    )}
+
+                    <div className="flex justify-end">
+                      <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
               <tr className="divide-x divide-slate-200">
@@ -1021,7 +1144,7 @@ export const VerifikasiPengawasView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredWos.map((wo) => {
+                paginatedWos.map((wo) => {
                   const hasSj = Boolean(wo.vendorReceiptConfirmed || wo.suratJalanNumber || wo.suratJalanPhoto);
                   const sjVerified = wo.sjVerificationStatus === 'SESUAI';
                   const sjHasSelisih = wo.sjVerificationStatus === 'ADA_SELISIH';
@@ -1141,11 +1264,10 @@ export const VerifikasiPengawasView: React.FC = () => {
                           const woJasaList = getWoJasaItems(wo);
                           const jasaProg = wo.progressJasa !== undefined ? wo.progressJasa : calculateJasaProgress(woJasaList);
                           const completedJasaItems = woJasaList.filter((j) => (j.progresPersen || 0) >= 100).length;
-                          const pendingProg = wo.pendingJasaItems ? calculateJasaProgress(wo.pendingJasaItems) : null;
+                          const pendingProg = Array.isArray(wo.pendingJasaItems) && wo.pendingJasaItems.length > 0 ? calculateJasaProgress(wo.pendingJasaItems) : null;
                           const isPending = wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS';
                           const isApproved = wo.progressStatus === 'DISETUJUI';
                           const isRejected = wo.progressStatus === 'DITOLAK';
-                          const isLocked = Boolean(wo.progressJasaLocked);
 
                           return (
                             <button
@@ -1185,15 +1307,6 @@ export const VerifikasiPengawasView: React.FC = () => {
                                   ✗ Ditolak
                                 </span>
                               )}
-                              {isLocked && (
-                                <span
-                                  className="px-1.5 py-0.2 rounded-full text-[8.5px] font-bold bg-slate-800 text-amber-300 border border-slate-700 mt-0.5 flex items-center gap-1"
-                                  title={`Dikunci oleh ${wo.progressLockedBy || 'Pengawas'}${wo.progressLockedAt ? ` • ${new Date(wo.progressLockedAt).toLocaleString('id-ID')}` : ''}`}
-                                >
-                                  <Lock className="w-2.5 h-2.5 shrink-0" />
-                                  <span>Terkunci • Closeout</span>
-                                </span>
-                              )}
                             </button>
                           );
                         })()}
@@ -1209,23 +1322,40 @@ export const VerifikasiPengawasView: React.FC = () => {
 
                           if (isReported) {
                             if (returnedItems.length > 0) {
+                              const st = wo.returStatus;
                               return (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenVerifRealization(wo)}
                                   className={`inline-flex flex-col items-center px-2 py-1 rounded-lg border text-left cursor-pointer transition ${
-                                    isAcknowledged
+                                    st === 'RETUR_DISETUJUI'
+                                      ? 'bg-emerald-50 border-emerald-300 hover:bg-emerald-100'
+                                      : st === 'RETUR_DITOLAK'
+                                      ? 'bg-rose-50 border-rose-300 hover:bg-rose-100'
+                                      : isAcknowledged
                                       ? 'bg-slate-50 border-slate-200 hover:bg-slate-100'
                                       : 'bg-amber-50 border-amber-300 hover:bg-amber-100 shadow-2xs animate-pulse'
                                   }`}
-                                  title="Klik untuk melihat rincian sisa material yang diretur ke gudang"
+                                  title="Klik untuk memeriksa & mengesahkan rincian sisa material yang diretur ke gudang"
                                 >
-                                  <span className="flex items-center gap-1 text-[10px] font-bold text-amber-800 whitespace-nowrap">
-                                    <RotateCcw className="w-3 h-3 text-amber-600 shrink-0" />
+                                  <span className={`flex items-center gap-1 text-[10px] font-bold whitespace-nowrap ${
+                                    st === 'RETUR_DISETUJUI'
+                                      ? 'text-emerald-800'
+                                      : st === 'RETUR_DITOLAK'
+                                      ? 'text-rose-800'
+                                      : 'text-amber-800'
+                                  }`}>
+                                    <RotateCcw className="w-3 h-3 shrink-0" />
                                     <span>{returnedItems.length} Item Diretur</span>
                                   </span>
-                                  <span className="text-[9px] text-slate-500 mt-0.5 whitespace-nowrap">
-                                    {isAcknowledged ? '✓ Telah Diketahui' : '⚠️ Perlu Dilihat'}
+                                  <span className="text-[9px] text-slate-600 mt-0.5 whitespace-nowrap font-semibold">
+                                    {st === 'RETUR_DISETUJUI'
+                                      ? '✓ Diterima Gudang'
+                                      : st === 'RETUR_DITOLAK'
+                                      ? '✕ Ditolak Gudang'
+                                      : isAcknowledged
+                                      ? '✓ Disahkan • Ke Gudang'
+                                      : '⚠️ Wajib Sahkan'}
                                   </span>
                                 </button>
                               );
@@ -1234,15 +1364,40 @@ export const VerifikasiPengawasView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => handleOpenVerifRealization(wo)}
-                                className="inline-flex flex-col items-center px-2 py-1 rounded-lg border bg-emerald-50 border-emerald-200 hover:bg-emerald-100 text-left cursor-pointer transition"
-                                title="Vendor melaporkan seluruh material terpasang (Nihil Retur)"
+                                className={`inline-flex flex-col items-center px-2 py-1 rounded-lg border text-left cursor-pointer transition ${
+                                  isAcknowledged
+                                    ? 'bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-amber-50 border-amber-300 hover:bg-amber-100 shadow-2xs animate-pulse'
+                                }`}
+                                title={
+                                  isAcknowledged
+                                    ? 'Realisasi Nihil Retur telah disahkan Pengawas'
+                                    : 'Vendor melaporkan seluruh material terpasang (Nihil Retur). Klik untuk mengesahkan TUG-10!'
+                                }
                               >
-                                <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-800 whitespace-nowrap">
-                                  <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <span className={`flex items-center gap-1 text-[10px] font-bold whitespace-nowrap ${
+                                  isAcknowledged ? 'text-emerald-800' : 'text-amber-900'
+                                }`}>
+                                  <CheckCircle2 className={`w-3 h-3 shrink-0 ${isAcknowledged ? 'text-emerald-600' : 'text-amber-600'}`} />
                                   <span>Nihil Retur</span>
                                 </span>
-                                <span className="text-[9px] text-emerald-700 mt-0.5 whitespace-nowrap">100% Terpasang</span>
+                                <span className={`text-[9px] mt-0.5 whitespace-nowrap font-semibold ${
+                                  isAcknowledged ? 'text-emerald-700' : 'text-amber-800'
+                                }`}>
+                                  {isAcknowledged ? '✓ Disahkan' : '⚠️ Wajib Sahkan'}
+                                </span>
                               </button>
+                            );
+                          }
+
+                          if (wo.progressJasaLocked && sjVerified) {
+                            return (
+                              <span
+                                className="text-[9.5px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full inline-block whitespace-nowrap"
+                                title="WO telah Closeout — menunggu Vendor mengajukan laporan Realisasi & Retur TUG-10"
+                              >
+                                Menunggu TUG-10
+                              </span>
                             );
                           }
 
@@ -1296,7 +1451,7 @@ export const VerifikasiPengawasView: React.FC = () => {
                             </div>
                           )}
 
-                          {/* Tombol 2: Update / Verifikasi Progres % */}
+                          {/* Tombol 2: Update / Verifikasi Progres % -> berubah menjadi Closeout saat terkunci */}
                           {wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS' ? (
                             <button
                               type="button"
@@ -1306,6 +1461,16 @@ export const VerifikasiPengawasView: React.FC = () => {
                             >
                               <TrendingUp className="w-3.5 h-3.5 shrink-0" />
                               <span>Verif Progres Vendor</span>
+                            </button>
+                          ) : wo.progressJasaLocked ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenProgressModal(wo)}
+                              className="w-full py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition shadow-2xs cursor-pointer whitespace-nowrap"
+                              title={`WO telah Closeout oleh ${wo.progressLockedBy || 'Pengawas'}. Klik bila ingin melihat rincian atau membuka kembali Closeout.`}
+                            >
+                              <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>Closeout ✓</span>
                             </button>
                           ) : (
                             <button
@@ -1317,6 +1482,21 @@ export const VerifikasiPengawasView: React.FC = () => {
                               <span>Update Progres %</span>
                             </button>
                           )}
+
+                          {/* Tombol 3: Sahkan TUG-10 bila Vendor sudah submit (dan tidak sedang ditolak Gudang menunggu revisi Vendor) */}
+                          {wo.vendorRealizationSubmitted && !wo.pengawasRealizationVerified && wo.returStatus !== 'RETUR_DITOLAK' && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenVerifRealization(wo)}
+                              className="w-full py-1.5 px-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1 transition shadow-xs cursor-pointer whitespace-nowrap animate-pulse"
+                              title="Vendor telah mengajukan Realisasi & TUG-10. Klik untuk mengesahkan."
+                            >
+                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                              <span>Sahkan TUG-10</span>
+                            </button>
+                          )}
+
+                          <SuperAdminDeleteWoButton wo={wo} size="sm" />
                         </div>
                       </td>
                     </tr>
@@ -1326,16 +1506,24 @@ export const VerifikasiPengawasView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={safePage}
+          totalItems={filteredWos.length}
+          itemsPerPage={pageSize}
+          onPageChange={setPage}
+          onItemsPerPageChange={setPageSize}
+          pageSizeOptions={[5, 10, 25, 50]}
+        />
       </div>
 
       {/* ---------------------------------------------------------------------- */}
       {/* MODAL 1: VERIFIKASI SURAT JALAN MATERIAL KELUAR */}
       {/* ---------------------------------------------------------------------- */}
       {verifSjWo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white rounded-none sm:rounded-2xl max-w-4xl w-full h-dvh sm:h-auto sm:max-h-[92vh] flex flex-col shadow-2xl border-0 sm:border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
             {/* Header Modal */}
-            <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-amber-50/50 rounded-t-2xl">
+            <div className="p-3.5 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2 bg-amber-50/50 rounded-none sm:rounded-t-2xl shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                   <FileCheck2 className="w-5 h-5" />
@@ -1764,10 +1952,10 @@ export const VerifikasiPengawasView: React.FC = () => {
           : null;
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-xs">
-            <div className="bg-white rounded-2xl max-w-6xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
+            <div className="bg-white rounded-none sm:rounded-2xl max-w-6xl w-full h-dvh sm:h-auto sm:max-h-[92vh] flex flex-col shadow-2xl border-0 sm:border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
               {/* Header Modal */}
-              <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-gradient-to-r from-blue-50/80 via-white to-blue-50/50 rounded-t-2xl shrink-0">
+              <div className="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 bg-gradient-to-r from-blue-50/80 via-white to-blue-50/50 rounded-none sm:rounded-t-2xl shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                     <TrendingUp className="w-5 h-5" />
@@ -1936,7 +2124,123 @@ export const VerifikasiPengawasView: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="border border-slate-200 rounded-xl overflow-x-auto shadow-2xs">
+                  {/* MOBILE STACKED JASA LIST (< md) */}
+                  <div className="md:hidden space-y-3">
+                    {subKategoriList.map((subKatName) => {
+                      const itemsInGroup = groupedMap.get(subKatName) || [];
+                      return (
+                        <div key={subKatName} className="space-y-2">
+                          <div className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 font-bold text-slate-800 text-[11px] flex items-center gap-1.5">
+                            <ChevronRight className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            <span className="truncate">{subKatName}</span>
+                          </div>
+                          {itemsInGroup.map(({ item, originalIndex }) => {
+                            const rQty = item.qtyRealisasi !== undefined ? item.qtyRealisasi : 0;
+                            const pct = item.qtyTarget > 0 ? Math.round((rQty / item.qtyTarget) * 100) : (rQty > 0 ? 100 : 0);
+                            const isOver = rQty > item.qtyTarget;
+                            const isExact = rQty === item.qtyTarget && item.qtyTarget > 0;
+                            const isZero = rQty === 0;
+
+                            return (
+                              <div
+                                key={originalIndex}
+                                className="p-3 rounded-xl border border-slate-200 bg-white space-y-2.5 shadow-2xs text-xs"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="text-[10px] font-mono text-slate-400">#{originalIndex + 1}</span>
+                                    <div className="font-semibold text-slate-900 leading-snug">{item.deskripsi}</div>
+                                  </div>
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                    isOver
+                                      ? 'bg-amber-100 text-amber-900'
+                                      : isExact
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-slate-100 text-slate-700'
+                                  }`}>
+                                    {pct}%
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between text-[11px] bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200/80">
+                                  <span className="text-slate-500">Target Rencana:</span>
+                                  <b className="font-mono text-slate-900">{item.qtyTarget} {item.unit}</b>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={item.qtyTarget * 2.5}
+                                    step="any"
+                                    value={rQty}
+                                    onChange={(e) => handleUpdateItemRealisasi(originalIndex, parseFloat(e.target.value) || 0)}
+                                    className="w-24 px-2.5 py-1.5 text-center font-bold bg-white border border-slate-300 rounded-lg font-mono"
+                                  />
+                                  <span className="text-xs text-slate-500">{item.unit}</span>
+                                  <div className="flex items-center gap-1 ml-auto">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSetItemPercent(originalIndex, 0)}
+                                      className={`px-2 py-1.5 text-[10px] font-bold rounded-lg cursor-pointer ${
+                                        isZero ? 'bg-slate-300 text-slate-800' : 'bg-slate-100 text-slate-600'
+                                      }`}
+                                    >
+                                      0%
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSetItemPercent(originalIndex, 50)}
+                                      className={`px-2 py-1.5 text-[10px] font-bold rounded-lg cursor-pointer ${
+                                        pct === 50 ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700'
+                                      }`}
+                                    >
+                                      50%
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSetItemPercent(originalIndex, 100)}
+                                      className={`px-2 py-1.5 text-[10px] font-bold rounded-lg cursor-pointer ${
+                                        isExact ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700'
+                                      }`}
+                                    >
+                                      100%
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {(item.evidencePhoto || (item.kendala && item.kendala.trim())) && (
+                                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+                                    {item.evidencePhoto && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewPhotoModal(item.evidencePhoto || null)}
+                                        className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" /> Lihat Foto Bukti
+                                      </button>
+                                    )}
+                                    {item.kendala && item.kendala.trim() && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDetailKendalaModal({ title: item.deskripsi, kendala: item.kendala || '' })}
+                                        className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> Ada Kendala
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* DESKTOP TABLE (md+) */}
+                  <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto shadow-2xs">
                     <table className="w-full min-w-[1100px] text-left text-xs border-collapse">
                       <thead className="bg-[#f8fafc] text-slate-600 text-[10px] uppercase font-bold border-b border-slate-200">
                         <tr>
@@ -2208,7 +2512,7 @@ export const VerifikasiPengawasView: React.FC = () => {
                     <div className="bg-white p-3 rounded-xl border border-blue-100 shadow-2xs flex items-center justify-between">
                       <div>
                         <div className="text-[10.5px] font-bold text-indigo-700 uppercase tracking-tight">Akumulasi Progres Fisik</div>
-                        <div className="text-2xl font-black text-blue-700 font-mono mt-0.5">{progressVal}%</div>
+                        <div className="text-2xl font-black text-blue-700 font-mono mt-0.5">{progressVal.toFixed(2)}%</div>
                       </div>
                       <span className={`px-2.5 py-1 rounded-xl text-xs font-bold font-mono shadow-2xs ${
                         progressVal > 100 
@@ -2292,23 +2596,27 @@ export const VerifikasiPengawasView: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  disabled={!canVerifyAsPengawas || (!isJasaLocked && hasPendingVendor)}
+                  disabled={
+                    !canVerifyAsPengawas ||
+                    (!isJasaLocked && hasPendingVendor) ||
+                    (isJasaLocked && liveWo.returStatus === 'RETUR_DISETUJUI')
+                  }
                   onClick={() => {
                     if (!canVerifyAsPengawas) {
                       showToast('⚠️ Hanya Pengawas / Admin WO / Super Admin yang berwenang mengunci atau membuka Closeout.');
                       return;
                     }
                     if (isJasaLocked) {
+                      if (liveWo.returStatus === 'RETUR_DISETUJUI') {
+                        showToast('🔒 Retur TUG-10 sudah diterima Gudang — kunci Closeout tidak dapat dibuka lagi.');
+                        return;
+                      }
                       pengawasUnlockProgressJasa(liveWo.id, lockedByLabel);
-                      return;
-                    }
-                    if (liveWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG') {
-                      showToast(`⚠️ WO ${liveWo.id} masih dalam proses verifikasi retur material ke gudang. Tunggu persetujuan gudang sebelum Closeout.`);
                       return;
                     }
                     if (
                       confirm(
-                        `Kunci progres jasa WO ${liveWo.id} (${liveWo.progressJasa ?? 0}%)?\n\nVendor tidak bisa update progres lagi dan WO langsung berstatus Closeout.`
+                        `Kunci progres jasa WO ${liveWo.id} (${liveWo.progressJasa ?? 0}%) dan nyatakan Closeout?\n\nVendor tidak bisa update progres jasa lagi dan pintu pelaporan TUG-10 akan terbuka bagi Vendor.`
                       )
                     ) {
                       pengawasLockProgressJasa(liveWo.id, lockedByLabel);
@@ -2316,17 +2624,25 @@ export const VerifikasiPengawasView: React.FC = () => {
                   }}
                   className={`px-4 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 border shadow-2xs whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
                     isJasaLocked
-                      ? 'bg-slate-800 hover:bg-slate-900 text-amber-300 border-slate-700 cursor-pointer'
-                      : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300 cursor-pointer'
+                      ? 'bg-white hover:bg-emerald-50 text-emerald-800 border-emerald-300 cursor-pointer'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 cursor-pointer'
                   }`}
                   title={
                     isJasaLocked
-                      ? 'Buka kunci: batalkan Closeout supaya vendor dapat mengirim update progres jasa lagi'
-                      : 'Kunci progres jasa: vendor tidak bisa update lagi dan WO langsung Closeout'
+                      ? liveWo.returStatus === 'RETUR_DISETUJUI'
+                        ? 'Retur TUG-10 sudah disetujui Gudang — kunci Closeout permanen'
+                        : 'Buka kunci: batalkan Closeout supaya vendor dapat mengirim update progres jasa lagi'
+                      : 'Kunci progres jasa: WO langsung Closeout dan membuka pelaporan TUG-10 bagi Vendor'
                   }
                 >
                   {isJasaLocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                  <span>{isJasaLocked ? 'Buka Kunci (Batalkan Closeout)' : 'Kunci & Closeout'}</span>
+                  <span>
+                    {isJasaLocked
+                      ? liveWo.returStatus === 'RETUR_DISETUJUI'
+                        ? 'Closeout Permanen (Retur Selesai)'
+                        : 'Buka Closeout'
+                      : 'Kunci & Closeout'}
+                  </span>
                 </button>
               </div>
 
@@ -2337,10 +2653,10 @@ export const VerifikasiPengawasView: React.FC = () => {
                   onClick={() => setProgressWo(null)}
                   className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
                 >
-                  Batal
+                  {isJasaLocked ? 'Tutup' : 'Batal'}
                 </button>
 
-                {progressWo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS' ? (
+                {liveWo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS' ? (
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -2359,6 +2675,11 @@ export const VerifikasiPengawasView: React.FC = () => {
                       <span>Setujui & Sahkan Progres ({progressVal}%)</span>
                     </button>
                   </div>
+                ) : isJasaLocked ? (
+                  <span className="px-4 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-xl inline-flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Progres Terkunci • Closeout ({liveWo.progressJasa ?? progressVal}%)</span>
+                  </span>
                 ) : (
                   <button
                     type="button"
@@ -2425,38 +2746,53 @@ export const VerifikasiPengawasView: React.FC = () => {
       )}
 
       {/* ---------------------------------------------------------------------- */}
-      {/* MODAL 3: DETAIL LAPORAN RETUR SISA MATERIAL GUDANG */}
+      {/* MODAL 3: DETAIL LAPORAN REALISASI & RETUR SISA MATERIAL (TUG-10)       */}
       {/* ---------------------------------------------------------------------- */}
       {verifRealizationWo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white rounded-none sm:rounded-2xl max-w-3xl w-full h-dvh sm:h-auto sm:max-h-[92vh] flex flex-col shadow-2xl border-0 sm:border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
             {/* Header Modal */}
-            <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-emerald-50/60 rounded-t-2xl">
-              <div className="flex items-center gap-3">
+            <div className="p-3.5 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2 bg-emerald-50/60 rounded-none sm:rounded-t-2xl shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                   <RotateCcw className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-900 tracking-tight">
-                    Laporan Retur Sisa Material ke Gudang
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black text-slate-900 tracking-tight truncate">
+                    Pengesahan Realisasi &amp; Retur Material (TUG-10)
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    WO: <b className="text-slate-800 font-mono">{verifRealizationWo.id}</b> | Vendor: <b className="text-slate-800">{verifRealizationWo.vendor}</b>
+                  <p className="text-xs text-slate-500 truncate">
+                    WO: <b className="text-slate-800 font-mono">{verifRealizationWo.id}</b> • Progres Jasa Sah: <b className="text-indigo-700 font-mono">{verifRealizationWo.progressJasa ?? 0}%</b>
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setVerifRealizationWo(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Body Modal */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              <div className="p-3 bg-indigo-50/80 border border-indigo-200 rounded-xl flex items-start gap-2.5 text-xs text-indigo-950">
+                <Lock className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                <div>
+                  <b>Mode Otomatis Terkunci (Opsi 1):</b> Angka <b>Terpasang</b> dan <b>Diretur ke Gudang</b> dikunci otomatis mengikuti capaian Progres Jasa yang telah disahkan (<b>{verifRealizationWo.progressJasa ?? 0}%</b>) untuk mencegah selisih antara tagihan jasa dan pemakaian material.
+                </div>
+              </div>
+
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {verifRealizationWo.returStatus === 'RETUR_DITOLAK' && (
+                  <div className="md:col-span-2 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900">
+                    <div className="font-bold">⚠️ Retur TUG-10 Ditolak Admin Gudang — Menunggu Revisi Vendor</div>
+                    {verifRealizationWo.returRejectionReason && (
+                      <div className="text-[11px] mt-0.5">Alasan: {verifRealizationWo.returRejectionReason}</div>
+                    )}
+                  </div>
+                )}
                 <div>
                   <span className="text-slate-400 block font-medium">Pelanggan:</span>
                   <span className="font-bold text-slate-800">{verifRealizationWo.customerName}</span>
@@ -2465,6 +2801,31 @@ export const VerifikasiPengawasView: React.FC = () => {
                   <span className="text-slate-400 block font-medium">Waktu Lapor Vendor:</span>
                   <span className="font-bold text-slate-800">{verifRealizationWo.vendorRealizationDate || 'Baru Saja'}</span>
                 </div>
+                {verifRealizationWo.slipReturNumber && (
+                  <div>
+                    <span className="text-slate-400 block font-medium">No. Dokumen Slip Retur (TUG-10):</span>
+                    <span className="font-mono font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 inline-block mt-0.5">
+                      {verifRealizationWo.slipReturNumber}
+                    </span>
+                  </div>
+                )}
+                {(verifRealizationWo.slipReturPhotos || []).length > 0 && (
+                  <div>
+                    <span className="text-slate-400 block font-medium mb-1">Bukti Foto Retur Vendor:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(verifRealizationWo.slipReturPhotos || []).map((url, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setPreviewPhotoModal(url)}
+                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Foto #{idx + 1}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="md:col-span-2 pt-2 border-t border-slate-200">
                   <span className="text-slate-400 block font-medium">Catatan / Bukti Serah Terima Vendor:</span>
                   <p className="text-slate-700 italic mt-0.5">
@@ -2484,10 +2845,10 @@ export const VerifikasiPengawasView: React.FC = () => {
                       <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
                       <div>
                         <div className="text-xs font-bold text-emerald-900">
-                          Seluruh Material Habis Terpasang (Nihil Retur)
+                          Seluruh Material Habis Terpasang 100% Sesuai Progres Jasa (Nihil Retur)
                         </div>
                         <div className="text-[11px] text-emerald-700 mt-0.5">
-                          Vendor mengonfirmasi bahwa 100% material yang diambil dari gudang telah terpasang di lapangan tanpa ada barang sisa yang dikembalikan.
+                          Berdasarkan realisasi Progres Jasa yang disahkan, 100% material yang diambil dari gudang telah terpasang tanpa barang sisa.
                         </div>
                       </div>
                     </div>
@@ -2496,40 +2857,46 @@ export const VerifikasiPengawasView: React.FC = () => {
 
                 return (
                   <div>
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                         <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
-                        <span>Daftar Sisa Material yang Diretur ke Gudang ({returnedList.length} Item)</span>
+                        <span>Daftar Material &amp; Sisa Retur ke Gudang ({returnedList.length} Item Retur)</span>
                       </span>
                       <span className="text-[11px] text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                         Wajib Masuk Gudang PLN
                       </span>
                     </div>
 
-                    <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                    <div className="border border-slate-200 rounded-xl overflow-x-auto shadow-2xs">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-slate-600 text-[10px] uppercase font-bold border-b border-slate-200">
                           <tr>
                             <th className="py-2 px-3 w-10 text-center">No</th>
-                            <th className="py-2 px-3">Nama Material</th>
+                            <th className="py-2 px-3">Nama Material &amp; Acuan Jasa</th>
                             <th className="py-2 px-3 text-center">Qty Diambil</th>
-                            <th className="py-2 px-3 text-center bg-emerald-50 text-emerald-800">Terpasang</th>
-                            <th className="py-2 px-3 text-center bg-rose-50 text-rose-800">Diretur ke Gudang</th>
-                            <th className="py-2 px-3">Keterangan / Kondisi</th>
+                            <th className="py-2 px-3 text-center bg-emerald-50 text-emerald-800">🔒 Terpasang</th>
+                            <th className="py-2 px-3 text-center bg-rose-50 text-rose-800">🔒 Diretur</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {verifRealizationItems.map((it, idx) => (
                             <tr key={idx} className={it.qtyReturned > 0 ? 'bg-amber-50/40 font-medium' : 'text-slate-500'}>
                               <td className="py-2 px-3 text-center text-slate-400">{idx + 1}</td>
-                              <td className="py-2 px-3 font-semibold text-slate-800">{it.material}</td>
-                              <td className="py-2 px-3 text-center font-bold text-slate-700">
+                              <td className="py-2 px-3">
+                                <div className="font-semibold text-slate-800">{it.material}</div>
+                                {it.jasaSourceLabel && (
+                                  <div className="text-[10px] text-indigo-700 font-medium mt-0.5">
+                                    🔗 {it.jasaSourceLabel}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 text-center font-bold text-slate-700 whitespace-nowrap">
                                 {it.qtyTaken} {it.unit}
                               </td>
-                              <td className="py-2 px-3 text-center text-emerald-700 font-bold">
+                              <td className="py-2 px-3 text-center text-emerald-700 font-bold whitespace-nowrap">
                                 {it.qtyInstalled} {it.unit}
                               </td>
-                              <td className="py-2 px-3 text-center text-rose-700 font-bold">
+                              <td className="py-2 px-3 text-center text-rose-700 font-bold whitespace-nowrap">
                                 {it.qtyReturned > 0 ? (
                                   <span className="px-2 py-0.5 rounded bg-rose-100 border border-rose-300">
                                     {it.qtyReturned} {it.unit}
@@ -2537,9 +2904,6 @@ export const VerifikasiPengawasView: React.FC = () => {
                                 ) : (
                                   '0'
                                 )}
-                              </td>
-                              <td className="py-2 px-3 text-slate-600 text-[11px]">
-                                {it.note || (it.qtyReturned > 0 ? 'Sisa dikembalikan' : 'Terpasang penuh')}
                               </td>
                             </tr>
                           ))}
@@ -2575,16 +2939,23 @@ export const VerifikasiPengawasView: React.FC = () => {
                 Tutup
               </button>
 
-              <button
-                type="button"
-                onClick={handleSaveRealization}
-                className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>
-                  {verifRealizationWo.pengawasRealizationVerified ? 'Perbarui Konfirmasi' : '✓ Tandai Telah Diketahui Pengawas'}
+              {verifRealizationWo.returStatus === 'RETUR_DISETUJUI' ? (
+                <span className="px-4 py-2 text-xs font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 rounded-xl inline-flex items-center gap-1.5">
+                  <Lock className="w-4 h-4 text-emerald-700" />
+                  <span>Retur TUG-10 Telah Diterima Gudang (Terkunci)</span>
                 </span>
-              </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSaveRealization}
+                  className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>
+                    {verifRealizationWo.pengawasRealizationVerified ? 'Perbarui Pengesahan TUG-10' : '✓ Sahkan Realisasi & TUG-10'}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         </div>

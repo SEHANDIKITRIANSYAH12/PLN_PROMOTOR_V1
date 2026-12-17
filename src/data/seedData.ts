@@ -150,6 +150,8 @@ export const SEED_AUDITS: AuditRecord[] = [
 
 export const SEED_KHS_PRICES: Record<string, number> = {};
 
+export const SEED_KHS_OVERRIDES: import('@/types').KhsCatalogOverrideRecord[] = [];
+
 export const SEED_VENDORS: VendorRecord[] = [
     {
       id: 'v-1',

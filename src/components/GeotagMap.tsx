@@ -96,7 +96,10 @@ export const GeotagMap: React.FC<GeotagMapProps> = ({ poles, onPoleMove }) => {
     };
   }, []);
 
-  const validPoles = useMemo(() => poles.filter((p) => p.lat !== null && p.lng !== null), [poles]);
+  const validPoles = useMemo(
+    () => poles.filter((p) => typeof p.lat === 'number' && typeof p.lng === 'number' && Number.isFinite(p.lat) && Number.isFinite(p.lng)),
+    [poles]
+  );
 
   // Filter Tiang JTM & JTR
   const jtmPoles = useMemo(

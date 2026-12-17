@@ -57,6 +57,8 @@ export const PraDaftungView: React.FC = () => {
   const [pageAp2t, setPageAp2t] = useState(1);
   const [pageSizeAp2t, setPageSizeAp2t] = useState(10);
 
+  const canVerifyAp2t = currentRole === 'Admin Daftung' || currentRole === 'Super Admin';
+
   // Tabel Verifikasi AP2T (Semua Hasil Survey untuk diverifikasi status bayar)
   const listVerifikasiAp2t = useMemo(() => {
     return surveys.filter((s) => {
@@ -73,6 +75,10 @@ export const PraDaftungView: React.FC = () => {
 
   // Buka Modal Verifikasi
   const openVerifyModal = (s: SurveyRecord) => {
+    if (!canVerifyAp2t) {
+      showToast('⚠️ Verifikasi pembayaran AP2T & NIDI/SLO hanya dapat dilakukan oleh Admin Daftung.');
+      return;
+    }
     setVerifyingSurvey(s);
     setFinalName(s.customerName);
     setIsNameChanged(Boolean(s.isNameChanged));
@@ -397,7 +403,7 @@ export const PraDaftungView: React.FC = () => {
                                   <ArrowRight className="w-3.5 h-3.5" />
                                 </button>
                               )
-                            ) : (
+                            ) : canVerifyAp2t ? (
                               /* JIKA BELUM BAYAR: TOMBOL AKSI VERIFIKASI AP2T */
                               <button
                                 type="button"
@@ -408,10 +414,14 @@ export const PraDaftungView: React.FC = () => {
                                 <ShieldCheck className="w-3.5 h-3.5" />
                                 <span>Verifikasi AP2T</span>
                               </button>
+                            ) : (
+                              <span className="text-[10.5px] font-semibold text-slate-400 px-2 py-1 bg-slate-100 rounded-lg border border-slate-200">
+                                Menunggu Admin Daftung
+                              </span>
                             )}
 
                             {/* Tombol Re-verifikasi jika ingin mengedit kembali status */}
-                            {isPaid && (
+                            {isPaid && canVerifyAp2t && (
                               <button
                                 type="button"
                                 onClick={() => openVerifyModal(s)}
@@ -423,7 +433,7 @@ export const PraDaftungView: React.FC = () => {
                             )}
 
                             {/* Tombol Kembalikan ke Survey untuk Revisi Teknis (Admin Daftung & Super Admin) */}
-                            {!isWoApplied && (currentRole === 'Admin Daftung' || currentRole === 'Super Admin') && (
+                            {!isWoApplied && canVerifyAp2t && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -437,18 +447,20 @@ export const PraDaftungView: React.FC = () => {
                               </button>
                             )}
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (confirm(`Apakah Anda yakin ingin menghapus data antrean survey ${s.customerName}?`)) {
-                                  deleteSurvey(s.id);
-                                }
-                              }}
-                              className="p-1.5 text-xs text-rose-600 bg-rose-50 hover:bg-rose-100 font-semibold rounded-lg transition border border-rose-200 cursor-pointer"
-                              title="Hapus data"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canVerifyAp2t && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (confirm(`Apakah Anda yakin ingin menghapus data antrean survey ${s.customerName}?`)) {
+                                    deleteSurvey(s.id);
+                                  }
+                                }}
+                                className="p-1.5 text-xs text-rose-600 bg-rose-50 hover:bg-rose-100 font-semibold rounded-lg transition border border-rose-200 cursor-pointer"
+                                title="Hapus data"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

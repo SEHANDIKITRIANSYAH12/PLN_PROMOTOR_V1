@@ -47,3 +47,6 @@ next-env.d.ts
 .cursor/
 .devin/
 
+# Uploaded runtime files
+/storage/
+

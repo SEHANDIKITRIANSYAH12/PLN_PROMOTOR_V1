@@ -2,6 +2,7 @@
 
 import React, { useRef, useState, useEffect } from 'react';
 import { PenTool, RotateCcw, Check, X, Sparkles } from 'lucide-react';
+import { uploadSignatureCanvas } from '@/lib/uploadClient';
 
 interface SignaturePadModalProps {
   isOpen: boolean;
@@ -204,12 +205,19 @@ export const SignaturePadModal: React.FC<SignaturePadModalProps> = ({
     }
   };
 
-  const handleSave = () => {
+  const [savingSig, setSavingSig] = useState(false);
+
+  const handleSave = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dataUrl = canvas.toDataURL('image/png');
-    onSave(dataUrl, name.trim(), role.trim());
-    onClose();
+    setSavingSig(true);
+    try {
+      const sigUrl = await uploadSignatureCanvas(canvas);
+      onSave(sigUrl, name.trim(), role.trim());
+      onClose();
+    } finally {
+      setSavingSig(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -312,17 +320,19 @@ export const SignaturePadModal: React.FC<SignaturePadModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium text-xs transition"
+                disabled={savingSig}
+                className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium text-xs transition disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleSave}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg flex items-center gap-1.5 transition text-xs shadow-xs cursor-pointer"
+                disabled={savingSig}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg flex items-center gap-1.5 transition text-xs shadow-xs cursor-pointer disabled:opacity-50"
               >
                 <Check className="w-4 h-4" />
-                Terapkan Tanda Tangan
+                {savingSig ? 'Menyimpan...' : 'Terapkan Tanda Tangan'}
               </button>
             </div>
           </div>

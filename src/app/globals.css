@@ -156,4 +156,20 @@ table.no-col-border td {
   }
 }
 
+/* ========================================================================= */
+/* MOBILE ERGONOMICS & SAFARI iOS ANTI AUTO-ZOOM (< 640px)                   */
+/* ========================================================================= */
+@media screen and (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+
 

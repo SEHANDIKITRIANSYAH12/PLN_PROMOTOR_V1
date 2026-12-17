@@ -21,12 +21,18 @@ import { usePromotorStore, isWoPendingApproval } from '@/store/usePromotorStore'
 import { WorkOrderRecord } from '@/types';
 import { RabDocumentModal } from '@/components/RabDocumentModal';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
+import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
+import { Pagination } from '@/components/Pagination';
 
 export const PersetujuanWoView: React.FC = () => {
   const { workOrders, approveWorkOrder, rejectWorkOrder, setCurrentPage, currentRole } = usePromotorStore();
   const canApproveWo = currentRole === 'Super Admin' || currentRole === 'Approval';
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedWoForRab, setSelectedWoForRab] = useState<WorkOrderRecord | null>(null);
+  const [pendingPage, setPendingPage] = useState(1);
+  const [pendingPageSize, setPendingPageSize] = useState(10);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(10);
   
   // State Approval dengan Tanda Tangan Digital
   const [approvingWo, setApprovingWo] = useState<WorkOrderRecord | null>(null);
@@ -42,7 +48,7 @@ export const PersetujuanWoView: React.FC = () => {
 
   // Filter WOs
   const pending = workOrders.filter(isWoPendingApproval);
-  const approved = workOrders.filter((w) => w.approvalStatus === 'APPROVED' || w.status === 'Konstruksi');
+  const approved = workOrders.filter((w) => w.approvalStatus === 'APPROVED');
   const rejected = workOrders.filter((w) => w.approvalStatus === 'REJECTED' || w.status === 'Dikembalikan');
 
   const filteredPending = pending.filter(
@@ -50,6 +56,19 @@ export const PersetujuanWoView: React.FC = () => {
       w.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
       w.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       w.vendor.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const safePendingPage = Math.min(pendingPage, Math.max(1, Math.ceil(filteredPending.length / pendingPageSize)));
+  const paginatedPending = filteredPending.slice(
+    (safePendingPage - 1) * pendingPageSize,
+    safePendingPage * pendingPageSize
+  );
+
+  const historyList = [...approved, ...rejected];
+  const safeHistoryPage = Math.min(historyPage, Math.max(1, Math.ceil(historyList.length / historyPageSize)));
+  const paginatedHistory = historyList.slice(
+    (safeHistoryPage - 1) * historyPageSize,
+    safeHistoryPage * historyPageSize
   );
 
   // Saudara WO milik pelanggan yang sama, dipakai sebagai tab di dalam modal RAB.
@@ -80,6 +99,11 @@ export const PersetujuanWoView: React.FC = () => {
 
     if (!approverNameInput.trim()) {
       alert('Nama Penanggung Jawab / Asman harus diisi.');
+      return;
+    }
+
+    if (!signatureData) {
+      alert('Tanda tangan digital Asman Konstruksi wajib diisi sebelum menyetujui WO.');
       return;
     }
 
@@ -219,7 +243,7 @@ export const PersetujuanWoView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredPending.map((wo) => {
+                paginatedPending.map((wo) => {
                   const totalItems = (wo.materials || []).length;
                   return (
                     <tr key={wo.id} className="hover:bg-amber-50/30 transition-colors divide-x divide-slate-200">
@@ -304,6 +328,7 @@ export const PersetujuanWoView: React.FC = () => {
                               </button>
                             </>
                           )}
+                          <SuperAdminDeleteWoButton wo={wo} size="sm" />
                         </div>
                       </td>
                     </tr>
@@ -313,6 +338,14 @@ export const PersetujuanWoView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={safePendingPage}
+          totalItems={filteredPending.length}
+          itemsPerPage={pendingPageSize}
+          onPageChange={setPendingPage}
+          onItemsPerPageChange={setPendingPageSize}
+          pageSizeOptions={[5, 10, 25, 50]}
+        />
       </div>
 
       {/* History of Approved & Rejected WOs */}
@@ -340,7 +373,7 @@ export const PersetujuanWoView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {[...approved, ...rejected].map((wo) => (
+              {paginatedHistory.map((wo) => (
                 <tr key={wo.id} className="hover:bg-slate-50/70 divide-x divide-slate-200">
                   <td className="py-3 px-4 font-mono font-bold text-slate-900">{wo.id}</td>
                   <td className="py-3 px-4 font-medium text-slate-800">{wo.customerName}</td>
@@ -376,20 +409,31 @@ export const PersetujuanWoView: React.FC = () => {
                     </span>
                   </td>
                   <td className="py-3 px-4 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedWoForRab(wo)}
-                      className="px-2 py-1 text-blue-600 hover:bg-blue-50 rounded text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1 mx-auto"
-                    >
-                      <Eye className="w-3 h-3" />
-                      <span>Lihat Dokumen</span>
-                    </button>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedWoForRab(wo)}
+                        className="px-2 py-1 text-blue-600 hover:bg-blue-50 rounded text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>Lihat Dokumen</span>
+                      </button>
+                      <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={safeHistoryPage}
+          totalItems={historyList.length}
+          itemsPerPage={historyPageSize}
+          onPageChange={setHistoryPage}
+          onItemsPerPageChange={setHistoryPageSize}
+          pageSizeOptions={[5, 10, 25, 50]}
+        />
       </div>
 
       {/* ======================================================== */}

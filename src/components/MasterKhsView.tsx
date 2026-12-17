@@ -1,208 +1,458 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import { usePromotorStore } from '@/store/usePromotorStore';
-import { 
-  HS_WO_PAKET_1_DATA, 
-  HS_WO_PAKET_2_DATA,
-  HsWoRowItem
-} from '@/data/hsWoMasterData';
+import {
+  resolveKhsCatalog,
+  getSubSectionsForPaket,
+  ResolvedKhsItem,
+} from '@/lib/khsCatalog';
+import type { KhsCatalogOverrideRecord } from '@/types';
 import {
   Search,
-  Filter,
   Edit3,
   RotateCcw,
   Download,
+  Upload,
   Printer,
   Sparkles,
-  ChevronLeft,
-  ChevronRight,
   Package,
   Layers,
-  Coins
+  Coins,
+  Plus,
+  Trash2,
+  Percent,
+  Power,
+  X,
+  CheckCircle2,
+  ShieldAlert,
 } from 'lucide-react';
+import { Pagination } from '@/components/Pagination';
+
+const toOverridePayload = (item: ResolvedKhsItem): KhsCatalogOverrideRecord => ({
+  id: item.id,
+  paket: item.paket,
+  section: item.section,
+  subSection: item.subSection,
+  no: item.no,
+  kode: item.kode,
+  desc: item.desc,
+  sat: item.sat,
+  hargaSatuan: item.hargaSatuan,
+  keterangan: item.keterangan,
+  tahunBerlaku: item.tahunBerlaku || '2026',
+  isCustom: item.isCustom,
+  isActive: item.isActive,
+});
 
 export const MasterKhsView: React.FC = () => {
-  const { customKhsPrices, updateKhsPrice, resetKhsPrice, resetAllKhsPrices } = usePromotorStore();
+  const {
+    currentRole,
+    customKhsPrices,
+    khsCatalogOverrides,
+    upsertKhsOverride,
+    toggleKhsItemActive,
+    deleteKhsItem,
+    bulkAdjustKhsPrices,
+    importKhsOverrides,
+    resetKhsPrice,
+    resetAllKhsPrices,
+    showToast,
+  } = usePromotorStore();
+
+  const canManageKhs =
+    currentRole === 'Super Admin' ||
+    currentRole === 'Admin WO' ||
+    currentRole === 'Admin Daftung';
 
   const [activeTab, setActiveTab] = useState<'paket1' | 'paket2'>('paket1');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSubKategori, setSelectedSubKategori] = useState<string>('ALL');
-  const [kategoriFilter, setKategoriFilter] = useState<'ALL' | 'MATERIAL' | 'JASA'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'CUSTOM'>('ALL');
-  const [viewMode, setViewMode] = useState<'sheet' | 'paginated'>('sheet');
+  const [kategoriFilter, setKategoriFilter] = useState<'ALL' | 'JASA' | 'MATERIAL'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'CUSTOM' | 'NEW' | 'INACTIVE'>('ALL');
+  const [viewMode, setViewMode] = useState<'sheet' | 'paginated'>('paginated');
 
-  // Pagination for paginated mode
+  // Pagination default 10 baris
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 50;
+  const [pageSize, setPageSize] = useState(10);
 
-  // Edit Modal State
-  const [editingItem, setEditingItem] = useState<{
+  // Modal Create / Edit Item
+  const [formModal, setFormModal] = useState<{
+    mode: 'create' | 'edit';
     id: string;
+    paket: 'paket1' | 'paket2';
+    section: 'JASA' | 'MATERIAL';
+    subSection: string;
     no: string;
-    nomorMaterial: string;
-    uraian: string;
+    kode: string;
+    desc: string;
     sat: string;
+    hargaSatuan: string;
     defaultPrice: number;
-    currentPrice: number;
+    tahunBerlaku: string;
+    keterangan: string;
+    reason: string;
+    isCustom: boolean;
+    isActive: boolean;
   } | null>(null);
-  const [editPriceInput, setEditPriceInput] = useState<string>('');
-  const [editReason, setEditReason] = useState<string>('');
 
-  // Active raw dataset
-  const activeDataset: HsWoRowItem[] = useMemo(() => {
-    return activeTab === 'paket1' ? HS_WO_PAKET_1_DATA : HS_WO_PAKET_2_DATA;
-  }, [activeTab]);
+  // Modal Penyesuaian Massal (%)
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkPercent, setBulkPercent] = useState<string>('5');
+  const [bulkYear, setBulkYear] = useState<string>(String(new Date().getFullYear()));
+  const [bulkReason, setBulkReason] = useState<string>('');
 
-  // Distinct sub-kategori for filter pills
-  const subKategoris = useMemo(() => {
-    const set = new Set<string>();
-    activeDataset.forEach((it) => {
-      if (it.subKategori && it.subKategori.trim() && it.subKategori !== 'KELOMPOK MATERIAL' && it.subKategori !== 'KELOMPOK JASA') {
-        set.add(it.subKategori.trim());
-      }
-    });
-    return Array.from(set);
-  }, [activeDataset]);
+  // Modal Preview Import Excel
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importPreview, setImportPreview] = useState<{
+    fileName: string;
+    entries: KhsCatalogOverrideRecord[];
+    updatedCount: number;
+    createdCount: number;
+    reason: string;
+  } | null>(null);
 
-  // Item counts
-  const totalItems = useMemo(() => {
-    return activeDataset.filter((i) => !i.isHeader).length;
-  }, [activeDataset]);
+  // Hitungan badge tab
+  const paket1Dataset = useMemo(
+    () => resolveKhsCatalog('paket1', customKhsPrices, khsCatalogOverrides),
+    [customKhsPrices, khsCatalogOverrides]
+  );
+  const paket2Dataset = useMemo(
+    () => resolveKhsCatalog('paket2', customKhsPrices, khsCatalogOverrides),
+    [customKhsPrices, khsCatalogOverrides]
+  );
+  const activeDataset: ResolvedKhsItem[] = activeTab === 'paket1' ? paket1Dataset : paket2Dataset;
 
-  const totalMaterialCount = useMemo(() => {
-    return activeDataset.filter((i) => !i.isHeader && i.kategori === 'MATERIAL').length;
-  }, [activeDataset]);
+  const subKategoris = useMemo(
+    () => getSubSectionsForPaket(activeTab, kategoriFilter === 'ALL' ? undefined : kategoriFilter, khsCatalogOverrides),
+    [activeTab, kategoriFilter, khsCatalogOverrides]
+  );
 
-  const totalJasaCount = useMemo(() => {
-    return activeDataset.filter((i) => !i.isHeader && i.kategori === 'JASA').length;
-  }, [activeDataset]);
+  const nonHeaderItems = useMemo(() => activeDataset.filter((i) => !i.isHeader), [activeDataset]);
+  const totalItems = nonHeaderItems.length;
+  const totalMaterialCount = useMemo(
+    () => nonHeaderItems.filter((i) => i.section === 'MATERIAL').length,
+    [nonHeaderItems]
+  );
+  const totalJasaCount = useMemo(
+    () => nonHeaderItems.filter((i) => i.section === 'JASA').length,
+    [nonHeaderItems]
+  );
+  const customItemsInTab = useMemo(
+    () => nonHeaderItems.filter((i) => i.isOverridden && !i.isCustom).length,
+    [nonHeaderItems]
+  );
+  const newCustomInTab = useMemo(
+    () => nonHeaderItems.filter((i) => i.isCustom).length,
+    [nonHeaderItems]
+  );
+  const inactiveInTab = useMemo(
+    () => nonHeaderItems.filter((i) => !i.isActive).length,
+    [nonHeaderItems]
+  );
 
-  const customItemsInTab = useMemo(() => {
-    return activeDataset.filter((i) => !i.isHeader && customKhsPrices[i.id] !== undefined).length;
-  }, [activeDataset, customKhsPrices]);
+  const totalModificationsAcrossAll = useMemo(() => {
+    const ids = new Set<string>([
+      ...Object.keys(customKhsPrices),
+      ...khsCatalogOverrides.map((o) => o.id),
+    ]);
+    return ids.size;
+  }, [customKhsPrices, khsCatalogOverrides]);
 
-  const totalCustomAcrossAll = useMemo(() => {
-    return Object.keys(customKhsPrices).length;
-  }, [customKhsPrices]);
-
-  // Filtered rows for Sheet / Interactive view
+  // Filter rows
   const filteredRows = useMemo(() => {
-    if (!searchTerm && selectedSubKategori === 'ALL' && kategoriFilter === 'ALL' && statusFilter === 'ALL') {
-      return activeDataset;
-    }
+    const hasFilter =
+      searchTerm.trim() !== '' ||
+      selectedSubKategori !== 'ALL' ||
+      kategoriFilter !== 'ALL' ||
+      statusFilter !== 'ALL';
+    if (!hasFilter) return activeDataset;
 
-    const q = searchTerm.toLowerCase();
-
+    const q = searchTerm.toLowerCase().trim();
     return activeDataset.filter((item) => {
-      // Sub-kategori filter
-      if (selectedSubKategori !== 'ALL' && item.subKategori !== selectedSubKategori) {
-        return false;
+      if (item.isHeader) {
+        if (kategoriFilter !== 'ALL' && item.section !== kategoriFilter) return false;
+        if (selectedSubKategori !== 'ALL' && item.subSection !== selectedSubKategori) return false;
+        return !q && statusFilter === 'ALL';
       }
 
-      // Kategori filter (MATERIAL / JASA)
-      if (kategoriFilter !== 'ALL' && !item.isHeader && item.kategori !== kategoriFilter) {
-        return false;
-      }
+      if (selectedSubKategori !== 'ALL' && item.subSection !== selectedSubKategori) return false;
+      if (kategoriFilter !== 'ALL' && item.section !== kategoriFilter) return false;
+      if (statusFilter === 'CUSTOM' && !item.isOverridden) return false;
+      if (statusFilter === 'NEW' && !item.isCustom) return false;
+      if (statusFilter === 'INACTIVE' && item.isActive) return false;
 
-      // Status filter (Adendum)
-      if (statusFilter === 'CUSTOM' && (item.isHeader || customKhsPrices[item.id] === undefined)) {
-        return false;
-      }
-
-      // Search term
       if (q) {
-        const matchUraian = item.uraian.toLowerCase().includes(q);
+        const matchDesc = item.desc.toLowerCase().includes(q);
         const matchNo = item.no.toLowerCase().includes(q);
-        const matchKode = item.nomorMaterial.toLowerCase().includes(q);
+        const matchKode = item.kode.toLowerCase().includes(q);
         const matchKet = item.keterangan.toLowerCase().includes(q);
-        if (!matchUraian && !matchNo && !matchKode && !matchKet) {
-          return false;
-        }
+        const matchSub = item.subSection.toLowerCase().includes(q);
+        if (!matchDesc && !matchNo && !matchKode && !matchKet && !matchSub) return false;
       }
 
       return true;
     });
-  }, [activeDataset, searchTerm, selectedSubKategori, kategoriFilter, statusFilter, customKhsPrices]);
+  }, [activeDataset, searchTerm, selectedSubKategori, kategoriFilter, statusFilter]);
 
-  // Paginated items for 'paginated' mode (only non-headers)
+  const nonHeaderFilteredRows = useMemo(
+    () => filteredRows.filter((r) => !r.isHeader),
+    [filteredRows]
+  );
+
+  const safeKhsPage = Math.min(
+    currentPage,
+    Math.max(1, Math.ceil(nonHeaderFilteredRows.length / pageSize))
+  );
+
   const paginatedRows = useMemo(() => {
-    const nonHeaders = filteredRows.filter((r) => !r.isHeader);
-    const start = (currentPage - 1) * pageSize;
-    return nonHeaders.slice(start, start + pageSize);
-  }, [filteredRows, currentPage, pageSize]);
+    const start = (safeKhsPage - 1) * pageSize;
+    return nonHeaderFilteredRows.slice(start, start + pageSize);
+  }, [nonHeaderFilteredRows, safeKhsPage, pageSize]);
 
-  const totalPages = Math.ceil(
-    (viewMode === 'paginated' 
-      ? filteredRows.filter((r) => !r.isHeader).length 
-      : filteredRows.length) / pageSize
-  ) || 1;
-
-  // Open Edit Modal
-  const handleOpenEdit = (item: HsWoRowItem) => {
-    const currentPrice = customKhsPrices[item.id] !== undefined ? customKhsPrices[item.id] : item.hargaSatuan;
-    setEditingItem({
-      id: item.id,
-      no: item.no,
-      nomorMaterial: item.nomorMaterial,
-      uraian: item.uraian,
-      sat: item.sat,
-      defaultPrice: item.hargaSatuan,
-      currentPrice,
+  // Buka Modal Tambah Item Baru
+  const handleOpenCreate = () => {
+    const defaultSection = kategoriFilter === 'MATERIAL' ? 'MATERIAL' : 'JASA';
+    const subs = getSubSectionsForPaket(activeTab, defaultSection, khsCatalogOverrides);
+    setFormModal({
+      mode: 'create',
+      id: `khs-${activeTab === 'paket1' ? 'p1' : 'p2'}-${Date.now().toString(36)}`,
+      paket: activeTab,
+      section: defaultSection,
+      subSection: subs[0] || (defaultSection === 'JASA' ? 'ITEM JASA TAMBAHAN KHS' : 'ITEM MATERIAL TAMBAHAN KHS'),
+      no: 'NEW',
+      kode: '',
+      desc: '',
+      sat: defaultSection === 'JASA' ? 'ls' : 'bh',
+      hargaSatuan: '',
+      defaultPrice: 0,
+      tahunBerlaku: String(new Date().getFullYear()),
+      keterangan: 'KHS WO PLN',
+      reason: '',
+      isCustom: true,
+      isActive: true,
     });
-    setEditPriceInput(currentPrice.toString());
-    setEditReason('');
   };
 
-  // Save Edit Price
-  const handleSavePrice = () => {
-    if (!editingItem) return;
-    const num = parseFloat(editPriceInput.replace(/[^0-9.]/g, ''));
-    if (isNaN(num) || num < 0) {
-      alert('Harap masukkan angka harga yang valid');
+  // Buka Modal Edit Item
+  const handleOpenEdit = (item: ResolvedKhsItem) => {
+    setFormModal({
+      mode: 'edit',
+      id: item.id,
+      paket: item.paket,
+      section: item.section,
+      subSection: item.subSection,
+      no: item.no,
+      kode: item.kode,
+      desc: item.desc,
+      sat: item.sat,
+      hargaSatuan: String(item.hargaSatuan),
+      defaultPrice: item.defaultHargaSatuan,
+      tahunBerlaku: item.tahunBerlaku || '2026',
+      keterangan: item.keterangan || 'KHS WO PLN',
+      reason: '',
+      isCustom: item.isCustom,
+      isActive: item.isActive,
+    });
+  };
+
+  const handleSaveForm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formModal) return;
+    const desc = formModal.desc.trim();
+    if (!desc) {
+      showToast('⚠ Uraian pekerjaan / material wajib diisi.');
       return;
     }
-    updateKhsPrice(editingItem.id, num, editReason.trim() || undefined);
-    setEditingItem(null);
+    const numPrice = parseFloat(formModal.hargaSatuan.replace(/[^0-9.]/g, ''));
+    if (isNaN(numPrice) || numPrice < 0) {
+      showToast('⚠ Harga satuan harus berupa angka valid (>= 0).');
+      return;
+    }
+
+    const saved = upsertKhsOverride(
+      {
+        id: formModal.id,
+        paket: formModal.paket,
+        section: formModal.section,
+        subSection: formModal.subSection.trim() || 'LAIN-LAIN',
+        no: formModal.no.trim() || 'NEW',
+        kode: formModal.kode.trim(),
+        desc,
+        sat: formModal.sat.trim() || 'ls',
+        hargaSatuan: Math.round(numPrice),
+        keterangan: formModal.keterangan.trim() || 'KHS WO PLN',
+        tahunBerlaku: formModal.tahunBerlaku.trim() || String(new Date().getFullYear()),
+        isCustom: formModal.isCustom,
+        isActive: formModal.isActive,
+      },
+      formModal.reason.trim() || undefined
+    );
+
+    if (saved) setFormModal(null);
   };
 
-  // Print sheet
-  const handlePrint = () => {
-    window.print();
+  // Apply Penyesuaian Massal (%)
+  const bulkTargetItems = useMemo(
+    () => nonHeaderFilteredRows.filter((r) => r.isActive),
+    [nonHeaderFilteredRows]
+  );
+
+  const handleApplyBulk = (e: React.FormEvent) => {
+    e.preventDefault();
+    const pct = parseFloat(bulkPercent);
+    if (isNaN(pct) || pct < -90 || pct > 500) {
+      showToast('⚠ Persentase penyesuaian harus di antara -90% sampai +500%.');
+      return;
+    }
+    const count = bulkAdjustKhsPrices({
+      paket: activeTab,
+      entries: bulkTargetItems.map(toOverridePayload),
+      percent: pct,
+      tahunBerlaku: bulkYear.trim() || undefined,
+      reason: bulkReason.trim() || undefined,
+    });
+    if (count > 0) setBulkModalOpen(false);
   };
 
-  // Export to CSV
-  const handleExportCSV = () => {
-    const rows = [
-      ['No', 'Nomor Material', 'Uraian Material & Jasa', 'Satuan', 'Kategori', 'Harga Satuan Standar 2026 (Rp)', 'Harga Satuan Aktif (Rp)', 'Keterangan', 'Status'],
-      ...activeDataset.map((it) => {
-        if (it.isHeader) {
-          return [it.no || '', '', `"${it.uraian.replace(/"/g, '""')}"`, '', 'HEADER', '', '', '', 'HEADER'];
+  // Export Excel (.xlsx) - format siap edit & re-import
+  const handleExportExcel = () => {
+    const rows = nonHeaderFilteredRows.map((it) => ({
+      ID: it.id,
+      Paket: it.paket,
+      Kategori: it.section,
+      SubKelompok: it.subSection,
+      No: it.no || '',
+      KodeMaterial: it.kode || '',
+      Uraian: it.desc,
+      Satuan: it.sat || '',
+      HargaStandar: it.defaultHargaSatuan,
+      HargaSatuan: it.hargaSatuan,
+      TahunBerlaku: it.tahunBerlaku || '2026',
+      Keterangan: it.keterangan || '',
+      StatusAktif: it.isActive ? 'AKTIF' : 'NONAKTIF',
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, activeTab === 'paket1' ? 'WO PAKET 1' : 'WO PAKET 2');
+    XLSX.writeFile(wb, `Master_HS_${activeTab.toUpperCase()}_${new Date().getFullYear()}.xlsx`);
+    showToast(`✓ Export Excel (${rows.length} item) berhasil diunduh.`);
+  };
+
+  // Import Excel (.xlsx / .csv) -> Preview sebelum simpan
+  const handleExcelFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const firstSheet = wb.SheetNames[0];
+      if (!firstSheet) {
+        showToast('⚠ File Excel tidak memiliki sheet.');
+        return;
+      }
+      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet]);
+      if (rawRows.length === 0) {
+        showToast('⚠ Sheet Excel kosong.');
+        return;
+      }
+
+      const existingMap = new Map<string, ResolvedKhsItem>(
+        [...paket1Dataset, ...paket2Dataset]
+          .filter((r) => !r.isHeader)
+          .map((r) => [r.id, r])
+      );
+
+      const entries: KhsCatalogOverrideRecord[] = [];
+      let updatedCount = 0;
+      let createdCount = 0;
+
+      rawRows.forEach((row, idx) => {
+        const rawId = String(row.ID ?? row.id ?? '').trim();
+        const rawDesc = String(row.Uraian ?? row.uraian ?? row.Deskripsi ?? row.desc ?? '').trim();
+        const priceVal = Number(row.HargaSatuan ?? row.hargaSatuan ?? row['Harga Satuan'] ?? NaN);
+        if (!rawDesc || isNaN(priceVal) || priceVal < 0) return;
+
+        const existing = rawId ? existingMap.get(rawId) : undefined;
+        const paketRaw = String(row.Paket ?? row.paket ?? existing?.paket ?? activeTab).toLowerCase();
+        const paket: 'paket1' | 'paket2' = paketRaw.includes('2') ? 'paket2' : 'paket1';
+        const secRaw = String(row.Kategori ?? row.kategori ?? row.Section ?? existing?.section ?? 'JASA').toUpperCase();
+        const section: 'MATERIAL' | 'JASA' = secRaw === 'MATERIAL' ? 'MATERIAL' : 'JASA';
+        const subSection = String(row.SubKelompok ?? row.subSection ?? existing?.subSection ?? 'ITEM KHS IMPORT').trim();
+        const no = String(row.No ?? row.no ?? existing?.no ?? 'NEW').trim();
+        const kode = String(row.KodeMaterial ?? row.kode ?? existing?.kode ?? '').trim();
+        const sat = String(row.Satuan ?? row.sat ?? existing?.sat ?? 'ls').trim();
+        const tahunBerlaku = String(row.TahunBerlaku ?? row.tahunBerlaku ?? existing?.tahunBerlaku ?? new Date().getFullYear()).trim();
+        const keterangan = String(row.Keterangan ?? row.keterangan ?? existing?.keterangan ?? 'Import KHS').trim();
+        const statusStr = String(row.StatusAktif ?? row.status ?? 'AKTIF').toUpperCase();
+        const isActive = statusStr !== 'NONAKTIF' && statusStr !== 'FALSE';
+        const roundedPrice = Math.round(priceVal);
+
+        if (existing) {
+          const changed =
+            existing.hargaSatuan !== roundedPrice ||
+            existing.desc !== rawDesc ||
+            existing.sat !== sat ||
+            existing.kode !== kode ||
+            existing.isActive !== isActive ||
+            (existing.tahunBerlaku || '') !== tahunBerlaku;
+          if (!changed) return;
+
+          updatedCount++;
+          entries.push({
+            id: existing.id,
+            paket: existing.paket,
+            section: existing.section,
+            subSection,
+            no,
+            kode,
+            desc: rawDesc,
+            sat,
+            hargaSatuan: roundedPrice,
+            keterangan,
+            tahunBerlaku,
+            isCustom: existing.isCustom,
+            isActive,
+          });
+        } else {
+          createdCount++;
+          entries.push({
+            id: rawId || `khs-${paket === 'paket1' ? 'p1' : 'p2'}-imp-${Date.now().toString(36)}-${idx + 1}`,
+            paket,
+            section,
+            subSection,
+            no,
+            kode,
+            desc: rawDesc,
+            sat,
+            hargaSatuan: roundedPrice,
+            keterangan,
+            tahunBerlaku,
+            isCustom: true,
+            isActive,
+          });
         }
-        const isCustom = customKhsPrices[it.id] !== undefined;
-        const activePrice = isCustom ? customKhsPrices[it.id] : it.hargaSatuan;
-        return [
-          it.no || '',
-          it.nomorMaterial || '',
-          `"${it.uraian.replace(/"/g, '""')}"`,
-          it.sat,
-          it.kategori,
-          it.hargaSatuan.toString(),
-          activePrice.toString(),
-          it.keterangan || '',
-          isCustom ? 'Diset Khusus (Adendum)' : 'Standar KHS 2026'
-        ];
-      })
-    ];
+      });
 
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + rows.map((e) => e.join(';')).join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Master_HS_${activeTab === 'paket1' ? 'WO_Paket_1_SUTM_SKTM_Gardu' : 'WO_Paket_2_SUTR_SKTR_BoxAPP'}_2026.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      if (entries.length === 0) {
+        showToast('ℹ Tidak ada perubahan harga atau item baru yang terdeteksi dari file Excel.');
+        return;
+      }
+
+      setImportPreview({
+        fileName: file.name,
+        entries,
+        updatedCount,
+        createdCount,
+        reason: `Import ${file.name}`,
+      });
+    } catch (err) {
+      showToast(`✗ Gagal membaca file Excel: ${String(err)}`);
+    }
   };
 
   return (
@@ -217,456 +467,502 @@ export const MasterKhsView: React.FC = () => {
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/30 flex items-center gap-1.5">
                   <Coins className="w-3.5 h-3.5" />
-                  Katalog Resmi Harga Satuan Work Order (HS WO 2026)
+                  Master KHS Harga Satuan (WO Paket 1 & Paket 2)
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                  PLN UID BANTEN • UP3 BANTEN SELATAN
-                </span>
+                {!canManageKhs && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/30 flex items-center gap-1">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    Mode Lihat Saja ({currentRole})
+                  </span>
+                )}
               </div>
-              <h1 className="text-2xl lg:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2">
-                Master HS WO Paket 1 dan 2
+              <h1 className="text-2xl lg:text-3xl font-extrabold tracking-tight text-white">
+                Master Harga Satuan KHS
               </h1>
               <p className="text-slate-300 text-sm mt-1 max-w-2xl leading-relaxed">
-                Katalog rincian harga satuan material dan jasa Work Order Pengadaan Paket 1 dan Paket 2 PLN Banten 2026. Data bersumber langsung dari sheet <b>WO PAKET 1</b> dan <b>WO PAKET 2</b> pada dokumen KHS Excel.
+                Kelola harga satuan <b>Jasa</b> dan <b>Material</b> untuk perhitungan otomatis RAB & Work Order baru (Paket 1 & Paket 2). WO lama yang sudah terbit tetap menjaga nilai kontrak awalnya.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              {totalCustomAcrossAll > 0 && (
-                <button
-                  onClick={() => {
-                    if (confirm(`Apakah Anda yakin ingin mengembalikan SEMUA (${totalCustomAcrossAll}) penyesuaian harga adendum ke standar awal KHS 2026?`)) {
-                      resetAllKhsPrices();
-                    }
-                  }}
-                  className="px-3.5 py-2 rounded-xl text-xs font-medium bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/30 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Reset Semua Adendum ({totalCustomAcrossAll})
-                </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {canManageKhs && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleOpenCreate}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Tambah Item KHS
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setBulkModalOpen(true)}
+                    disabled={bulkTargetItems.length === 0}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                    title="Sesuaikan persentase harga semua item yang sedang difilter"
+                  >
+                    <Percent className="w-3.5 h-3.5" />
+                    Update Massal (%)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-amber-300" />
+                    Import Excel
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    onChange={handleExcelFileSelected}
+                    className="hidden"
+                  />
+
+                  {totalModificationsAcrossAll > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          confirm(
+                            `Kembalikan SEMUA (${totalModificationsAcrossAll}) penyesuaian / item tambahan KHS ke standar awal 2026?`
+                          )
+                        ) {
+                          resetAllKhsPrices();
+                        }
+                      }}
+                      className="px-3 py-2 rounded-xl text-xs font-medium bg-rose-500/20 text-rose-200 hover:bg-rose-500/30 border border-rose-500/30 transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reset ({totalModificationsAcrossAll})
+                    </button>
+                  )}
+                </>
               )}
 
               <button
-                onClick={handlePrint}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all flex items-center gap-1.5 backdrop-blur-xs shadow-sm hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                type="button"
+                onClick={handleExportExcel}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition flex items-center gap-1.5 cursor-pointer"
               >
-                <Printer className="w-4 h-4 text-emerald-400" />
-                Cetak / Simpan PDF
+                <Download className="w-3.5 h-3.5 text-sky-300" />
+                Export Excel
               </button>
 
               <button
-                onClick={handleExportCSV}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all flex items-center gap-1.5 backdrop-blur-xs shadow-sm hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                type="button"
+                onClick={() => window.print()}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition flex items-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-4 h-4 text-sky-400" />
-                Export CSV
+                <Printer className="w-3.5 h-3.5 text-emerald-300" />
+                Cetak PDF
               </button>
             </div>
           </div>
         </div>
 
-        {/* Tab Switcher: WO Paket 1 vs WO Paket 2 */}
-        <div className="flex border-b border-slate-200 bg-white rounded-t-xl px-4 pt-3 gap-3">
-          <button
-            onClick={() => {
-              setActiveTab('paket1');
-              setSelectedSubKategori('ALL');
-              setKategoriFilter('ALL');
-              setCurrentPage(1);
-            }}
-            className={`px-5 py-3.5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'paket1'
-                ? 'border-blue-600 text-blue-600 bg-blue-50/50 rounded-t-lg'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            WO PAKET 1: Jasa Konstruksi SKTM, SUTM & Gardu (Tegangan Menengah)
-            <span className="ml-1.5 px-2 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-700">
-              {HS_WO_PAKET_1_DATA.filter((i) => !i.isHeader).length} Item
-            </span>
-          </button>
+        {/* Unified Paket Tabs & Clean Filter Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          {/* Row 1: Tab Paket + Segmented Kategori (Jasa / Material / Semua) */}
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 px-4 pt-3 pb-2.5 border-b border-slate-100 bg-slate-50/50">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('paket1');
+                  setSelectedSubKategori('ALL');
+                  setCurrentPage(1);
+                }}
+                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer border ${
+                  activeTab === 'paket1'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>WO Paket 1 · TM & Gardu</span>
+                <span
+                  className={`px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
+                    activeTab === 'paket1'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {paket1Dataset.filter((i) => !i.isHeader).length}
+                </span>
+              </button>
 
-          <button
-            onClick={() => {
-              setActiveTab('paket2');
-              setSelectedSubKategori('ALL');
-              setKategoriFilter('ALL');
-              setCurrentPage(1);
-            }}
-            className={`px-5 py-3.5 text-sm font-bold border-b-2 flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'paket2'
-                ? 'border-blue-600 text-blue-600 bg-blue-50/50 rounded-t-lg'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Package className="w-4 h-4" />
-            WO PAKET 2: Jasa Konstruksi SKTR, SUTR & Box APP (Tegangan Rendah)
-            <span className="ml-1.5 px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">
-              {HS_WO_PAKET_2_DATA.filter((i) => !i.isHeader).length} Item
-            </span>
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('paket2');
+                  setSelectedSubKategori('ALL');
+                  setCurrentPage(1);
+                }}
+                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer border ${
+                  activeTab === 'paket2'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Package className="w-3.5 h-3.5" />
+                <span>WO Paket 2 · TR & Box APP</span>
+                <span
+                  className={`px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
+                    activeTab === 'paket2'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {paket2Dataset.filter((i) => !i.isHeader).length}
+                </span>
+              </button>
+            </div>
 
-        {/* Filters and View Controls Bar */}
-        <div className="bg-white p-4 rounded-b-xl border-x border-b border-slate-200 shadow-xs space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-            {/* Search */}
-            <div className="md:col-span-2 relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            {/* Segmented Filter Kategori (Tanpa duplikasi dropdown) */}
+            <div className="inline-flex items-center bg-slate-200/70 p-1 rounded-xl self-start lg:self-auto text-xs">
+              {(
+                [
+                  { id: 'ALL', label: `Semua (${totalItems})` },
+                  { id: 'JASA', label: `Jasa (${totalJasaCount})` },
+                  { id: 'MATERIAL', label: `Material (${totalMaterialCount})` },
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setKategoriFilter(cat.id);
+                    setSelectedSubKategori('ALL');
+                    setCurrentPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                    kategoriFilter === cat.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Row 2: Search, Sub-Kelompok, Status, Mode Tampilan */}
+          <div className="p-3.5 flex flex-col lg:flex-row lg:items-center gap-2.5">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Cari uraian material, nomor material, atau pekerjaan..."
+                placeholder="Cari uraian pekerjaan, kode material, atau kata kunci..."
                 value={searchTerm}
                 onChange={(e) => {
                   setSearchTerm(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-sm text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-500 bg-slate-50/50"
+                className="w-full h-9 pl-9 pr-3 border border-slate-200 rounded-xl text-xs text-slate-800 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
               />
             </div>
 
-            {/* Kategori Filter (Material vs Jasa) */}
-            <div>
-              <select
-                value={kategoriFilter}
-                onChange={(e) => {
-                  setKategoriFilter(e.target.value as typeof kategoriFilter);
-                  setCurrentPage(1);
-                }}
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm text-slate-800 bg-slate-50/50 focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer font-medium"
-              >
-                <option value="ALL">Semua Kategori (Material & Jasa)</option>
-                <option value="MATERIAL">Hanya Material ({totalMaterialCount})</option>
-                <option value="JASA">Hanya Jasa ({totalJasaCount})</option>
-              </select>
-            </div>
-
-            {/* Sub-kategori filter */}
-            <div>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
               <select
                 value={selectedSubKategori}
                 onChange={(e) => {
                   setSelectedSubKategori(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm text-slate-800 bg-slate-50/50 focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                className="h-9 px-3 border border-slate-200 rounded-xl text-xs text-slate-700 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 cursor-pointer w-full sm:w-56 truncate"
               >
                 <option value="ALL">Semua Sub-Kelompok</option>
                 {subKategoris.map((p) => (
                   <option key={p} value={p}>{p}</option>
                 ))}
               </select>
-            </div>
 
-            {/* Status Filter */}
-            <div>
               <select
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value as typeof statusFilter);
                   setCurrentPage(1);
                 }}
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm text-slate-800 bg-slate-50/50 focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                className="h-9 px-3 border border-slate-200 rounded-xl text-xs text-slate-700 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 cursor-pointer w-full sm:w-44"
               >
-                <option value="ALL">Semua Status Harga</option>
-                <option value="CUSTOM">Hanya Harga Adendum ({customItemsInTab})</option>
+                <option value="ALL">Semua Status</option>
+                <option value="CUSTOM">Adendum ({customItemsInTab})</option>
+                <option value="NEW">Item Baru ({newCustomInTab})</option>
+                <option value="INACTIVE">Nonaktif ({inactiveInTab})</option>
               </select>
-            </div>
-          </div>
 
-          {/* Quick Filter Pills */}
-          {subKategoris.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto pt-1 pb-0.5 text-xs">
-              <span className="text-slate-400 font-medium shrink-0 flex items-center gap-1">
-                <Filter className="w-3.5 h-3.5" /> Sub-Kelompok:
-              </span>
-              <button
-                onClick={() => {
-                  setSelectedSubKategori('ALL');
-                  setCurrentPage(1);
-                }}
-                className={`px-3 py-1 rounded-full font-semibold transition shrink-0 cursor-pointer ${
-                  selectedSubKategori === 'ALL'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                Semua ({totalItems})
-              </button>
-              {subKategoris.slice(0, 6).map((sub) => {
-                const count = activeDataset.filter((i) => !i.isHeader && i.subKategori === sub).length;
-                return (
-                  <button
-                    key={sub}
-                    onClick={() => {
-                      setSelectedSubKategori(sub);
-                      setCurrentPage(1);
-                    }}
-                    className={`px-3 py-1 rounded-full font-semibold transition shrink-0 cursor-pointer ${
-                      selectedSubKategori === sub
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {sub} ({count})
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* View Mode Toggle & Counter */}
-          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
-            <div className="flex items-center gap-3">
-              <span>Menampilkan <b>{filteredRows.filter((r) => !r.isHeader).length}</b> dari total <b>{totalItems}</b> item ({totalMaterialCount} Material, {totalJasaCount} Jasa)</span>
-              {customItemsInTab > 0 && (
-                <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full font-semibold border border-amber-200">
-                  <Sparkles className="w-3 h-3 text-amber-500" />
-                  {customItemsInTab} Harga Adendum
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-slate-600">Mode Tampilan:</span>
-              <div className="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+              <div className="inline-flex h-9 bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0">
                 <button
-                  onClick={() => setViewMode('sheet')}
-                  className={`px-3 py-1 text-xs font-semibold rounded-md transition cursor-pointer ${
-                    viewMode === 'sheet'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Format Sheet Asli Excel
-                </button>
-                <button
+                  type="button"
                   onClick={() => {
                     setViewMode('paginated');
                     setCurrentPage(1);
                   }}
-                  className={`px-3 py-1 text-xs font-semibold rounded-md transition cursor-pointer ${
+                  className={`px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     viewMode === 'paginated'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Tabel Paginated
+                  Tabel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('sheet')}
+                  className={`px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    viewMode === 'sheet'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Sheet
                 </button>
               </div>
             </div>
           </div>
+
+          {/* Row 3: Compact Summary & Reset Filter */}
+          <div className="px-4 py-2 bg-slate-50/60 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Menampilkan <b className="text-slate-800">{nonHeaderFilteredRows.length}</b> dari <b className="text-slate-800">{totalItems}</b> item
+              </span>
+              {customItemsInTab > 0 && (
+                <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-semibold border border-amber-200">
+                  <Sparkles className="w-3 h-3 text-amber-500" />
+                  {customItemsInTab} Adendum
+                </span>
+              )}
+              {newCustomInTab > 0 && (
+                <span className="inline-flex items-center gap-1 text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full font-semibold border border-purple-200">
+                  +{newCustomInTab} Item Baru
+                </span>
+              )}
+            </div>
+
+            {(searchTerm !== '' || selectedSubKategori !== 'ALL' || kategoriFilter !== 'ALL' || statusFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setSelectedSubKategori('ALL');
+                  setKategoriFilter('ALL');
+                  setStatusFilter('ALL');
+                  setCurrentPage(1);
+                }}
+                className="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset Filter
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Main Document / Sheet Paper Container */}
+      {/* Main Sheet Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:border-none print:shadow-none print:rounded-none">
-        {/* Official PLN Document Header Block (Persis Format Sheet Excel) */}
-        <div className="p-6 border-b-2 border-black bg-white print:p-0">
-          <div className="flex items-start justify-between pb-3 border-b border-black">
-            <div className="flex items-center gap-3">
-              <img
-                src="/Logo_PLN.png"
-                alt="Logo PLN"
-                className="h-10 w-auto object-contain shrink-0"
-              />
-              <div>
-                <div className="font-bold text-sm tracking-wide text-black">PT. PLN (PERSERO)</div>
-                <div className="font-bold text-sm tracking-wide text-black">UID BANTEN • UP3 BANTEN SELATAN</div>
+        <div className="p-5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/Logo_PLN.png" alt="Logo PLN" className="h-9 w-auto object-contain" />
+            <div>
+              <div className="font-bold text-xs text-slate-800 uppercase">PT PLN (PERSERO) UID BANTEN • UP3 BANTEN SELATAN</div>
+              <div className="text-sm font-black text-slate-900">
+                MASTER HARGA SATUAN {activeTab === 'paket1' ? 'WO PAKET 1 (TM / GARDU)' : 'WO PAKET 2 (TR / BOX APP)'}
               </div>
             </div>
-            <div className="text-right text-[11px] text-slate-500 font-mono">
-              <div>KHS TAHUN 2026</div>
-              <div>SHEET: {activeTab === 'paket1' ? 'WO PAKET 1' : 'WO PAKET 2'}</div>
-            </div>
           </div>
-
-          {/* Document Title Block Centered */}
-          <div className="text-center py-3 space-y-1">
-            <h2 className="font-extrabold text-base uppercase text-black tracking-wide">
-              {activeTab === 'paket1'
-                ? 'WORK ORDER JASA PEMASARAN PAKET 1 UP3 BANTEN SELATAN'
-                : 'WORK ORDER JASA PEMASARAN PAKET 2 UP3 BANTEN SELATAN'}
-            </h2>
-            <h3 className="font-bold text-xs text-black">
-              {activeTab === 'paket1'
-                ? 'PENGADAAN PEKERJAAN JASA KONSTRUKSI PAKET 1 (SKTM, SUTM, SIPIL GARDU DAN JEMBATAN KABEL, INSTALASI GARDU)'
-                : 'PENGADAAN PEKERJAAN JASA KONSTRUKSI PAKET 2 (SKTR, SUTR, DAN BOX APP)'}
-            </h3>
-            <p className="font-semibold text-xs text-slate-600 pt-0.5 italic">
-              Harga Satuan Pekerjaan & Material (Belum Termasuk PPN 11%)
-            </p>
+          <div className="text-xs text-slate-500 font-medium">
+            Sinkron langsung ke kalkulasi RAB Survey & Apply WO
           </div>
         </div>
 
-        {/* Master HS Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse border-2 border-black bg-white">
-            {/* Table Header matching Excel Column Colors */}
-            <thead>
-              <tr className="bg-[#B4C6E7] text-black font-bold border-b-2 border-black divide-x-2 divide-black">
-                <th className="py-2.5 px-3 w-14 text-center">
-                  NO
-                </th>
-                <th className="py-2.5 px-3 w-28 text-center font-mono">
-                  NOMOR MATERIAL
-                </th>
-                <th className="py-2.5 px-4 min-w-[340px] text-center">
-                  URAIAN MATERIAL & JASA
-                </th>
-                <th className="py-2.5 px-3 w-16 text-center">
-                  SAT
-                </th>
-                <th className="py-2.5 px-3 w-24 text-center">
-                  KATEGORI
-                </th>
-                <th className="py-2.5 px-4 w-44 text-center">
-                  HARGA SATUAN (RP)
-                </th>
-                <th className="py-2.5 px-3 w-32 text-center">
-                  KETERANGAN
-                </th>
-                <th className="py-2.5 px-3 w-20 text-center print:hidden">
-                  AKSI
-                </th>
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="bg-slate-800 text-white text-[11px] uppercase tracking-wider">
+              <tr>
+                <th className="py-2.5 px-3 text-center w-14">No</th>
+                <th className="py-2.5 px-3 text-center w-28">Kode</th>
+                <th className="py-2.5 px-4 min-w-[280px]">Uraian Material & Jasa</th>
+                <th className="py-2.5 px-3 text-center w-20">Satuan</th>
+                <th className="py-2.5 px-3 text-center w-24">Kelompok</th>
+                <th className="py-2.5 px-4 text-right w-40">Harga Satuan (Rp)</th>
+                <th className="py-2.5 px-3 text-center w-24">Tahun / Status</th>
+                {canManageKhs && (
+                  <th className="py-2.5 px-3 text-center w-28 print:hidden">Aksi</th>
+                )}
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-black text-black">
-              {filteredRows.length === 0 ? (
+            <tbody className="divide-y divide-slate-200 text-slate-800">
+              {(viewMode === 'paginated' ? paginatedRows : filteredRows).length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-500 italic">
-                    Tidak ada item atau sub-kelompok yang sesuai dengan filter pencarian.
+                  <td colSpan={canManageKhs ? 8 : 7} className="py-12 text-center text-slate-400">
+                    Tidak ada item Master KHS yang cocok dengan filter pencarian.
                   </td>
                 </tr>
               ) : (
                 (viewMode === 'paginated' ? paginatedRows : filteredRows).map((item) => {
-                  const isCustom = customKhsPrices[item.id] !== undefined;
-                  const activePrice = isCustom ? customKhsPrices[item.id] : item.hargaSatuan;
-
-                  // 1. SECTION ROMAN HEADER (e.g. I. KELOMPOK MATERIAL / II. KELOMPOK JASA)
-                  if (item.headerLevel === 'SECTION_ROMAN') {
+                  if (item.isHeader) {
+                    const isRoman = item.headerLevel === 'I' || item.headerLevel === 'II';
                     return (
-                      <tr key={item.id} className="bg-[#B4C6E7] border-y-2 border-black font-bold">
-                        <td className="py-2 px-3 text-center border-r-2 border-black font-bold text-sm">
-                          {item.no}
+                      <tr
+                        key={item.id}
+                        className={
+                          isRoman
+                            ? 'bg-sky-100/80 font-extrabold text-slate-900'
+                            : 'bg-slate-100 font-bold text-slate-800'
+                        }
+                      >
+                        <td className="py-2 px-3 text-center">{item.no}</td>
+                        <td className="py-2 px-4 uppercase" colSpan={canManageKhs ? 7 : 6}>
+                          {item.desc}
                         </td>
-                        <td className="py-2 px-4 border-r-2 border-black font-bold uppercase tracking-wide text-sm" colSpan={6}>
-                          {item.uraian}
-                        </td>
-                        <td className="py-2 px-2 border-r border-black print:hidden" />
                       </tr>
                     );
                   }
 
-                  // 2. GROUP LETTER HEADER (e.g. A. MATERIAL GARDU DISTRIBUSI DAN LENGKAPAN)
-                  if (item.headerLevel === 'GROUP_LETTER') {
-                    return (
-                      <tr key={item.id} className="bg-slate-100 font-bold border-t-2 border-black">
-                        <td className="py-1.5 px-3 text-center border-r-2 border-black font-bold">
-                          {item.no}
-                        </td>
-                        <td className="py-1.5 px-4 border-r-2 border-black font-bold uppercase text-xs text-slate-900" colSpan={6}>
-                          {item.uraian}
-                        </td>
-                        <td className="py-1.5 px-2 border-r border-black print:hidden" />
-                      </tr>
-                    );
-                  }
-
-                  // 3. REGULAR ITEM ROW (Material / Jasa)
                   return (
-                    <tr 
-                      key={item.id} 
-                      className={`hover:bg-blue-50/50 transition-colors divide-x divide-slate-300 ${
-                        isCustom ? 'bg-amber-50/70 font-semibold' : ''
+                    <tr
+                      key={item.id}
+                      className={`hover:bg-blue-50/40 transition-colors ${
+                        !item.isActive
+                          ? 'bg-slate-100/80 opacity-60'
+                          : item.isCustom
+                            ? 'bg-purple-50/40'
+                            : item.isOverridden
+                              ? 'bg-amber-50/60'
+                              : ''
                       }`}
                     >
-                      {/* NO */}
-                      <td className="py-2 px-3 text-center border-r border-slate-300 font-mono text-slate-700">
+                      <td className="py-2.5 px-3 text-center font-mono text-slate-600">
                         {item.no || '-'}
                       </td>
 
-                      {/* NOMOR MATERIAL */}
-                      <td className="py-2 px-3 text-center border-r border-slate-300 font-mono font-bold text-slate-800 text-[11px]">
-                        {item.nomorMaterial || '—'}
+                      <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-700 text-[11px]">
+                        {item.kode || '—'}
                       </td>
 
-                      {/* URAIAN MATERIAL & JASA */}
-                      <td className="py-2 px-4 border-r border-slate-300">
+                      <td className="py-2.5 px-4">
                         <div className="font-semibold text-slate-900 leading-snug">
-                          {item.uraian}
+                          {item.desc}
                         </div>
-                        {item.subKategori && (
-                          <div className="text-[10px] text-slate-500 font-normal mt-0.5">
-                            {item.subKategori}
-                          </div>
-                        )}
+                        <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-1.5">
+                          <span>{item.subSection || item.section}</span>
+                          {item.keterangan && <span>• {item.keterangan}</span>}
+                        </div>
                       </td>
 
-                      {/* SATUAN */}
-                      <td className="py-2 px-3 text-center border-r border-slate-300 font-semibold text-slate-600">
+                      <td className="py-2.5 px-3 text-center font-semibold text-slate-600">
                         {item.sat || '—'}
                       </td>
 
-                      {/* KATEGORI */}
-                      <td className="py-2 px-3 text-center border-r border-slate-300 whitespace-nowrap">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          item.kategori === 'MATERIAL'
-                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}>
-                          {item.kategori}
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            item.section === 'MATERIAL'
+                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          }`}
+                        >
+                          {item.section}
                         </span>
                       </td>
 
-                      {/* HARGA SATUAN (RP) */}
-                      <td className="py-2 px-4 text-right border-r border-slate-300 tabular-nums">
-                        {activePrice > 0 ? (
-                          <div>
-                            <span className="font-bold text-slate-900">
-                              Rp {activePrice.toLocaleString('id-ID')}
-                            </span>
-                            {isCustom && (
-                              <div className="text-[10px] text-amber-700 font-normal italic">
-                                Standar: Rp {item.hargaSatuan.toLocaleString('id-ID')}
-                              </div>
-                            )}
+                      <td className="py-2.5 px-4 text-right tabular-nums">
+                        <div className="font-bold text-slate-900">
+                          Rp {item.hargaSatuan.toLocaleString('id-ID')}
+                        </div>
+                        {item.isOverridden && !item.isCustom && item.defaultHargaSatuan !== item.hargaSatuan && (
+                          <div className="text-[10px] text-amber-700 italic">
+                            Standar: Rp {item.defaultHargaSatuan.toLocaleString('id-ID')}
                           </div>
-                        ) : (
-                          <span className="text-slate-400 italic text-[11px]">—</span>
                         )}
                       </td>
 
-                      {/* KETERANGAN */}
-                      <td className="py-2 px-3 text-center border-r border-slate-300 text-[11px] text-slate-600 font-medium">
-                        {item.keterangan || (item.kategori === 'MATERIAL' ? 'LOG UP3 BTS' : 'Kontrak SPK')}
-                      </td>
-
-                      {/* AKSI EDIT HARGA */}
-                      <td className="py-2 px-2 text-center print:hidden">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(item)}
-                            className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition border border-transparent hover:border-blue-200 cursor-pointer"
-                            title="Set Penyesuaian Harga Satuan (Adendum)"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          {isCustom && (
-                            <button
-                              type="button"
-                              onClick={() => resetKhsPrice(item.id)}
-                              className="p-1.5 text-amber-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition border border-transparent hover:border-rose-200 cursor-pointer"
-                              title="Kembalikan ke Harga Awal KHS 2026"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            </button>
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                        <div className="flex flex-col items-center gap-0.5">
+                          <span className="text-[10.5px] font-bold text-slate-700">
+                            {item.tahunBerlaku || '2026'}
+                          </span>
+                          {!item.isActive ? (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">
+                              NONAKTIF
+                            </span>
+                          ) : item.isCustom ? (
+                            <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-[9px] font-bold">
+                              BARU
+                            </span>
+                          ) : item.isOverridden ? (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">
+                              DIUBAH
+                            </span>
+                          ) : (
+                            <span className="text-[9px] text-slate-400">Standar</span>
                           )}
                         </div>
                       </td>
+
+                      {canManageKhs && (
+                        <td className="py-2.5 px-2 text-center print:hidden">
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(item)}
+                              className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
+                              title="Edit Harga & Uraian Item"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleKhsItemActive(toOverridePayload(item))}
+                              className={`p-1.5 rounded-lg transition cursor-pointer ${
+                                item.isActive
+                                  ? 'text-slate-500 hover:text-amber-700 hover:bg-amber-50'
+                                  : 'text-emerald-600 hover:bg-emerald-50'
+                              }`}
+                              title={item.isActive ? 'Nonaktifkan item' : 'Aktifkan kembali'}
+                            >
+                              <Power className="w-3.5 h-3.5" />
+                            </button>
+
+                            {item.isCustom ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (confirm(`Hapus permanen item custom "${item.desc}"?`)) {
+                                    deleteKhsItem(item.id);
+                                  }
+                                }}
+                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                                title="Hapus Item Custom"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              item.isOverridden && (
+                                <button
+                                  type="button"
+                                  onClick={() => resetKhsPrice(item.id)}
+                                  className="p-1.5 text-amber-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                                  title="Kembalikan ke Harga Standar Awal"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })
@@ -675,101 +971,361 @@ export const MasterKhsView: React.FC = () => {
           </table>
         </div>
 
-        {/* Pagination in Paginated Mode */}
-        {viewMode === 'paginated' && totalPages > 1 && (
-          <div className="p-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600 print:hidden bg-slate-50">
-            <div>
-              Halaman <b>{currentPage}</b> dari <b>{totalPages}</b> ({filteredRows.filter((r) => !r.isHeader).length} total item)
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                disabled={currentPage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-50 hover:bg-slate-100 transition cursor-pointer flex items-center gap-1"
-              >
-                <ChevronLeft className="w-4 h-4" /> Sebelumnya
-              </button>
-              <button
-                disabled={currentPage >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-50 hover:bg-slate-100 transition cursor-pointer flex items-center gap-1"
-              >
-                Berikutnya <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+        {viewMode === 'paginated' && (
+          <Pagination
+            currentPage={safeKhsPage}
+            totalItems={nonHeaderFilteredRows.length}
+            itemsPerPage={pageSize}
+            onPageChange={setCurrentPage}
+            onItemsPerPageChange={setPageSize}
+            pageSizeOptions={[10, 25, 50, 100]}
+            className="print:hidden"
+          />
         )}
       </div>
 
-      {/* MODAL EDIT HARGA ADENDUM */}
-      {editingItem && (
+      {/* MODAL CREATE / EDIT ITEM KHS */}
+      {formModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <form
+            onSubmit={handleSaveForm}
+            className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden"
+          >
             <div className="p-4 px-6 bg-slate-900 text-white flex items-center justify-between">
               <div>
-                <h3 className="font-extrabold text-sm">Penyesuaian Harga Satuan (Adendum)</h3>
+                <h3 className="font-extrabold text-sm">
+                  {formModal.mode === 'create'
+                    ? 'Tambah Item Harga Satuan KHS Baru'
+                    : 'Edit Item & Harga Satuan KHS'}
+                </h3>
                 <p className="text-[11px] text-slate-300">
-                  {editingItem.nomorMaterial ? `Nomor Material: ${editingItem.nomorMaterial}` : `Item No: ${editingItem.no}`}
+                  {formModal.paket === 'paket1' ? 'WO Paket 1 (TM / Gardu)' : 'WO Paket 2 (TR / Box APP)'} • ID: {formModal.id}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setEditingItem(null)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                onClick={() => setFormModal(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs">
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-                <span className="text-slate-500 text-[10px] uppercase font-bold">Uraian Pekerjaan / Material:</span>
-                <div className="font-bold text-slate-900 leading-snug">{editingItem.uraian}</div>
-                <div className="text-slate-600 text-[11px] pt-1">
-                  Satuan: <b className="text-slate-800">{editingItem.sat || '-'}</b> • Standar KHS: <b className="text-slate-800">Rp {editingItem.defaultPrice.toLocaleString('id-ID')}</b>
+            <div className="p-5 space-y-3.5 text-xs max-h-[75vh] overflow-y-auto">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Paket WO</label>
+                  <select
+                    value={formModal.paket}
+                    disabled={formModal.mode === 'edit'}
+                    onChange={(e) =>
+                      setFormModal({ ...formModal, paket: e.target.value as 'paket1' | 'paket2' })
+                    }
+                    className="w-full p-2 border border-slate-300 rounded-xl bg-white font-semibold disabled:bg-slate-100"
+                  >
+                    <option value="paket1">WO Paket 1</option>
+                    <option value="paket2">WO Paket 2</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Kelompok</label>
+                  <select
+                    value={formModal.section}
+                    disabled={formModal.mode === 'edit' && !formModal.isCustom}
+                    onChange={(e) =>
+                      setFormModal({ ...formModal, section: e.target.value as 'JASA' | 'MATERIAL' })
+                    }
+                    className="w-full p-2 border border-slate-300 rounded-xl bg-white font-semibold disabled:bg-slate-100"
+                  >
+                    <option value="JASA">JASA</option>
+                    <option value="MATERIAL">MATERIAL</option>
+                  </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-slate-700 font-bold mb-1">
-                  Harga Satuan Baru (Rp):
-                </label>
+                <label className="block font-bold text-slate-700 mb-1">Sub-Kelompok Pekerjaan</label>
                 <input
-                  type="number"
-                  value={editPriceInput}
-                  onChange={(e) => setEditPriceInput(e.target.value)}
-                  placeholder="Masukkan nominal harga..."
-                  className="w-full p-2.5 border border-slate-300 rounded-xl font-bold font-mono text-sm bg-white text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20"
+                  type="text"
+                  list="khs-subsection-list"
+                  value={formModal.subSection}
+                  onChange={(e) => setFormModal({ ...formModal, subSection: e.target.value })}
+                  placeholder="Pilih atau ketik sub-kelompok..."
+                  className="w-full p-2 border border-slate-300 rounded-xl bg-white"
                 />
+                <datalist id="khs-subsection-list">
+                  {getSubSectionsForPaket(formModal.paket, formModal.section, khsCatalogOverrides).map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
               </div>
 
               <div>
-                <label className="block text-slate-700 font-bold mb-1">
-                  Alasan / Dasar Adendum Kontrak:
-                </label>
+                <label className="block font-bold text-slate-700 mb-1">Uraian Jasa / Material *</label>
                 <textarea
                   rows={2}
-                  value={editReason}
-                  onChange={(e) => setEditReason(e.target.value)}
-                  placeholder="Contoh: Penyesuaian KHS Addendum II No. SPK..."
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-white text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20"
+                  required
+                  value={formModal.desc}
+                  onChange={(e) => setFormModal({ ...formModal, desc: e.target.value })}
+                  placeholder="Contoh: Pemasangan / Penarikan Kabel ..."
+                  className="w-full p-2 border border-slate-300 rounded-xl bg-white font-semibold"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">No. Urut</label>
+                  <input
+                    type="text"
+                    value={formModal.no}
+                    onChange={(e) => setFormModal({ ...formModal, no: e.target.value })}
+                    className="w-full p-2 border border-slate-300 rounded-xl bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Kode Material / KHS</label>
+                  <input
+                    type="text"
+                    value={formModal.kode}
+                    onChange={(e) => setFormModal({ ...formModal, kode: e.target.value })}
+                    placeholder="Opsional"
+                    className="w-full p-2 border border-slate-300 rounded-xl bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Satuan *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formModal.sat}
+                    onChange={(e) => setFormModal({ ...formModal, sat: e.target.value })}
+                    placeholder="ls / kms / bh / set"
+                    className="w-full p-2 border border-slate-300 rounded-xl bg-white font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Harga Satuan (Rp) *</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    value={formModal.hargaSatuan}
+                    onChange={(e) => setFormModal({ ...formModal, hargaSatuan: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl bg-white font-mono font-bold text-sm text-slate-900"
+                  />
+                  {formModal.mode === 'edit' && !formModal.isCustom && (
+                    <span className="text-[10px] text-slate-500 mt-0.5 block">
+                      Standar awal: Rp {formModal.defaultPrice.toLocaleString('id-ID')}
+                    </span>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Tahun Berlaku KHS</label>
+                  <input
+                    type="text"
+                    value={formModal.tahunBerlaku}
+                    onChange={(e) => setFormModal({ ...formModal, tahunBerlaku: e.target.value })}
+                    placeholder="2026 / 2027"
+                    className="w-full p-2.5 border border-slate-300 rounded-xl bg-white font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Keterangan / Dasar Adendum</label>
+                <input
+                  type="text"
+                  value={formModal.keterangan}
+                  onChange={(e) => setFormModal({ ...formModal, keterangan: e.target.value })}
+                  placeholder="Contoh: KHS 2027 / Adendum II No. SPK..."
+                  className="w-full p-2 border border-slate-300 rounded-xl bg-white"
+                />
+              </div>
+
+              {formModal.mode === 'edit' && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Catatan Audit Log (Opsional)</label>
+                  <input
+                    type="text"
+                    value={formModal.reason}
+                    onChange={(e) => setFormModal({ ...formModal, reason: e.target.value })}
+                    placeholder="Contoh: Penyesuaian tarif kontrak tahunan"
+                    className="w-full p-2 border border-slate-300 rounded-xl bg-white"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setFormModal(null)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl shadow-xs cursor-pointer"
+                >
+                  {formModal.mode === 'create' ? 'Simpan Item Baru' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL PENYESUAIAN MASSAL (%) */}
+      {bulkModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleApplyBulk}
+            className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden"
+          >
+            <div className="p-4 px-6 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <h3 className="font-extrabold text-sm">Penyesuaian Harga Massal (%)</h3>
+                <p className="text-[11px] text-slate-300">
+                  Berlaku untuk {bulkTargetItems.length} item aktif hasil filter ({activeTab.toUpperCase()} / {kategoriFilter})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBulkModalOpen(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 leading-relaxed">
+                Gunakan angka positif (misal <b>5</b> untuk naik +5%) atau negatif (misal <b>-3</b> untuk turun 3%). Tip: pilih filter <b>Khusus Jasa</b> dulu sebelum update massal tarif jasa tahunan.
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Persentase (%)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    required
+                    value={bulkPercent}
+                    onChange={(e) => setBulkPercent(e.target.value)}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl font-mono font-bold text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Tahun Berlaku</label>
+                  <input
+                    type="text"
+                    value={bulkYear}
+                    onChange={(e) => setBulkYear(e.target.value)}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Alasan / No. Surat KHS</label>
+                <input
+                  type="text"
+                  value={bulkReason}
+                  onChange={(e) => setBulkReason(e.target.value)}
+                  placeholder="Contoh: Penyesuaian KHS Tahun 2027"
+                  className="w-full p-2 border border-slate-300 rounded-xl"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setEditingItem(null)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 transition cursor-pointer"
+                  onClick={() => setBulkModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl cursor-pointer"
+                >
+                  Terapkan ke {bulkTargetItems.length} Item
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL PREVIEW IMPORT EXCEL */}
+      {importPreview && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="p-4 px-6 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <h3 className="font-extrabold text-sm">Konfirmasi Import Katalog KHS</h3>
+                <p className="text-[11px] text-slate-300">{importPreview.fileName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportPreview(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
+                  <div className="text-slate-500">Item Diperbarui</div>
+                  <div className="text-xl font-black text-blue-700">{importPreview.updatedCount}</div>
+                </div>
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl">
+                  <div className="text-slate-500">Item Baru Ditambahkan</div>
+                  <div className="text-xl font-black text-emerald-700">{importPreview.createdCount}</div>
+                </div>
+              </div>
+
+              <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                {importPreview.entries.slice(0, 12).map((en) => (
+                  <div key={en.id} className="p-2.5 flex items-center justify-between gap-2">
+                    <div className="truncate font-semibold text-slate-800">{en.desc}</div>
+                    <div className="font-mono font-bold text-slate-900 shrink-0">
+                      Rp {en.hargaSatuan.toLocaleString('id-ID')}
+                    </div>
+                  </div>
+                ))}
+                {importPreview.entries.length > 12 && (
+                  <div className="p-2 text-center text-slate-400">
+                    ...dan {importPreview.entries.length - 12} baris lainnya
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setImportPreview(null)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
-                  onClick={handleSavePrice}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl shadow-xs transition cursor-pointer"
+                  onClick={() => {
+                    importKhsOverrides(importPreview.entries, importPreview.reason);
+                    setImportPreview(null);
+                  }}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
                 >
-                  Simpan Harga Adendum
+                  <CheckCircle2 className="w-4 h-4" />
+                  Simpan {importPreview.entries.length} Perubahan
                 </button>
               </div>
             </div>

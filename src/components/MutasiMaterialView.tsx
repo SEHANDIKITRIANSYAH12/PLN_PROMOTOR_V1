@@ -21,19 +21,25 @@ import {
   Camera,
   Eye,
   XCircle,
-  RotateCcw
+  RotateCcw,
+  Lock,
+  Printer
 } from 'lucide-react';
 import { usePromotorStore } from '@/store/usePromotorStore';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
 import { WorkOrderRecord } from '@/types';
+import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
+import { Pagination } from '@/components/Pagination';
 
 export const MutasiMaterialView: React.FC = () => {
   const {
     workOrders,
     vendorPickupTransactions,
+    sweepings,
     stocks,
     materialCodeMap,
     updateWoGiInfo,
+    updateWoReturGiInfo,
     adminGudangApproveRetur,
     adminGudangRejectRetur,
     showToast,
@@ -57,19 +63,54 @@ export const MutasiMaterialView: React.FC = () => {
   // Search & Vendor dropdown
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedVendor, setSelectedVendor] = useState<string>('ALL');
+  const [keluarPage, setKeluarPage] = useState(1);
+  const [keluarPageSize, setKeluarPageSize] = useState(10);
+  const [masukPage, setMasukPage] = useState(1);
+  const [masukPageSize, setMasukPageSize] = useState(10);
 
   // Modal 1: Input / Edit GI SAP (Barang Keluar)
   const [editingWo, setEditingWo] = useState<WorkOrderRecord | null>(null);
   const [giNumberInput, setGiNumberInput] = useState('');
-  const [giStatusInput, setGiStatusInput] = useState<'Sistem' | 'Non-Sistem'>('Sistem');
+  const [selectedGiSjId, setSelectedGiSjId] = useState<string>('');
   const [giCatatanInput, setGiCatatanInput] = useState('');
 
   // Modal 2: Verifikasi / Detail Retur Gudang (Barang Masuk)
   const [returModalWo, setReturModalWo] = useState<WorkOrderRecord | null>(null);
   const [returMaterialDetailWo, setReturMaterialDetailWo] = useState<WorkOrderRecord | null>(null);
+  const [returGiInput, setReturGiInput] = useState('');
   const [returActionNotes, setReturActionNotes] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [isRejecting, setIsRejecting] = useState(false);
+  const [returDecisions, setReturDecisions] = useState<Record<string, { qtyAccepted: number; conditionNote: string }>>({});
+  const [printTug10Wo, setPrintTug10Wo] = useState<WorkOrderRecord | null>(null);
+
+  const lockedWoIds = useMemo(() => {
+    const set = new Set<string>();
+    sweepings.forEach((s) => {
+      if (s.status === 'DISETUJUI_GUDANG') {
+        (s.woIds || []).forEach((id) => set.add(id));
+      }
+    });
+    return set;
+  }, [sweepings]);
+
+  const findDuplicateGiWos = (giVal: string, excludeWoId: string): string[] => {
+    const target = giVal.trim().toLowerCase();
+    if (!target) return [];
+    const matches: string[] = [];
+    workOrders.forEach((w) => {
+      if (w.id === excludeWoId) return;
+      const giList = [
+        ...(w.giNumber || '').split(',').map((s) => s.trim()),
+        (w.returGiNumber || '').trim(),
+        ...(w.suratJalanList || []).map((s) => (s.giNumber || '').trim()),
+      ].filter(Boolean);
+      if (giList.some((g) => g.toLowerCase() === target)) {
+        matches.push(w.id);
+      }
+    });
+    return matches;
+  };
 
   // Modal Detail Barang Keluar (SJ & material lengkap)
   const [detailWo, setDetailWo] = useState<WorkOrderRecord | null>(null);
@@ -96,15 +137,66 @@ export const MutasiMaterialView: React.FC = () => {
     });
   }, [scopedWorkOrders]);
 
+  // Helper ringkasan kelengkapan Nomor GI per-WO (mendukung multi-SJ bertahap; mengecualikan SJ Non-SAP tanpa GI Gudang)
+  const getWoGiSummary = (wo: WorkOrderRecord) => {
+    const sjChrono = [...(wo.suratJalanList || [])].reverse();
+    if (sjChrono.length > 0) {
+      const entries = sjChrono.map((sj, idx) => {
+        const ch: 'SAP' | 'NON_SAP' =
+          sj.channel ||
+          ((sj.reservationNumber && wo.reservationNumberNonStock && sj.reservationNumber === wo.reservationNumberNonStock) ||
+          (sj.suratJalanNumber || '').toLowerCase().includes('nonsap')
+            ? 'NON_SAP'
+            : 'SAP');
+        const fallbackSingleGi = sjChrono.length === 1 && !sj.giNumber ? (wo.giNumber || '').trim() : '';
+        const gi = (sj.giNumber || fallbackSingleGi || '').trim();
+        return {
+          idx: idx + 1,
+          sjNumber: sj.suratJalanNumber,
+          channel: ch,
+          itemCount: (sj.items || []).length,
+          giNumber: gi,
+        };
+      });
+      const sapEntries = entries.filter((e) => e.channel !== 'NON_SAP');
+      if (sapEntries.length === 0) {
+        return { state: 'COMPLETE' as const, filledCount: entries.length, totalCount: entries.length, entries };
+      }
+      const filledCount = sapEntries.filter((e) => Boolean(e.giNumber)).length;
+      const totalCount = sapEntries.length;
+      const state: 'NONE' | 'PARTIAL' | 'COMPLETE' =
+        filledCount === 0 ? 'NONE' : filledCount < totalCount ? 'PARTIAL' : 'COMPLETE';
+      return { state, filledCount, totalCount, entries };
+    }
+    const isNonSapOnly = Boolean(!wo.reservationNumber && wo.reservationNumberNonStock);
+    const headerGi = (wo.giNumber || '').trim();
+    if (isNonSapOnly) {
+      return {
+        state: 'COMPLETE' as const,
+        filledCount: 1,
+        totalCount: 1,
+        entries: wo.suratJalanNumber
+          ? [{ idx: 1, sjNumber: wo.suratJalanNumber, channel: 'NON_SAP' as const, itemCount: (wo.materials || []).length, giNumber: headerGi || 'NON-SAP' }]
+          : [],
+      };
+    }
+    return {
+      state: (headerGi ? 'COMPLETE' : 'NONE') as 'NONE' | 'PARTIAL' | 'COMPLETE',
+      filledCount: headerGi ? 1 : 0,
+      totalCount: 1,
+      entries: wo.suratJalanNumber
+        ? [{ idx: 1, sjNumber: wo.suratJalanNumber, channel: 'SAP' as const, itemCount: (wo.materials || []).length, giNumber: headerGi }]
+        : [],
+    };
+  };
+
   // Statistik Barang Keluar
   const statsKeluar = useMemo(() => {
     const total = mutasiKeluarWos.length;
-    const sudahGiCount = mutasiKeluarWos.filter((w) => Boolean(w.giNumber?.trim())).length;
-    const belumGiCount = mutasiKeluarWos.filter((w) => !w.giNumber?.trim()).length;
-    const sistemCount = mutasiKeluarWos.filter((w) => w.giStatus === 'Sistem').length;
-    const nonSistemCount = mutasiKeluarWos.filter(
-      (w) => w.giStatus === 'Non-Sistem' || (!w.giStatus && !w.giNumber?.trim())
-    ).length;
+    const sudahGiCount = mutasiKeluarWos.filter((w) => getWoGiSummary(w).state === 'COMPLETE').length;
+    const belumGiCount = mutasiKeluarWos.filter((w) => getWoGiSummary(w).state !== 'COMPLETE').length;
+    const sistemCount = sudahGiCount;
+    const nonSistemCount = belumGiCount;
 
     const totalItemKeluar = mutasiKeluarWos.reduce((acc, wo) => {
       const takenCount = (wo.materials || []).reduce(
@@ -182,13 +274,12 @@ export const MutasiMaterialView: React.FC = () => {
   // ==========================================
   const filteredKeluarRows = useMemo(() => {
     return mutasiKeluarWos.filter((wo) => {
-      const hasGi = Boolean(wo.giNumber?.trim());
-      const isSistem = wo.giStatus === 'Sistem';
-      const isNonSistem = wo.giStatus === 'Non-Sistem' || (!wo.giStatus && !hasGi);
+      const summary = getWoGiSummary(wo);
+      const isComplete = summary.state === 'COMPLETE';
 
-      if (subTabKeluar === 'BELUM_GI' && hasGi) return false;
-      if (subTabKeluar === 'SISTEM' && !isSistem) return false;
-      if (subTabKeluar === 'NON_SISTEM' && !isNonSistem) return false;
+      if (subTabKeluar === 'BELUM_GI' && isComplete) return false;
+      if (subTabKeluar === 'SISTEM' && !isComplete) return false;
+      if (subTabKeluar === 'NON_SISTEM' && isComplete) return false;
 
       if (selectedVendor !== 'ALL' && wo.vendor !== selectedVendor) return false;
 
@@ -199,8 +290,12 @@ export const MutasiMaterialView: React.FC = () => {
         const matchCust = (wo.customerName || '').toLowerCase().includes(q);
         const matchVendor = (wo.vendor || '').toLowerCase().includes(q);
         const matchRes = (wo.reservationNumber || '').toLowerCase().includes(q);
-        const matchSj = (wo.suratJalanNumber || '').toLowerCase().includes(q);
-        const matchGi = (wo.giNumber || '').toLowerCase().includes(q);
+        const matchSj =
+          (wo.suratJalanNumber || '').toLowerCase().includes(q) ||
+          summary.entries.some((e) => e.sjNumber.toLowerCase().includes(q));
+        const matchGi =
+          (wo.giNumber || '').toLowerCase().includes(q) ||
+          summary.entries.some((e) => e.giNumber.toLowerCase().includes(q));
         if (!matchWo && !matchSpk && !matchCust && !matchVendor && !matchRes && !matchSj && !matchGi) {
           return false;
         }
@@ -224,8 +319,9 @@ export const MutasiMaterialView: React.FC = () => {
         const matchCust = (wo.customerName || '').toLowerCase().includes(q);
         const matchVendor = (wo.vendor || '').toLowerCase().includes(q);
         const matchSlip = (wo.slipReturNumber || '').toLowerCase().includes(q);
+        const matchReturGi = (wo.returGiNumber || '').toLowerCase().includes(q);
         const matchNotes = (wo.returNotes || '').toLowerCase().includes(q);
-        if (!matchWo && !matchSpk && !matchCust && !matchVendor && !matchSlip && !matchNotes) {
+        if (!matchWo && !matchSpk && !matchCust && !matchVendor && !matchSlip && !matchReturGi && !matchNotes) {
           return false;
         }
       }
@@ -233,18 +329,42 @@ export const MutasiMaterialView: React.FC = () => {
     });
   }, [mutasiMasukWos, subTabMasuk, selectedVendor, searchTerm]);
 
+  const safeKeluarPage = Math.min(keluarPage, Math.max(1, Math.ceil(filteredKeluarRows.length / keluarPageSize)));
+  const paginatedKeluarRows = filteredKeluarRows.slice(
+    (safeKeluarPage - 1) * keluarPageSize,
+    safeKeluarPage * keluarPageSize
+  );
+
+  const safeMasukPage = Math.min(masukPage, Math.max(1, Math.ceil(filteredMasukRows.length / masukPageSize)));
+  const paginatedMasukRows = filteredMasukRows.slice(
+    (safeMasukPage - 1) * masukPageSize,
+    safeMasukPage * masukPageSize
+  );
+
   // ==========================================
   // HANDLERS
   // ==========================================
-  const handleOpenEditGi = (wo: WorkOrderRecord) => {
+  const handleOpenEditGi = (wo: WorkOrderRecord, preselectSjId?: string) => {
     if (!canManageGudang) {
       showToast('⚠️ Hanya Admin Gudang / Super Admin yang berwenang mengubah data GI SAP.');
       return;
     }
     setEditingWo(wo);
-    setGiNumberInput(wo.giNumber || '');
-    setGiStatusInput(wo.giStatus || (wo.giNumber ? 'Sistem' : 'Non-Sistem'));
-    setGiCatatanInput(wo.giCatatan || '');
+    const summary = getWoGiSummary(wo);
+    // Otomatis pilih SJ yang dipesan, atau SJ pertama yang belum terisi GI, atau SJ tahap 1
+    const targetEntry = preselectSjId
+      ? summary.entries.find((e) => e.sjNumber === preselectSjId) || summary.entries[0]
+      : summary.entries.find((e) => !e.giNumber) || summary.entries[0];
+
+    if (targetEntry) {
+      setSelectedGiSjId(targetEntry.sjNumber);
+      setGiNumberInput(targetEntry.giNumber || '');
+      setGiCatatanInput(wo.giCatatan || '');
+    } else {
+      setSelectedGiSjId('');
+      setGiNumberInput(wo.giNumber || '');
+      setGiCatatanInput(wo.giCatatan || '');
+    }
   };
 
   const handleSaveGi = (e: React.FormEvent) => {
@@ -252,21 +372,62 @@ export const MutasiMaterialView: React.FC = () => {
     if (!canManageGudang) return;
     if (!editingWo) return;
 
+    const trimmedGi = giNumberInput.trim();
+    if (trimmedGi) {
+      const dupWos = findDuplicateGiWos(trimmedGi, editingWo.id);
+      if (dupWos.length > 0) {
+        const ok = confirm(
+          `Peringatan: Nomor GI "${trimmedGi}" sudah tercatat pada WO lain (${dupWos.join(', ')}).\nTetap simpan Nomor GI ini?`
+        );
+        if (!ok) return;
+      }
+    }
+    const autoStatus: 'Sistem' | 'Non-Sistem' = trimmedGi ? 'Sistem' : 'Non-Sistem';
+
     updateWoGiInfo(
       editingWo.id,
-      giNumberInput,
-      giStatusInput,
+      trimmedGi,
+      autoStatus,
       giCatatanInput,
-      currentUser?.name || 'Admin Gudang UP3'
+      currentUser?.name || 'Admin Gudang UP3',
+      selectedGiSjId || undefined
     );
+
+    // Bila WO memiliki multi-SJ dan masih ada SJ lain yang belum memiliki GI, otomatis pindah ke SJ berikutnya
+    const freshWo = usePromotorStore.getState().workOrders.find((w) => w.id === editingWo.id);
+    if (freshWo && trimmedGi) {
+      const nextSummary = getWoGiSummary(freshWo);
+      const nextMissing = nextSummary.entries.find((en) => !en.giNumber);
+      if (nextMissing && nextSummary.totalCount > 1) {
+        setEditingWo(freshWo);
+        setSelectedGiSjId(nextMissing.sjNumber);
+        setGiNumberInput('');
+        showToast(
+          `✓ GI ${selectedGiSjId} tersimpan! Silakan lanjut isi Nomor GI untuk ${nextMissing.sjNumber}.`
+        );
+        return;
+      }
+    }
+
     setEditingWo(null);
   };
 
   const handleOpenReturModal = (wo: WorkOrderRecord) => {
     setReturModalWo(wo);
+    setReturGiInput(wo.returGiNumber || '');
     setReturActionNotes(wo.returNotes || '');
     setRejectReason(wo.returRejectionReason || '');
     setIsRejecting(false);
+    const initialDecisions: Record<string, { qtyAccepted: number; conditionNote: string }> = {};
+    (wo.materials || []).forEach((m) => {
+      if ((m.qtyReturned || 0) > 0) {
+        initialDecisions[m.material] = {
+          qtyAccepted: m.qtyReturnedAccepted !== undefined ? m.qtyReturnedAccepted : (m.qtyReturned || 0),
+          conditionNote: m.returConditionNote || 'Baik / Lengkap',
+        };
+      }
+    });
+    setReturDecisions(initialDecisions);
   };
 
   const handleApproveRetur = () => {
@@ -275,8 +436,58 @@ export const MutasiMaterialView: React.FC = () => {
       return;
     }
     if (!returModalWo) return;
+    const hasSapReturned = (returModalWo.materials || []).some((m) => {
+      if ((m.qtyReturned || 0) <= 0) return false;
+      const isTiang =
+        (m.kategori || '').toUpperCase().includes('TIANG') ||
+        m.material.toLowerCase().includes('pole;concrete') ||
+        m.material.toLowerCase().startsWith('tiang beton') ||
+        (m.material.toLowerCase().includes('tiang') && !m.material.toLowerCase().includes('serandang')) ||
+        Boolean(m.kode && m.kode.toLowerCase().includes('tng'));
+      if (m.qtyTakenSap !== undefined) {
+        return m.qtyTakenSap > 0;
+      }
+      return m.stockType !== 'NON_STOK' && !isTiang;
+    });
+    if (hasSapReturned && !returGiInput.trim()) {
+      showToast('⚠️ Nomor Good Issue (GI) Pengembalian / Retur wajib diisi untuk keperluan Sweeping Material.');
+      return;
+    }
+    if (returGiInput.trim()) {
+      const dupWos = findDuplicateGiWos(returGiInput.trim(), returModalWo.id);
+      if (dupWos.length > 0) {
+        const ok = confirm(
+          `Peringatan: Nomor GI Retur "${returGiInput.trim()}" sudah tercatat pada WO lain (${dupWos.join(', ')}).\nTetap lanjutkan?`
+        );
+        if (!ok) return;
+      }
+    }
+    const itemDecisions = (returModalWo.materials || [])
+      .filter((m) => (m.qtyReturned || 0) > 0)
+      .map((m) => {
+        const d = returDecisions[m.material];
+        return {
+          material: m.material,
+          qtyAccepted: d ? d.qtyAccepted : (m.qtyReturned || 0),
+          conditionNote: d?.conditionNote || 'Baik / Lengkap',
+        };
+      });
     const adminName = currentUser?.name || 'Admin Gudang UP3';
-    adminGudangApproveRetur(returModalWo.id, adminName, returActionNotes);
+    adminGudangApproveRetur(returModalWo.id, adminName, returActionNotes, returGiInput.trim(), itemDecisions);
+    setReturModalWo(null);
+  };
+
+  const handleSaveReturGiOnly = () => {
+    if (!canManageGudang || !returModalWo) return;
+    if (!returGiInput.trim()) {
+      showToast('⚠️ Masukkan Nomor Good Issue (GI) Retur terlebih dahulu.');
+      return;
+    }
+    updateWoReturGiInfo(
+      returModalWo.id,
+      returGiInput.trim(),
+      currentUser?.name || 'Admin Gudang UP3'
+    );
     setReturModalWo(null);
   };
 
@@ -605,9 +816,10 @@ export const MutasiMaterialView: React.FC = () => {
                       </td>
                     </tr>
                   ) : (
-                    filteredKeluarRows.map((wo) => {
-                      const hasGi = Boolean(wo.giNumber?.trim());
-                      const isSistem = wo.giStatus === 'Sistem';
+                    paginatedKeluarRows.map((wo) => {
+                      const giSummary = getWoGiSummary(wo);
+                      const isGiComplete = giSummary.state === 'COMPLETE';
+                      const isGiPartial = giSummary.state === 'PARTIAL';
                       const mats = wo.materials || [];
                       const takenMats = mats.filter((m) => (m.qtyTaken || 0) > 0);
                       const displayMats = takenMats.length > 0 ? takenMats : mats.slice(0, 3);
@@ -616,7 +828,7 @@ export const MutasiMaterialView: React.FC = () => {
                         <tr
                           key={wo.id}
                           className={`hover:bg-slate-50/80 transition-colors divide-x divide-slate-200 ${
-                            !hasGi ? 'bg-amber-50/20' : ''
+                            !isGiComplete ? 'bg-amber-50/20' : ''
                           }`}
                         >
                           {/* 1. NO. WO & SPK */}
@@ -737,14 +949,38 @@ export const MutasiMaterialView: React.FC = () => {
 
                           {/* 7. NOMOR GOOD ISSUE (GI SAP) */}
                           <td className="py-3 px-3.5 align-top bg-blue-50/20">
-                            {hasGi ? (
+                            {giSummary.totalCount > 1 ? (
+                              <div className="space-y-1">
+                                {giSummary.entries.map((en) => (
+                                  <button
+                                    key={en.sjNumber}
+                                    type="button"
+                                    onClick={() => handleOpenEditGi(wo, en.sjNumber)}
+                                    className={`w-full text-left px-2 py-1 rounded-lg border text-[10px] flex items-center justify-between gap-1.5 transition cursor-pointer ${
+                                      en.giNumber
+                                        ? 'bg-emerald-50/80 hover:bg-emerald-100/80 border-emerald-200 text-emerald-900'
+                                        : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900'
+                                    }`}
+                                    title={`Klik untuk ${en.giNumber ? 'mengubah' : 'mengisi'} No. GI pada ${en.sjNumber}`}
+                                  >
+                                    <span className="font-semibold shrink-0">SJ #{en.idx}:</span>
+                                    <span className="font-mono font-bold truncate">
+                                      {en.giNumber ? `${en.giNumber} ✓` : '+ Input GI'}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            ) : isGiComplete ? (
                               <div>
-                                <div className="flex items-center gap-1.5">
-                                  <Database className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                                  <span className="font-mono font-black text-xs text-blue-900 bg-white px-2 py-0.5 rounded-lg border border-blue-300 shadow-2xs">
-                                    {wo.giNumber}
-                                  </span>
-                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditGi(wo)}
+                                  className="inline-flex items-center gap-1.5 font-mono font-black text-xs text-emerald-900 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300 shadow-2xs transition cursor-pointer"
+                                  title="Klik untuk mengubah Nomor Good Issue (GI)"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  <span>{giSummary.entries[0]?.giNumber || wo.giNumber}</span>
+                                </button>
                                 {wo.giInputDate && (
                                   <div className="text-[9px] text-slate-400 mt-1">
                                     Input: {new Date(wo.giInputDate).toLocaleDateString('id-ID')}
@@ -752,24 +988,34 @@ export const MutasiMaterialView: React.FC = () => {
                                 )}
                               </div>
                             ) : (
-                              <div className="flex items-center gap-1.5 text-rose-600 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditGi(wo)}
+                                className="inline-flex items-center gap-1.5 text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-200 transition cursor-pointer"
+                                title="Klik untuk mengisi Nomor Good Issue (GI)"
+                              >
                                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                                <span className="text-[10px] font-bold">Belum Input GI</span>
-                              </div>
+                                <span className="text-[10px] font-bold">Belum Ada No. GI</span>
+                              </button>
                             )}
                           </td>
 
                           {/* 8. STATUS POSTING */}
                           <td className="py-3 px-3 text-center align-middle">
-                            {isSistem ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs whitespace-nowrap">
+                            {isGiComplete ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-300 shadow-2xs whitespace-nowrap">
                                 <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>Sistem (SAP)</span>
+                                <span>Terposting SAP</span>
+                              </span>
+                            ) : isGiPartial ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs whitespace-nowrap">
+                                <Clock className="w-3 h-3 text-amber-700" />
+                                <span>Sebagian ({giSummary.filledCount}/{giSummary.totalCount} SJ)</span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs whitespace-nowrap">
-                                <Clock className="w-3 h-3 text-amber-600" />
-                                <span>Non-Sistem</span>
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                                <Clock className="w-3 h-3 text-slate-400" />
+                                <span>Belum Posting GI</span>
                               </span>
                             )}
                           </td>
@@ -800,18 +1046,54 @@ export const MutasiMaterialView: React.FC = () => {
                               <Eye className="w-3 h-3 shrink-0" />
                               <span>Detail</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditGi(wo)}
-                              className={`w-full py-1.5 px-2 rounded-lg font-bold text-[10.5px] flex items-center justify-center gap-1 transition shadow-2xs cursor-pointer whitespace-nowrap ${
-                                hasGi
-                                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
-                                  : 'bg-blue-600 hover:bg-blue-700 text-white'
-                              }`}
-                            >
-                              <Edit3 className="w-3 h-3 shrink-0" />
-                              <span>{hasGi ? 'Edit GI' : 'Input GI'}</span>
-                            </button>
+                            <div className="flex items-center gap-1">
+                              {lockedWoIds.has(wo.id) && currentRole !== 'Super Admin' ? (
+                                <span
+                                  className="flex-1 py-1.5 px-2.5 rounded-lg font-bold text-[10.5px] flex items-center justify-center gap-1 bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed whitespace-nowrap"
+                                  title="Terkunci karena dokumen Sweeping sudah berstatus DISETUJUI_GUDANG"
+                                >
+                                  <Lock className="w-3 h-3 shrink-0" />
+                                  <span>Terkunci Sweeping</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditGi(wo)}
+                                  className={`flex-1 py-1.5 px-2.5 rounded-lg font-bold text-[10.5px] flex items-center justify-center gap-1 transition shadow-2xs cursor-pointer whitespace-nowrap ${
+                                    isGiComplete
+                                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                      : isGiPartial
+                                      ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                                      : 'bg-blue-600 hover:bg-blue-700 text-white'
+                                  }`}
+                                  title={
+                                    isGiComplete
+                                      ? 'Nomor GI sudah lengkap tersimpan. Klik bila ingin mengubah.'
+                                      : isGiPartial
+                                      ? `Baru ${giSummary.filledCount} dari ${giSummary.totalCount} Surat Jalan yang memiliki Nomor GI. Klik untuk melengkapi.`
+                                      : 'Klik untuk mengisi Nomor Good Issue (GI) SAP'
+                                  }
+                                >
+                                  {isGiComplete ? (
+                                    <>
+                                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                      <span>GI Lengkap • Edit</span>
+                                    </>
+                                  ) : isGiPartial ? (
+                                    <>
+                                      <Edit3 className="w-3 h-3 shrink-0" />
+                                      <span>Lengkapi GI ({giSummary.filledCount}/{giSummary.totalCount})</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Edit3 className="w-3 h-3 shrink-0" />
+                                      <span>+ Input No. GI</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                              <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                            </div>
                           </td>
                         </tr>
                       );
@@ -820,6 +1102,14 @@ export const MutasiMaterialView: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              currentPage={safeKeluarPage}
+              totalItems={filteredKeluarRows.length}
+              itemsPerPage={keluarPageSize}
+              onPageChange={setKeluarPage}
+              onItemsPerPageChange={setKeluarPageSize}
+              pageSizeOptions={[5, 10, 25, 50]}
+            />
           </div>
         </div>
       )}
@@ -1025,7 +1315,7 @@ export const MutasiMaterialView: React.FC = () => {
                       </td>
                     </tr>
                   ) : (
-                    filteredMasukRows.map((wo) => {
+                    paginatedMasukRows.map((wo) => {
                       const mats = wo.materials || [];
                       const returnedMats = mats.filter((m) => (m.qtyReturned || 0) > 0);
                       const totalQtyReturned = returnedMats.reduce((sum, m) => sum + (Number(m.qtyReturned) || 0), 0);
@@ -1107,6 +1397,22 @@ export const MutasiMaterialView: React.FC = () => {
                                     <span>{wo.slipReturDate}</span>
                                   </div>
                                 )}
+                                {wo.returGiNumber ? (
+                                  <div
+                                    className="font-mono text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded inline-block"
+                                    title={`Nomor Good Issue (GI) Retur: ${wo.returGiNumber}`}
+                                  >
+                                    GI: {wo.returGiNumber}
+                                  </div>
+                                ) : isDisetujui ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenReturModal(wo)}
+                                    className="text-[9.5px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2 py-0.5 rounded inline-block cursor-pointer transition"
+                                  >
+                                    + Input No. GI Retur
+                                  </button>
+                                ) : null}
                               </div>
                             ) : (
                               <span className="text-amber-700 text-[10px] bg-amber-50 px-2 py-1 rounded-lg border border-amber-200 font-semibold inline-block">
@@ -1222,18 +1528,49 @@ export const MutasiMaterialView: React.FC = () => {
 
                           {/* 8. AKSI */}
                           <td className="py-3.5 px-3 text-center align-middle">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenReturModal(wo)}
-                              className={`w-full py-2 px-3 rounded-xl font-bold text-[11px] flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer whitespace-nowrap ${
-                                isMenunggu && canVerifyRetur
-                                  ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/20'
-                                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
-                              }`}
-                            >
-                              <Eye className="w-3.5 h-3.5 shrink-0" />
-                              <span>{isMenunggu && canVerifyRetur ? 'Verifikasi' : 'Detail'}</span>
-                            </button>
+                            <div className="flex items-center gap-1 justify-center">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenReturModal(wo)}
+                                className={`flex-1 py-2 px-3 rounded-xl font-bold text-[11px] flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer whitespace-nowrap ${
+                                  isMenunggu && canVerifyRetur
+                                    ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/20'
+                                    : isDisetujui && canVerifyRetur && !wo.returGiNumber
+                                    ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                                    : isDisetujui && wo.returGiNumber
+                                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                                }`}
+                              >
+                                {isDisetujui && wo.returGiNumber ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                ) : isMenunggu || (isDisetujui && !wo.returGiNumber) ? (
+                                  <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span>
+                                  {isMenunggu && canVerifyRetur
+                                    ? 'Verifikasi & GI'
+                                    : isDisetujui && canVerifyRetur && !wo.returGiNumber
+                                    ? '+ Input GI Retur'
+                                    : isDisetujui && wo.returGiNumber
+                                    ? lockedWoIds.has(wo.id) && currentRole !== 'Super Admin' ? 'Detail (Final)' : 'GI Retur • Edit'
+                                    : 'Detail'}
+                                </span>
+                              </button>
+                              {(wo.slipReturNumber || isDisetujui || isMenunggu) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPrintTug10Wo(wo)}
+                                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer shrink-0"
+                                  title="Cetak Berita Acara Serah Terima Retur (TUG-10)"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1242,6 +1579,14 @@ export const MutasiMaterialView: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              currentPage={safeMasukPage}
+              totalItems={filteredMasukRows.length}
+              itemsPerPage={masukPageSize}
+              onPageChange={setMasukPage}
+              onItemsPerPageChange={setMasukPageSize}
+              pageSizeOptions={[5, 10, 25, 50]}
+            />
           </div>
         </div>
       )}
@@ -1249,125 +1594,203 @@ export const MutasiMaterialView: React.FC = () => {
       {/* ========================================================================= */}
       {/* MODAL 1: INPUT / EDIT GOOD ISSUE (GI) SAP (BARANG KELUAR) */}
       {/* ========================================================================= */}
-      {editingWo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-            {/* Modal Header */}
-            <div className="p-4 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-blue-300" />
-                <h3 className="text-sm font-bold">Input / Edit Good Issue (GI) SAP</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingWo(null)}
-                className="p-1 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {editingWo && (() => {
+        const modalSummary = getWoGiSummary(editingWo);
+        const activeEntry =
+          modalSummary.entries.find((e) => e.sjNumber === selectedGiSjId) || modalSummary.entries[0];
+        const existingSavedGi = activeEntry ? activeEntry.giNumber : (editingWo.giNumber || '').trim();
+        const hasTypedGi = Boolean(giNumberInput.trim());
 
-            {/* Modal Form */}
-            <form onSubmit={handleSaveGi} className="p-5 space-y-4">
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Nomor WO:</span>
-                  <span className="font-mono font-bold text-blue-700">{editingWo.id}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Pelanggan:</span>
-                  <span className="font-bold text-slate-800 text-right truncate max-w-[200px]" title={editingWo.customerName}>
-                    {editingWo.customerName}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Rekanan Vendor:</span>
-                  <span className="font-semibold text-slate-700">{editingWo.vendor}</span>
-                </div>
-                {editingWo.reservationNumber && (
-                  <div className="flex items-center justify-between border-t border-slate-200 pt-1">
-                    <span className="text-slate-500 font-medium">No. Reservasi ERP:</span>
-                    <span className="font-mono font-semibold text-slate-800">{editingWo.reservationNumber}</span>
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+            <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+              {/* Modal Header */}
+              <div className="p-4 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Database className="w-4 h-4 text-blue-300" />
+                  <div>
+                    <h3 className="text-sm font-bold">
+                      {existingSavedGi ? 'Edit Nomor Good Issue (GI) SAP' : 'Input Nomor Good Issue (GI) SAP'}
+                    </h3>
+                    <p className="text-[10.5px] text-blue-200">
+                      Otomatis tersambung ke kolom NOMOR TUG-9 pada Sweeping Material
+                    </p>
                   </div>
-                )}
-                {editingWo.suratJalanNumber && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500 font-medium">No. Surat Jalan:</span>
-                    <span className="font-mono font-semibold text-blue-700">{editingWo.suratJalanNumber}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Input Nomor GI */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nomor Good Issue (GI) SAP <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <Database className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={giNumberInput}
-                    onChange={(e) => setGiNumberInput(e.target.value)}
-                    placeholder="Contoh: 4900123456 atau 5000234567"
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs"
-                  />
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Nomor dokumen pengeluaran material resmi hasil posting di SAP ERP.
-                </p>
-              </div>
-
-              {/* Status Posting */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Status Posting Transaksi <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={giStatusInput}
-                  onChange={(e) => setGiStatusInput(e.target.value as 'Sistem' | 'Non-Sistem')}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs"
-                >
-                  <option value="Sistem">✓ Sistem (Sudah Ter-posting di SAP ERP)</option>
-                  <option value="Non-Sistem">⏱ Non-Sistem (Pengeluaran Fisik / Belum Ter-posting)</option>
-                </select>
-              </div>
-
-              {/* Catatan */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Catatan / Keterangan Good Issue
-                </label>
-                <textarea
-                  value={giCatatanInput}
-                  onChange={(e) => setGiCatatanInput(e.target.value)}
-                  placeholder="Tambahkan catatan posting SAP atau keterangan dokumen..."
-                  rows={2}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs resize-none"
-                />
-              </div>
-
-              {/* Action Buttons */}
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setEditingWo(null)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+                  className="p-1 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer"
                 >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Simpan Data GI</span>
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </form>
+
+              {/* Modal Form */}
+              <form onSubmit={handleSaveGi} className="p-5 space-y-4">
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 font-medium">Nomor WO:</span>
+                    <span className="font-mono font-bold text-blue-700">{editingWo.id}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 font-medium">Pelanggan:</span>
+                    <span className="font-bold text-slate-800 text-right truncate max-w-[200px]" title={editingWo.customerName}>
+                      {editingWo.customerName}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 font-medium">Rekanan Vendor:</span>
+                    <span className="font-semibold text-slate-700">{editingWo.vendor}</span>
+                  </div>
+                  {editingWo.reservationNumber && (
+                    <div className="flex items-center justify-between border-t border-slate-200 pt-1">
+                      <span className="text-slate-500 font-medium">No. Reservasi ERP:</span>
+                      <span className="font-mono font-semibold text-slate-800">{editingWo.reservationNumber}</span>
+                    </div>
+                  )}
+                  {modalSummary.totalCount <= 1 && (activeEntry?.sjNumber || editingWo.suratJalanNumber) && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 font-medium">No. Surat Jalan (TUG-9):</span>
+                      <span className="font-mono font-semibold text-blue-700">
+                        {activeEntry?.sjNumber || editingWo.suratJalanNumber}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Pilihan Kartu Surat Jalan HANYA muncul jika WO punya > 1 Surat Jalan (Pengambilan Bertahap) */}
+                {modalSummary.totalCount > 1 && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-xs font-bold text-slate-800">
+                        Pilih Tahap Surat Jalan (TUG-9)
+                      </label>
+                      <span className="text-[10px] font-bold text-slate-500">
+                        Terisi {modalSummary.filledCount}/{modalSummary.totalCount} SJ
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {modalSummary.entries.map((en) => {
+                        const isSelected = en.sjNumber === (activeEntry?.sjNumber || selectedGiSjId);
+                        return (
+                          <button
+                            key={en.sjNumber}
+                            type="button"
+                            onClick={() => {
+                              setSelectedGiSjId(en.sjNumber);
+                              setGiNumberInput(en.giNumber || '');
+                            }}
+                            className={`w-full p-2.5 rounded-xl border text-left transition flex items-center justify-between gap-2 cursor-pointer ${
+                              isSelected
+                                ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-500/15'
+                                : 'bg-white hover:bg-slate-50 border-slate-200'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                                <span className="px-1.5 py-0.2 rounded bg-slate-200/80 text-slate-700 text-[9.5px]">
+                                  Tahap {en.idx}
+                                </span>
+                                <span className="font-mono truncate">{en.sjNumber}</span>
+                              </div>
+                              {en.itemCount > 0 && (
+                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                  {en.itemCount} jenis material diambil ({en.channel})
+                                </div>
+                              )}
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
+                                en.giNumber
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                  : 'bg-amber-50 text-amber-800 border-amber-300'
+                              }`}
+                            >
+                              {en.giNumber ? `✓ GI: ${en.giNumber}` : '⚠️ Belum GI'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Input Nomor GI */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    Nomor Good Issue (GI) SAP {modalSummary.totalCount > 1 && activeEntry ? `— Tahap ${activeEntry.idx}` : ''}{' '}
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Database className="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      autoFocus
+                      value={giNumberInput}
+                      onChange={(e) => setGiNumberInput(e.target.value)}
+                      placeholder="Ketik nomor dokumen GI SAP, misal: 4900123456"
+                      className="w-full pl-9 pr-3 py-2.5 text-xs bg-white border border-slate-300 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs"
+                    />
+                  </div>
+                  {hasTypedGi ? (
+                    <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[10.5px] font-semibold text-emerald-800">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Status otomatis: Terposting SAP • Siap tampil di Sweeping Material</span>
+                    </div>
+                  ) : (
+                    <p className="text-[10.5px] text-slate-500 mt-1">
+                      Masukkan nomor dokumen pengeluaran barang dari SAP ERP. Kosongkan hanya bila GI belum terbit.
+                    </p>
+                  )}
+                </div>
+
+                {/* Catatan (Opsional & Ringkas) */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Catatan Gudang <span className="font-normal text-slate-400">(Opsional)</span>
+                  </label>
+                  <textarea
+                    value={giCatatanInput}
+                    onChange={(e) => setGiCatatanInput(e.target.value)}
+                    placeholder="Contoh: Sesuai bukti pengeluaran gudang UP3..."
+                    rows={2}
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs resize-none"
+                  />
+                </div>
+
+                {/* Action Buttons */}
+                <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setEditingWo(null)}
+                    className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className={`px-5 py-2 text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer ${
+                      hasTypedGi
+                        ? 'text-white bg-emerald-600 hover:bg-emerald-700'
+                        : 'text-slate-700 bg-slate-200 hover:bg-slate-300'
+                    }`}
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>
+                      {hasTypedGi
+                        ? existingSavedGi
+                          ? 'Perbarui Nomor GI'
+                          : 'Simpan Nomor GI'
+                        : 'Simpan Catatan Saja'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* MODAL 2: VERIFIKASI / DETAIL RETUR GUDANG (BARANG MASUK) */}
@@ -1465,33 +1888,85 @@ export const MutasiMaterialView: React.FC = () => {
                       <th className="py-2 px-3">Nama Material</th>
                       <th className="py-2 px-3 text-center">Keluar Awal</th>
                       <th className="py-2 px-3 text-center">Terpasang</th>
-                      <th className="py-2 px-3 text-center bg-indigo-50/60 text-indigo-900 font-black">DIRETUR KE GUDANG</th>
+                      <th className="py-2 px-3 text-center bg-indigo-50/60 text-indigo-900 font-black">Laporan Retur</th>
+                      <th className="py-2 px-3 text-center bg-emerald-50/60 text-emerald-900 font-black">Layak Masuk Gudang</th>
+                      <th className="py-2 px-3">Kondisi Fisik</th>
                       <th className="py-2 px-3 text-center">Satuan</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {((returModalWo.materials || []).filter((m) => (m.qtyReturned || 0) > 0)).map((m, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/60">
-                        <td className="py-2.5 px-3 font-semibold text-slate-800">
-                          {m.material}
-                          {m.kode && <div className="text-[9.5px] font-mono text-slate-400">{m.kode}</div>}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono text-slate-600">
-                          {m.qtyTaken || m.qtyAllocated || 0}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono text-slate-600">
-                          {m.qtyInstalled || 0}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-black text-indigo-900 bg-indigo-50/40">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 border border-indigo-200">
-                            +{m.qtyReturned}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center text-slate-500">
-                          {m.unit || 'bh'}
-                        </td>
-                      </tr>
-                    ))}
+                    {((returModalWo.materials || []).filter((m) => (m.qtyReturned || 0) > 0)).map((m, idx) => {
+                      const reportedRet = Number(m.qtyReturned) || 0;
+                      const dec = returDecisions[m.material] || {
+                        qtyAccepted: m.qtyReturnedAccepted !== undefined ? m.qtyReturnedAccepted : reportedRet,
+                        conditionNote: m.returConditionNote || 'Baik / Lengkap',
+                      };
+                      const canEditQty = returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' && canVerifyRetur;
+                      return (
+                        <tr key={idx} className="hover:bg-slate-50/60">
+                          <td className="py-2.5 px-3 font-semibold text-slate-800">
+                            {m.material}
+                            {m.kode && <div className="text-[9.5px] font-mono text-slate-400">{m.kode}</div>}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-600">
+                            {m.qtyTaken || m.qtyAllocated || 0}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-600">
+                            {m.qtyInstalled || 0}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono font-bold text-indigo-900 bg-indigo-50/40">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 border border-indigo-200">
+                              +{reportedRet}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-center bg-emerald-50/30">
+                            {canEditQty ? (
+                              <input
+                                type="number"
+                                min={0}
+                                max={reportedRet}
+                                step="any"
+                                value={dec.qtyAccepted}
+                                onChange={(e) => {
+                                  const raw = parseFloat(e.target.value);
+                                  const val = Number.isFinite(raw) ? Math.max(0, Math.min(reportedRet, raw)) : 0;
+                                  setReturDecisions((prev) => ({
+                                    ...prev,
+                                    [m.material]: { ...dec, qtyAccepted: val },
+                                  }));
+                                }}
+                                className="w-20 px-2 py-1 text-center font-mono font-bold text-emerald-900 bg-white border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                              />
+                            ) : (
+                              <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono font-bold">
+                                +{m.qtyReturnedAccepted !== undefined ? m.qtyReturnedAccepted : reportedRet}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {canEditQty ? (
+                              <input
+                                type="text"
+                                value={dec.conditionNote}
+                                onChange={(e) =>
+                                  setReturDecisions((prev) => ({
+                                    ...prev,
+                                    [m.material]: { ...dec, conditionNote: e.target.value },
+                                  }))
+                                }
+                                placeholder="Baik / Rusak / Selisih..."
+                                className="w-full min-w-[130px] px-2 py-1 text-[11px] bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-600">{m.returConditionNote || 'Baik / Lengkap'}</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-center text-slate-500">
+                            {m.unit || 'bh'}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1522,22 +1997,60 @@ export const MutasiMaterialView: React.FC = () => {
                 </div>
               )}
 
-              {/* Input Catatan Admin Gudang (Jika Masih Menunggu Verifikasi) */}
-              {returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' && canVerifyRetur && (
+              {/* Input Nomor Good Issue (GI) Retur & Catatan Admin Gudang */}
+              {(returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' || returModalWo.returStatus === 'RETUR_DISETUJUI') && canVerifyRetur && (() => {
+                const isSapReturModal = (returModalWo.materials || []).some((m) => {
+                  if ((m.qtyReturned || 0) <= 0) return false;
+                  if (m.qtyTakenSap !== undefined) return m.qtyTakenSap > 0;
+                  return m.stockType !== 'NON_STOK';
+                });
+                const isLockedBySweeping = lockedWoIds.has(returModalWo.id) && currentRole !== 'Super Admin';
+                return (
                 <div className="space-y-3 pt-2 border-t border-slate-200">
                   {!isRejecting ? (
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Catatan Persetujuan Gudang (Opsional)
-                      </label>
-                      <textarea
-                        value={returActionNotes}
-                        onChange={(e) => setReturActionNotes(e.target.value)}
-                        placeholder="Contoh: Fisik material lengkap sesuai TUG-10 dan telah disimpan di rak gudang B-04."
-                        rows={2}
-                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:bg-white resize-none"
-                      />
-                    </div>
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-800 mb-1">
+                          Nomor Good Issue (GI) Pengembalian / Retur SAP{' '}
+                          {isSapReturModal ? (
+                            <span className="text-rose-500">*</span>
+                          ) : (
+                            <span className="text-slate-400 font-normal">(Opsional — Retur Non-SAP / Tiang)</span>
+                          )}
+                        </label>
+                        <input
+                          type="text"
+                          disabled={isLockedBySweeping}
+                          value={returGiInput}
+                          onChange={(e) => setReturGiInput(e.target.value)}
+                          placeholder="Contoh: 4901283910 (akan tampil di kolom NOMOR TUG-10 Sweeping Material)"
+                          className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-indigo-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 disabled:bg-slate-100 disabled:text-slate-500"
+                        />
+                        {isLockedBySweeping ? (
+                          <p className="text-[10.5px] text-amber-700 font-semibold mt-1 flex items-center gap-1">
+                            <Lock className="w-3 h-3" /> Nomor GI Retur terkunci karena dokumen Sweeping sudah berstatus DISETUJUI_GUDANG.
+                          </p>
+                        ) : (
+                          <p className="text-[10.5px] text-slate-500 mt-1">
+                            Nomor GI ini otomatis masuk ke kolom <b>MATERIAL DIKEMBALIKAN → NOMOR</b> pada dokumen resmi <b>Sweeping Material</b>.
+                          </p>
+                        )}
+                      </div>
+                      {returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' && (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Catatan Persetujuan Gudang (Opsional)
+                          </label>
+                          <textarea
+                            value={returActionNotes}
+                            onChange={(e) => setReturActionNotes(e.target.value)}
+                            placeholder="Contoh: Fisik material lengkap sesuai TUG-10 dan telah disimpan di rak gudang B-04."
+                            rows={2}
+                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:bg-white resize-none"
+                          />
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
                       <label className="block text-xs font-bold text-rose-800">
@@ -1553,7 +2066,8 @@ export const MutasiMaterialView: React.FC = () => {
                     </div>
                   )}
                 </div>
-              )}
+                );
+              })()}
             </div>
 
             {/* Modal Actions Footer */}
@@ -1565,6 +2079,17 @@ export const MutasiMaterialView: React.FC = () => {
               >
                 Tutup
               </button>
+
+              {returModalWo.returStatus === 'RETUR_DISETUJUI' && canVerifyRetur && (
+                <button
+                  type="button"
+                  onClick={handleSaveReturGiOnly}
+                  className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Simpan Nomor GI Retur</span>
+                </button>
+              )}
 
               {returModalWo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG' && canVerifyRetur && (
                 <div className="flex items-center gap-2">
@@ -1605,6 +2130,27 @@ export const MutasiMaterialView: React.FC = () => {
                         <span>Konfirmasi Penolakan</span>
                       </button>
                     </>
+                  )}
+                </div>
+              )}
+              {returModalWo.returStatus === 'RETUR_DISETUJUI' && canVerifyRetur && (
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setPrintTug10Wo(returModalWo)}
+                    className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Cetak TUG-10</span>
+                  </button>
+                  {!(lockedWoIds.has(returModalWo.id) && currentRole !== 'Super Admin') && (
+                    <button
+                      type="button"
+                      onClick={handleSaveReturGiOnly}
+                      className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
+                    >
+                      Simpan GI Retur
+                    </button>
                   )}
                 </div>
               )}
@@ -2111,7 +2657,7 @@ export const MutasiMaterialView: React.FC = () => {
                                   <td className="py-2.5 px-2.5 text-center font-mono font-bold whitespace-nowrap bg-amber-50/20">
                                     {sisa === 0 ? (
                                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                        Lunas
+                                        Terambil Penuh
                                       </span>
                                     ) : (
                                       <span className="text-amber-800">
@@ -2152,7 +2698,7 @@ export const MutasiMaterialView: React.FC = () => {
                             <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-0.5">
                               <span>Tanggal: <b className="text-slate-800">{sj.suratJalanDate ? sj.suratJalanDate.split('T')[0] : '—'}</b></span>
                               <span>Reservasi: <b className="font-mono text-slate-800">{sj.reservationNumber || detailWo.reservationNumber || '—'}</b></span>
-                              <span>No. GI: <b className="font-mono text-slate-800">{sj.giNumber || detailWo.giNumber || '—'}</b></span>
+                              <span>No. GI: <b className="font-mono text-slate-800">{(sj.giNumber || (!isMultiSj ? detailWo.giNumber : '')) || '—'}</b></span>
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
@@ -2291,6 +2837,105 @@ export const MutasiMaterialView: React.FC = () => {
                 alt={viewPhoto.title}
                 className="max-w-full max-h-[80vh] object-contain rounded-lg"
               />
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL 4: CETAK BERITA ACARA SERAH TERIMA RETUR (TUG-10) */}
+      {printTug10Wo && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between print:hidden">
+              <div className="text-xs font-bold flex items-center gap-2">
+                <Printer className="w-4 h-4 text-emerald-400" />
+                <span>Tanda Terima Pengembalian Material (TUG-10) — {printTug10Wo.id}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak / PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintTug10Wo(null)}
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-6 overflow-y-auto space-y-4 text-xs text-slate-900">
+              <div className="text-center border-b-2 border-slate-900 pb-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">PT PLN (PERSERO) UP3 BANTEN SELATAN</div>
+                <h2 className="text-base font-black uppercase tracking-tight mt-0.5">BERITA ACARA SERAH TERIMA RETUR MATERIAL (TUG-10)</h2>
+                <div className="text-[11px] font-mono mt-1">
+                  No. Slip TUG-10: <b>{printTug10Wo.slipReturNumber || '—'}</b> · No. GI Retur SAP: <b>{printTug10Wo.returGiNumber || '—'}</b>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-[11px] bg-slate-50 p-3 rounded-lg border border-slate-200">
+                <div><span className="text-slate-500">No. Work Order:</span> <b className="font-mono">{printTug10Wo.id}</b></div>
+                <div><span className="text-slate-500">Pelaksana (Vendor):</span> <b>{printTug10Wo.vendor}</b></div>
+                <div><span className="text-slate-500">Pelanggan:</span> <b>{printTug10Wo.customerName}</b></div>
+                <div><span className="text-slate-500">Tanggal Slip Retur:</span> <b>{printTug10Wo.slipReturDate || printTug10Wo.returApprovedAt || '—'}</b></div>
+                <div><span className="text-slate-500">No. SPK:</span> <b className="font-mono">{printTug10Wo.spkNumber || '—'}</b></div>
+                <div><span className="text-slate-500">Status Retur:</span> <b>{printTug10Wo.returStatus || '—'}</b></div>
+              </div>
+              <table className="w-full border-collapse border border-slate-900 text-[11px]">
+                <thead>
+                  <tr className="bg-slate-100">
+                    <th className="border border-slate-900 p-1.5 text-center w-8">No</th>
+                    <th className="border border-slate-900 p-1.5 text-left">Nama Material</th>
+                    <th className="border border-slate-900 p-1.5 text-center w-20">Dilaporkan</th>
+                    <th className="border border-slate-900 p-1.5 text-center w-24">Diterima Gudang</th>
+                    <th className="border border-slate-900 p-1.5 text-center w-16">Satuan</th>
+                    <th className="border border-slate-900 p-1.5 text-left">Kondisi Fisik</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(printTug10Wo.materials || []).filter((m) => (m.qtyReturned || 0) > 0).map((m, idx) => (
+                    <tr key={idx}>
+                      <td className="border border-slate-900 p-1.5 text-center font-bold">{idx + 1}</td>
+                      <td className="border border-slate-900 p-1.5 font-semibold">{m.material}</td>
+                      <td className="border border-slate-900 p-1.5 text-center font-mono">{m.qtyReturned}</td>
+                      <td className="border border-slate-900 p-1.5 text-center font-mono font-bold">
+                        {m.qtyReturnedAccepted !== undefined ? m.qtyReturnedAccepted : m.qtyReturned}
+                      </td>
+                      <td className="border border-slate-900 p-1.5 text-center uppercase">{m.unit || 'bh'}</td>
+                      <td className="border border-slate-900 p-1.5">{m.returConditionNote || 'Baik / Lengkap'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {printTug10Wo.returNotes && (
+                <div className="text-[11px] bg-slate-50 p-2.5 rounded border border-slate-200">
+                  <b>Catatan Gudang:</b> {printTug10Wo.returNotes}
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-4 text-center pt-6 text-[11px]">
+                <div>
+                  <div className="font-bold">Yang Menyerahkan (Vendor)</div>
+                  <div className="h-14" />
+                  <div className="border-t border-slate-900 pt-1 font-bold uppercase">{printTug10Wo.vendor}</div>
+                </div>
+                <div>
+                  <div className="font-bold">Mengetahui (Pengawas Lapangan)</div>
+                  <div className="h-14" />
+                  <div className="border-t border-slate-900 pt-1 font-bold uppercase">
+                    {printTug10Wo.pengawasRealizationVerifiedBy || printTug10Wo.supervisor1 || printTug10Wo.supervisor}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-bold">Yang Menerima (Admin Gudang)</div>
+                  <div className="h-14" />
+                  <div className="border-t border-slate-900 pt-1 font-bold uppercase">
+                    {printTug10Wo.returApprovedBy || 'Admin Gudang UP3'}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>

@@ -43,8 +43,10 @@ export const WarehouseView: React.FC = () => {
     status: 'Aman',
   });
 
-  // Kategori unik untuk dropdown filter
+  // Kategori & status unik untuk dropdown filter
   const categories = Array.from(new Set(stocks.map((s) => s.category).filter(Boolean)));
+  const statuses = Array.from(new Set(stocks.map((s) => s.status).filter(Boolean)));
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
   const filteredStocks = stocks.filter((s) => {
     const matchSearch =
@@ -52,7 +54,8 @@ export const WarehouseView: React.FC = () => {
       s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       s.category.toLowerCase().includes(searchTerm.toLowerCase());
     const matchCat = categoryFilter === 'ALL' || s.category === categoryFilter;
-    return matchSearch && matchCat;
+    const matchStatus = statusFilter === 'ALL' || s.status === statusFilter;
+    return matchSearch && matchCat && matchStatus;
   });
 
   const paginatedStocks = filteredStocks.slice(
@@ -215,6 +218,22 @@ export const WarehouseView: React.FC = () => {
               {categories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setStockPage(1);
+              }}
+              className="py-2 px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer"
+            >
+              <option value="ALL">Semua Status ({statuses.length})</option>
+              {statuses.map((st) => (
+                <option key={st} value={st}>
+                  {st} ({stocks.filter((s) => s.status === st).length})
                 </option>
               ))}
             </select>

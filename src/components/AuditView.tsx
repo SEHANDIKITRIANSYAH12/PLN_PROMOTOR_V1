@@ -6,18 +6,21 @@ import { FileSpreadsheet, Trash2, Search } from 'lucide-react';
 import { Pagination } from '@/components/Pagination';
 
 export const AuditView: React.FC = () => {
-  const { audits, clearAudits, showToast } = usePromotorStore();
+  const { audits, clearAudits, deleteAudit, currentRole, showToast } = usePromotorStore();
+  const isSuperAdmin = currentRole === 'Super Admin';
   const [searchTerm, setSearchTerm] = useState('');
   const [auditPage, setAuditPage] = useState(1);
   const [auditPageSize, setAuditPageSize] = useState(10);
 
-  const filteredAudits = audits.filter(
-    (a) =>
-      a.user.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.activity.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.object.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.source.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredAudits = audits
+    .map((record, origIdx) => ({ record, origIdx }))
+    .filter(
+      ({ record: a }) =>
+        a.user.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        a.activity.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        a.object.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        a.source.toLowerCase().includes(searchTerm.toLowerCase())
+    );
 
   const paginatedAudits = filteredAudits.slice(
     (auditPage - 1) * auditPageSize,
@@ -85,23 +88,41 @@ export const AuditView: React.FC = () => {
                 <th className="p-3 px-4">Aktivitas</th>
                 <th className="p-3 px-4">Objek Ref</th>
                 <th className="p-3 px-4">Modul Sumber</th>
+                {isSuperAdmin && <th className="p-3 px-3 text-center w-16">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredAudits.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                  <td colSpan={isSuperAdmin ? 6 : 5} className="py-8 text-center text-slate-400">
                     Tidak ada catatan aktivitas yang ditemukan.
                   </td>
                 </tr>
               ) : (
-                paginatedAudits.map((a, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/80 divide-x divide-slate-200">
+                paginatedAudits.map(({ record: a, origIdx }) => (
+                  <tr key={origIdx} className="hover:bg-slate-50/80 divide-x divide-slate-200">
                     <td className="p-3 px-4 text-slate-500 font-mono text-[11px]">{a.time}</td>
                     <td className="p-3 px-4 font-bold text-slate-800">{a.user}</td>
                     <td className="p-3 px-4 text-slate-700">{a.activity}</td>
                     <td className="p-3 px-4 font-mono font-semibold text-blue-700">{a.object}</td>
                     <td className="p-3 px-4 text-slate-500">{a.source}</td>
+                    {isSuperAdmin && (
+                      <td className="p-2 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`Hapus catatan log aktivitas "${a.object || a.source}" ini?`)) {
+                              deleteAudit(origIdx);
+                            }
+                          }}
+                          className="w-7 h-7 inline-flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-lg transition cursor-pointer"
+                          title="Hapus baris log ini (Super Admin)"
+                          aria-label="Hapus baris log"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

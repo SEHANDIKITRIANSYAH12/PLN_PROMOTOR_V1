@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { SLICE_SPECS } from '@/lib/db/state';
+import { bumpAllSliceVersions, SLICE_SPECS } from '@/lib/db/state';
+import { ensureSeedUsersInDb, getSessionUser } from '@/lib/auth';
 import {
   SEED_SURVEYS, SEED_DAFTUNGS, SEED_WORK_ORDERS, SEED_RESERVATION_TX, SEED_PICKUP_TX,
   SEED_VENDORS, SEED_CONTRACTS, SEED_MATERIAL_CONTRACTS, SEED_SUPERVISORS, SEED_STOCKS,
-  SEED_AUDITS, SEED_SWEEPINGS, SEED_CONSTRUCTION_RULES, SEED_KHS_PRICES,
+  SEED_AUDITS, SEED_SWEEPINGS, SEED_CONSTRUCTION_RULES, SEED_KHS_PRICES, SEED_KHS_OVERRIDES,
   SEED_MATERIAL_CODE_MAP, SEED_PENYULANGS, SEED_ULPS,
 } from '@/data/seedData';
 
@@ -30,6 +31,7 @@ const SEED_BY_SLICE: Record<string, unknown> = {
   audits: SEED_AUDITS,
   constructionRules: SEED_CONSTRUCTION_RULES,
   customKhsPrices: SEED_KHS_PRICES,
+  khsCatalogOverrides: SEED_KHS_OVERRIDES,
   materialCodeMap: SEED_MATERIAL_CODE_MAP,
   penyulangs: SEED_PENYULANGS,
   ulps: SEED_ULPS,
@@ -54,6 +56,19 @@ export async function POST(req: Request) {
   }
 
   try {
+    const sessionUser = await getSessionUser();
+    if (!sessionUser) {
+      return NextResponse.json({ success: false, message: 'Silakan login terlebih dahulu.' }, { status: 401 });
+    }
+    if (!ifEmpty && sessionUser.role !== 'Super Admin') {
+      return NextResponse.json(
+        { success: false, message: 'Reset database ke seed awal hanya boleh dilakukan oleh Super Admin.' },
+        { status: 403 }
+      );
+    }
+
+    await ensureSeedUsersInDb();
+
     if (ifEmpty) {
       const [surveys, stocks, contracts, vendors, supervisors, workOrders] = await Promise.all([
         prisma.survey.count(),
@@ -79,6 +94,7 @@ export async function POST(req: Request) {
         for (const spec of SLICE_SPECS) {
           await spec.write(tx, SEED_BY_SLICE[spec.key] as never);
         }
+        await bumpAllSliceVersions(tx, sessionUser.username);
       },
       { maxWait: 15000, timeout: 60000 }
     );

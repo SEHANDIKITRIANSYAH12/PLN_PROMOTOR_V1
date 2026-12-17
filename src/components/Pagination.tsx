@@ -79,29 +79,36 @@ export const Pagination: React.FC<PaginationProps> = ({
       </div>
 
       {/* Navigation Buttons */}
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => onPageChange(1)}
-          disabled={safeCurrentPage === 1}
-          className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed transition text-slate-600 cursor-pointer"
-          title="Halaman Pertama"
-        >
-          <ChevronsLeft className="w-3.5 h-3.5" />
-        </button>
+      <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-1">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onPageChange(1)}
+            disabled={safeCurrentPage === 1}
+            className="p-2 sm:p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed transition text-slate-600 cursor-pointer"
+            title="Halaman Pertama"
+          >
+            <ChevronsLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+          </button>
 
-        <button
-          type="button"
-          onClick={() => onPageChange(safeCurrentPage - 1)}
-          disabled={safeCurrentPage === 1}
-          className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed transition text-slate-600 cursor-pointer"
-          title="Halaman Sebelumnya"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-        </button>
+          <button
+            type="button"
+            onClick={() => onPageChange(safeCurrentPage - 1)}
+            disabled={safeCurrentPage === 1}
+            className="p-2 sm:p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed transition text-slate-600 cursor-pointer"
+            title="Halaman Sebelumnya"
+          >
+            <ChevronLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+          </button>
+        </div>
 
-        {/* Page Numbers */}
-        <div className="flex items-center gap-1 mx-1">
+        {/* Mobile Compact Page Indicator */}
+        <span className="sm:hidden text-xs font-bold text-slate-700 px-2">
+          Hal {safeCurrentPage} / {totalPages}
+        </span>
+
+        {/* Desktop Page Numbers */}
+        <div className="hidden sm:flex items-center gap-1 mx-1">
           {getPageNumbers().map((p, idx) =>
             typeof p === 'number' ? (
               <button
@@ -124,25 +131,27 @@ export const Pagination: React.FC<PaginationProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onPageChange(safeCurrentPage + 1)}
-          disabled={safeCurrentPage === totalPages}
-          className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed transition text-slate-600 cursor-pointer"
-          title="Halaman Berikutnya"
-        >
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onPageChange(safeCurrentPage + 1)}
+            disabled={safeCurrentPage === totalPages}
+            className="p-2 sm:p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed transition text-slate-600 cursor-pointer"
+            title="Halaman Berikutnya"
+          >
+            <ChevronRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+          </button>
 
-        <button
-          type="button"
-          onClick={() => onPageChange(totalPages)}
-          disabled={safeCurrentPage === totalPages}
-          className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed transition text-slate-600 cursor-pointer"
-          title="Halaman Terakhir"
-        >
-          <ChevronsRight className="w-3.5 h-3.5" />
-        </button>
+          <button
+            type="button"
+            onClick={() => onPageChange(totalPages)}
+            disabled={safeCurrentPage === totalPages}
+            className="p-2 sm:p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-not-allowed transition text-slate-600 cursor-pointer"
+            title="Halaman Terakhir"
+          >
+            <ChevronsRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+          </button>
+        </div>
       </div>
     </div>
   );

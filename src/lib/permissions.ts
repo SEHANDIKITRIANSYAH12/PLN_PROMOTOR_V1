@@ -140,7 +140,7 @@ export const PAGE_PERMISSIONS: Record<string, Role[]> = {
   kontrak: ['Super Admin', 'Admin Daftung', 'Admin WO'],
   'master-material': ['Super Admin', 'Admin Daftung', 'Admin WO', 'Admin Gudang'],
   pengawas: ['Super Admin', 'Admin Daftung', 'Admin WO'],
-  khs: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Pengawas'],
+  khs: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval', 'Pengawas', 'Vendor'],
   std: ['Super Admin', 'Admin Survey', 'Admin Daftung', 'Admin WO', 'Pengawas'],
   audit: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval'],
   pengaturan: ['Super Admin', 'Admin Daftung'],

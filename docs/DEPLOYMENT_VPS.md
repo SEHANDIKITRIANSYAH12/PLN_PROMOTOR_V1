@@ -1,0 +1,200 @@
+# Panduan Deployment VPS — PROMOTOR PLN
+
+Panduan ini disiapkan untuk men-deploy aplikasi **PROMOTOR PLN** ke VPS Linux (Ubuntu 22.04/24.04) dengan **PostgreSQL**, **Next.js (`next start`)**, **PM2**, dan **Nginx + HTTPS (Certbot)**.
+
+---
+
+## 1. Prasyarat VPS
+
+Pastikan VPS sudah terpasang:
+- **Node.js 20 LTS** atau lebih baru
+- **PostgreSQL 15+**
+- **Nginx** dan **Certbot** (`certbot python3-certbot-nginx`)
+- **PM2** (`npm install -g pm2`) atau `systemd`
+
+---
+
+## 2. Siapkan Database PostgreSQL & Direktori Storage
+
+Masuk ke shell PostgreSQL sebagai `postgres`:
+
+```bash
+sudo -u postgres psql
+```
+
+Buat user dan database khusus aplikasi:
+
+```sql
+CREATE USER promotor_user WITH PASSWORD 'GANTI_PASSWORD_KUAT';
+CREATE DATABASE promotor_db OWNER promotor_user;
+GRANT ALL PRIVILEGES ON DATABASE promotor_db TO promotor_user;
+\q
+```
+
+Buat direktori permanen untuk upload foto & tanda tangan (agar aman saat deploy ulang / pull kode baru):
+
+```bash
+sudo mkdir -p /var/lib/promotor/uploads
+sudo chown -R $USER:$USER /var/lib/promotor
+chmod -R 750 /var/lib/promotor
+```
+
+> Catatan: jika tidak mengatur `UPLOAD_DIR`, default penyimpanan mengarah ke `./storage/uploads` di dalam folder aplikasi. Untuk VPS production sangat disarankan memakai folder permanen terpisah seperti `/var/lib/promotor/uploads`.
+
+---
+
+## 3. Konfigurasi `.env`
+
+Masuk ke folder aplikasi (`promotor_pln_new_konsep`) lalu buat `.env` berdasarkan `.env.example`:
+
+```bash
+cp .env.example .env
+```
+
+Generate `AUTH_SECRET` acak minimal 32 byte:
+
+```bash
+openssl rand -base64 32
+```
+
+Isi `.env`:
+
+```env
+DATABASE_URL="postgresql://promotor_user:GANTI_PASSWORD_KUAT@127.0.0.1:5432/promotor_db?schema=public"
+AUTH_SECRET="HASIL_OPENSSL_RAND_BASE64_32"
+UPLOAD_DIR="/var/lib/promotor/uploads"
+NODE_ENV="production"
+```
+
+---
+
+## 4. Install, Migrasi Database & Build Production
+
+Jalankan perintah berikut di dalam folder `promotor_pln_new_konsep`:
+
+```bash
+npm ci
+npx prisma generate
+npx prisma migrate deploy
+npm run build
+```
+
+Penjelasan:
+- `npx prisma migrate deploy` menerapkan seluruh migrasi Prisma (termasuk tabel `User`, `SliceMeta`, `WorkOrder`, dll.) secara aman tanpa reset data.
+- `npm run build` menjalankan `next build --webpack` sesuai konfigurasi `package.json`.
+
+---
+
+## 5. Jalankan Aplikasi dengan PM2
+
+Jalankan server Next.js production pada port `3000`:
+
+```bash
+pm2 start npm --name "promotor-pln" -- start
+pm2 save
+pm2 startup
+```
+
+Cek log dan status proses:
+
+```bash
+pm2 status
+pm2 logs promotor-pln --lines 50
+```
+
+---
+
+## 6. Reverse Proxy Nginx & HTTPS (Certbot)
+
+Buat konfigurasi Nginx `/etc/nginx/sites-available/promotor`:
+
+```nginx
+server {
+    listen 80;
+    server_name domain-anda.com;
+
+    # Izinkan upload foto terkompresi & tanda tangan (API membatasi 5 MB/file)
+    client_max_body_size 15M;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+}
+```
+
+Aktifkan konfigurasi dan pasang SSL Let's Encrypt:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/promotor /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+sudo certbot --nginx -d domain-anda.com
+```
+
+> HTTPS wajib aktif di production karena cookie sesi login memakai flag `Secure` saat `NODE_ENV=production`.
+
+---
+
+## 7. Healthcheck & Backup Otomatis
+
+### Endpoint Healthcheck
+Monitor VPS / UptimeRobot dapat memanggil:
+
+```bash
+curl -sS https://domain-anda.com/api/health
+```
+
+Jika aplikasi dan PostgreSQL sehat, respons HTTP `200`:
+
+```json
+{
+  "status": "ok",
+  "database": "connected",
+  "timestamp": "..."
+}
+```
+
+### Backup Harian Database & Upload (`cron`)
+Simpan script backup misalnya di `/usr/local/bin/backup-promotor.sh`:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+BACKUP_DIR="/var/backups/promotor"
+STAMP=$(date +%Y-%m-%d_%H%M)
+mkdir -p "$BACKUP_DIR"
+
+# Backup PostgreSQL
+PGPASSWORD="GANTI_PASSWORD_KUAT" pg_dump -h 127.0.0.1 -U promotor_user promotor_db | gzip > "$BACKUP_DIR/db_$STAMP.sql.gz"
+
+# Backup folder upload foto & tanda tangan
+tar -czf "$BACKUP_DIR/uploads_$STAMP.tar.gz" -C /var/lib/promotor uploads
+
+# Hapus backup lebih lama dari 14 hari
+find "$BACKUP_DIR" -type f -mtime +14 -delete
+```
+
+Tambahkan ke `crontab -e` agar jalan tiap pukul `02:00`:
+
+```cron
+0 2 * * * /usr/local/bin/backup-promotor.sh
+```
+
+---
+
+## 8. Checklist Verifikasi Pasca-Deploy
+
+1. `curl -sS http://127.0.0.1:3000/api/health` mengembalikan `200` (`database: connected`).
+2. `curl -sS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3000/api/state/versions` mengembalikan `401` (endpoint terlindungi auth).
+3. Buka `https://domain-anda.com` dan buat/login akun Super Admin pertama melalui halaman login.
+4. Uji coba upload foto (Survey / TUG-9 / Progres) dan tanda tangan: pastikan tersimpan ke `UPLOAD_DIR` dan dapat dimuat kembali via `/api/files/...`.
+5. Pastikan dropdown **Simulasi Role (Dev)** tidak muncul di `NODE_ENV=production` (hanya mode akun login resmi yang aktif).

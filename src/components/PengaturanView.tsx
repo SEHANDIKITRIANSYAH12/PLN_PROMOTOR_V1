@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import { Settings, Users, Database, RotateCcw, Plus, Trash2, Edit, Shield, Search, X, Check, Building2, UserCheck } from 'lucide-react';
-import { usePromotorStore } from '@/store/usePromotorStore';
+import { usePromotorStore, deriveVendorOptions } from '@/store/usePromotorStore';
 import { onSyncStatusChange, cancelPendingSync, clearLocalSyncCache, type SyncStatus } from '@/lib/clientSync';
 import { Role, UserProfile } from '@/types';
+import { Pagination } from '@/components/Pagination';
 
 type PengaturanTab = 'users' | 'konfigurasi';
 
@@ -31,16 +32,28 @@ export const PengaturanView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<PengaturanTab>('users');
   const [statusDb, setStatusDb] = useState<SyncStatus>('off');
   const [resetting, setResetting] = useState(false);
-  const { users, addUser, updateUser, deleteUser, vendors, supervisors, currentRole, showToast } = usePromotorStore();
+  const { users, setUsers, addUser, updateUser, deleteUser, vendors, contracts, supervisors, currentRole, showToast } = usePromotorStore();
+  const vendorOptions = React.useMemo(
+    () =>
+      deriveVendorOptions(
+        vendors,
+        contracts.map((c) => ({ vendorName: c.vendorName, jenisPekerjaan: c.jenisPekerjaan }))
+      ),
+    [vendors, contracts]
+  );
 
   const [searchUser, setSearchUser] = useState('');
   const [filterRole, setFilterRole] = useState<string>('ALL');
+  const [userPage, setUserPage] = useState(1);
+  const [userPageSize, setUserPageSize] = useState(10);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [savingUser, setSavingUser] = useState(false);
 
   // Form State
   const [formName, setFormName] = useState('');
   const [formUsername, setFormUsername] = useState('');
+  const [formPassword, setFormPassword] = useState('');
   const [formRole, setFormRole] = useState<Role>('Pengawas');
   const [formUnit, setFormUnit] = useState('');
   const [formNip, setFormNip] = useState('');
@@ -64,10 +77,17 @@ export const PengaturanView: React.FC = () => {
     return true;
   });
 
+  const safeUserPage = Math.min(userPage, Math.max(1, Math.ceil(filteredUsers.length / userPageSize)));
+  const paginatedUsers = filteredUsers.slice(
+    (safeUserPage - 1) * userPageSize,
+    safeUserPage * userPageSize
+  );
+
   const handleOpenAddModal = () => {
     setEditingUserId(null);
     setFormName('');
     setFormUsername('');
+    setFormPassword('');
     setFormRole('Pengawas');
     setFormUnit('UP3 Banten Selatan');
     setFormNip('');
@@ -83,6 +103,7 @@ export const PengaturanView: React.FC = () => {
     setEditingUserId(u.id);
     setFormName(u.name);
     setFormUsername(u.username);
+    setFormPassword('');
     setFormRole(u.role);
     setFormUnit(u.unit || '');
     setFormNip(u.nip || '');
@@ -94,19 +115,27 @@ export const PengaturanView: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSaveUser = (e: React.FormEvent) => {
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim() || !formUsername.trim()) {
       showToast('⚠️ Nama dan Username wajib diisi!');
+      return;
+    }
+    if (!editingUserId && formPassword.length < 6) {
+      showToast('⚠️ Password pengguna baru minimal 6 karakter.');
+      return;
+    }
+    if (editingUserId && formPassword.length > 0 && formPassword.length < 6) {
+      showToast('⚠️ Password baru minimal 6 karakter.');
       return;
     }
 
     const matchedVendor = vendors.find((v) => v.id === formVendorId);
     const matchedSupervisor = supervisors.find((s) => s.id === formSupervisorId);
 
-    const payload: Omit<UserProfile, 'id'> = {
+    const payload: Omit<UserProfile, 'id'> & { password?: string } = {
       name: formName.trim(),
-      username: formUsername.trim(),
+      username: formUsername.trim().toLowerCase(),
       role: formRole,
       unit: formUnit.trim() || undefined,
       nip: formNip.trim() || undefined,
@@ -117,23 +146,62 @@ export const PengaturanView: React.FC = () => {
       supervisorId: formRole === 'Pengawas' ? formSupervisorId : undefined,
       supervisorName: formRole === 'Pengawas' ? matchedSupervisor?.name : undefined,
       status: formStatus,
+      ...(formPassword ? { password: formPassword } : {}),
     };
 
-    if (editingUserId) {
-      updateUser(editingUserId, payload);
-    } else {
-      addUser(payload);
+    setSavingUser(true);
+    try {
+      if (editingUserId) {
+        const res = await fetch(`/api/users/${editingUserId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const json = (await res.json()) as { success?: boolean; user?: UserProfile; message?: string };
+        if (!res.ok || !json.success || !json.user) {
+          showToast(`⚠️ ${json.message || 'Gagal memperbarui user di database.'}`);
+          return;
+        }
+        updateUser(editingUserId, json.user);
+      } else {
+        const res = await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const json = (await res.json()) as { success?: boolean; user?: UserProfile; message?: string };
+        if (!res.ok || !json.success || !json.user) {
+          showToast(`⚠️ ${json.message || 'Gagal menyimpan user baru ke database.'}`);
+          return;
+        }
+        addUser(json.user);
+      }
+      setModalOpen(false);
+    } catch {
+      showToast('⚠️ Gagal menghubungi server saat menyimpan user.');
+    } finally {
+      setSavingUser(false);
     }
-    setModalOpen(false);
   };
 
-  const handleDeleteUser = (u: UserProfile) => {
+  const handleDeleteUser = async (u: UserProfile) => {
     if (u.role === 'Super Admin' && currentRole !== 'Super Admin') {
       showToast('⚠️ Hanya Super Admin yang berwenang menghapus akun Super Admin.');
       return;
     }
-    if (confirm(`Hapus pengguna "${u.name}" (${u.role})? Tindakan ini tidak dapat dibatalkan.`)) {
+    if (!confirm(`Hapus pengguna "${u.name}" (${u.role})? Tindakan ini tidak dapat dibatalkan.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/users/${u.id}`, { method: 'DELETE' });
+      const json = (await res.json()) as { success?: boolean; message?: string };
+      if (!res.ok || !json.success) {
+        showToast(`⚠️ ${json.message || 'Gagal menghapus user di database.'}`);
+        return;
+      }
       deleteUser(u.id);
+    } catch {
+      showToast('⚠️ Gagal menghubungi server saat menghapus user.');
     }
   };
 
@@ -143,6 +211,23 @@ export const PengaturanView: React.FC = () => {
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/users', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { success?: boolean; users?: UserProfile[] } | null) => {
+        if (active && json?.success && Array.isArray(json.users)) {
+          setUsers(json.users);
+        }
+      })
+      .catch(() => {
+        // abaikan bila jaringan gagal
+      });
+    return () => {
+      active = false;
+    };
+  }, [setUsers]);
 
   // Isi ulang database dari src/data/seedData.ts. Ini jalur yang sama dengan
   // POST /api/admin/seed; antrean tulis dibatalkan lebih dulu supaya perubahan
@@ -171,7 +256,7 @@ export const PengaturanView: React.FC = () => {
       });
       const json = (await res.json()) as { success?: boolean; message?: string };
       if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
-      clearLocalSyncCache();
+      await clearLocalSyncCache();
       showToast('✓ Data dikembalikan ke seed awal');
       window.location.reload();
     } catch (err) {
@@ -286,9 +371,11 @@ export const PengaturanView: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  filteredUsers.map((u, idx) => (
+                  paginatedUsers.map((u, idx) => (
                     <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4 text-center text-slate-400 font-mono">{idx + 1}</td>
+                      <td className="py-3 px-4 text-center text-slate-400 font-mono">
+                        {(safeUserPage - 1) * userPageSize + idx + 1}
+                      </td>
                       <td className="py-3 px-4">
                         <div className="font-bold text-slate-900">{u.name}</div>
                         <div className="text-[10.5px] font-mono text-slate-400">@{u.username}</div>
@@ -349,6 +436,14 @@ export const PengaturanView: React.FC = () => {
                 )}
               </tbody>
             </table>
+            <Pagination
+              currentPage={safeUserPage}
+              totalItems={filteredUsers.length}
+              itemsPerPage={userPageSize}
+              onPageChange={setUserPage}
+              onItemsPerPageChange={setUserPageSize}
+              pageSizeOptions={[5, 10, 25, 50]}
+            />
           </div>
 
           {/* User Form Modal */}
@@ -425,9 +520,9 @@ export const PengaturanView: React.FC = () => {
                         className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs"
                       >
                         <option value="">-- Pilih Rekanan Vendor --</option>
-                        {vendors.map((v) => (
+                        {vendorOptions.map((v) => (
                           <option key={v.id} value={v.id}>
-                            {v.name} ({v.director})
+                            {v.name} {v.director ? `(${v.director})` : ''}
                           </option>
                         ))}
                       </select>
@@ -505,6 +600,21 @@ export const PengaturanView: React.FC = () => {
                     </div>
                   </div>
 
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">
+                      {editingUserId ? 'Password Baru (opsional, min. 6 karakter)' : 'Password Akun (min. 6 karakter) *'}
+                    </label>
+                    <input
+                      type="password"
+                      required={!editingUserId}
+                      minLength={editingUserId ? undefined : 6}
+                      value={formPassword}
+                      onChange={(e) => setFormPassword(e.target.value)}
+                      placeholder={editingUserId ? 'Kosongkan jika tidak ingin mengganti password' : 'Minimal 6 karakter'}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+
                   <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
                     <button
                       type="button"
@@ -515,9 +625,10 @@ export const PengaturanView: React.FC = () => {
                     </button>
                     <button
                       type="submit"
-                      className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer"
+                      disabled={savingUser}
+                      className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold cursor-pointer"
                     >
-                      {editingUserId ? 'Simpan Perubahan' : 'Buat User'}
+                      {savingUser ? 'Menyimpan...' : editingUserId ? 'Simpan Perubahan' : 'Buat User'}
                     </button>
                   </div>
                 </form>
