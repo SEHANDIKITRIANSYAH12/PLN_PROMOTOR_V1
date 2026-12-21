@@ -106,20 +106,28 @@ export const DashboardView: React.FC = () => {
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
       {/* Compact Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-white via-white to-blue-50/50 px-5 py-4 rounded-2xl border border-slate-200/90 shadow-xs">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">
-            Dashboard Operasional <span className="text-blue-700">PROMOTOR PLN</span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5 font-medium">
-            Ringkasan Survey, Daftung, Eksekusi Work Order (Paket 1, Paket 2, TB), dan Stok Gudang.
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 bg-gradient-to-r from-white via-white to-blue-50/60 p-4 sm:px-5 sm:py-4 rounded-2xl border border-slate-200/90 shadow-xs">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+            <Layers className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[10.5px] font-bold uppercase tracking-wider text-blue-700">
+              Promotor UP3 Banten Selatan
+            </div>
+            <h1 className="text-lg sm:text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight leading-snug">
+              Dashboard Operasional
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5 font-medium leading-relaxed">
+              Ringkasan Survey, Daftung, Eksekusi Work Order (Paket 1, Paket 2, TB), dan Stok Gudang.
+            </p>
+          </div>
         </div>
 
         {canAccessPage(currentUser?.role, 'survey', currentUser?.modulePermissions) && (
           <button
             onClick={() => navigateIfAllowed('survey')}
-            className="min-h-11 px-4 py-2.5 bg-[#0066cc] hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 self-start sm:self-auto shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+            className="w-full sm:w-auto min-h-11 px-4 py-2.5 bg-[#0066cc] hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
             <span>Buat Survey Baru</span>

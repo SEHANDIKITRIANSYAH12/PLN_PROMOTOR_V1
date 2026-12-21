@@ -175,32 +175,35 @@ export const PraDaftungView: React.FC = () => {
   return (
     <div className="space-y-6 pb-8">
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded border border-emerald-200">
-              Potensi Daftung: Verifikasi Pembayaran AP2T
-            </span>
-            <span className="text-xs text-slate-400 font-medium">
-              Survey Pelanggan ➔ Verifikasi Bayar AP2T ➔ Terbitkan Work Order (Apply WO)
-            </span>
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-extrabold text-slate-900 leading-snug">
+                Verifikasi AP2T &amp; Potensi Daftung
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                Verifikasi status bayar AP2T &amp; NIDI/SLO hasil survey. Setelah berstatus <b>Sudah Bayar</b>, pelanggan siap diterbitkan menjadi Work Order.
+              </p>
+            </div>
           </div>
-          <h2 className="text-base font-bold text-slate-900">Verifikasi AP2T & Potensi Daftung</h2>
-          <p className="text-xs text-slate-500">
-            Daftar pelanggan hasil survey lapangan untuk diverifikasi status pembayaran AP2T. Jika pelanggan berstatus <b>Sudah Bayar</b>, tombol aksi otomatis berubah menjadi <b>Apply WO</b> untuk menerbitkan Work Order.
-          </p>
         </div>
-        
-        <div className="flex items-center gap-2 shrink-0">
+
+        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
           <button
+            type="button"
             onClick={() => setCurrentPage('survey')}
-            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+            className="flex-1 sm:flex-initial justify-center px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             ← Menu Survey
           </button>
           <button
+            type="button"
             onClick={() => setCurrentPage('wo')}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            className="flex-1 sm:flex-initial justify-center px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <span>Buka Work Order</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -211,19 +214,19 @@ export const PraDaftungView: React.FC = () => {
       {/* ========================================================= */}
       {/* 2. TABEL BAWAH: VERIFIKASI AP2T */}
       {/* ========================================================= */}
-      <div className="space-y-2 pt-2">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Tabel Verifikasi AP2T & Penerbitan WO</span>
+      <div className="space-y-2.5 pt-1">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-1">
+          <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="truncate">Verifikasi AP2T &amp; Penerbitan WO</span>
             </h3>
-            <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0">
               {listVerifikasiAp2t.length} Data
             </span>
           </div>
-          <span className="text-[11px] text-slate-400">
-            Verifikasi Pembayaran AP2T. Jika sudah bayar, tombol aksi otomatis berubah menjadi <b>Apply WO</b>.
+          <span className="text-[11px] text-slate-500 leading-snug">
+            Status <b>Sudah Bayar</b> otomatis membuka tombol <b>Apply WO</b>.
           </span>
         </div>
 

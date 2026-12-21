@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
+import { Download, FileCode2, Image as ImageIcon } from 'lucide-react';
 import { PoleData } from '@/types';
 import 'leaflet/dist/leaflet.css';
 
@@ -9,6 +10,8 @@ interface GeotagMapProps {
   poles: PoleData[];
   /** Bila diisi, tiang bisa digeser manual di peta (mode "Geser Tiang"). */
   onPoleMove?: (poleId: string, lat: number, lng: number) => void;
+  /** Label nama pelanggan / survey untuk nama file unduhan peta. */
+  titleLabel?: string;
 }
 
 const isJtmPole = (pole: PoleData) => pole.networkType
@@ -57,7 +60,7 @@ const getTileLayer = (L: typeof Leaflet, type: string) => {
   }
 };
 
-export const GeotagMap: React.FC<GeotagMapProps> = ({ poles, onPoleMove }) => {
+export const GeotagMap: React.FC<GeotagMapProps> = ({ poles, onPoleMove, titleLabel }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<Leaflet.Map | null>(null);
   const markersRef = useRef<Leaflet.Marker[]>([]);
@@ -75,26 +78,9 @@ export const GeotagMap: React.FC<GeotagMapProps> = ({ poles, onPoleMove }) => {
   const [mapType, setMapType] = useState<'googleHybrid' | 'googleStreets' | 'esriSatellite' | 'osm'>('googleHybrid');
   const [showDistances, setShowDistances] = useState<boolean>(true);
   const [isDragMode, setIsDragMode] = useState<boolean>(false);
+  const [isExportingPng, setIsExportingPng] = useState<boolean>(false);
   const canDrag = Boolean(onPoleMove);
   const dragActive = canDrag && isDragMode;
-
-  useEffect(() => {
-    onPoleMoveRef.current = onPoleMove;
-  }, [onPoleMove]);
-
-  // Bersihkan instance peta saat komponen dilepas agar timer / animasi Leaflet tidak menyentuh DOM yang sudah hilang.
-  useEffect(() => {
-    return () => {
-      mapInstanceRef.current?.remove();
-      mapInstanceRef.current = null;
-      currentTileRef.current = null;
-      currentTileTypeRef.current = null;
-      fittedKeyRef.current = null;
-      markersRef.current = [];
-      extraLayersRef.current = [];
-      draggingRef.current = false;
-    };
-  }, []);
 
   const validPoles = useMemo(
     () => poles.filter((p) => typeof p.lat === 'number' && typeof p.lng === 'number' && Number.isFinite(p.lat) && Number.isFinite(p.lng)),
@@ -119,6 +105,294 @@ export const GeotagMap: React.FC<GeotagMapProps> = ({ poles, onPoleMove }) => {
     (sum, p) => sum + (p.conductorLength ?? (p.lvTwisted ? parseFloat(p.lvTwisted) || 0 : 0)),
     0
   );
+
+  const safeSlug = useMemo(() => {
+    const raw = (titleLabel || 'survey-tiang').trim().replace(/[^a-zA-Z0-9-_]+/g, '-').replace(/^-+|-+$/g, '');
+    return raw || 'survey-tiang';
+  }, [titleLabel]);
+
+  const handleDownloadKml = () => {
+    if (validPoles.length === 0) return;
+    const escXml = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    const placemarks = validPoles
+      .map((p, idx) => {
+        const isTM = isJtmPole(p);
+        const construction = (isTM ? p.tmConstruction : p.trConstruction)?.trim() || '-';
+        const len = p.conductorLength ?? (p.a3cs ? parseFloat(p.a3cs) : p.lvTwisted ? parseFloat(p.lvTwisted) : 0);
+        const desc = [
+          `Jaringan: ${isTM ? 'JTM' : 'JTR'}`,
+          `Tiang: ${p.poleType || '-'} (${p.poleStatus || 'RENCANA'})`,
+          `Konstruksi: ${construction}`,
+          len ? `Panjang Konduktor: ${len} m` : '',
+          p.note ? `Catatan: ${p.note}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        return `    <Placemark>
+      <name>${escXml(`${idx + 1}. ${construction}`)}</name>
+      <description>${escXml(desc)}</description>
+      <Point>
+        <coordinates>${p.lng},${p.lat},0</coordinates>
+      </Point>
+    </Placemark>`;
+      })
+      .join('\n');
+
+    const buildLine = (netPoles: PoleData[], label: string, colorHex: string) => {
+      if (netPoles.length < 2) return '';
+      const coords = netPoles.map((p) => `${p.lng},${p.lat},0`).join(' ');
+      return `    <Placemark>
+      <name>${escXml(label)}</name>
+      <Style>
+        <LineStyle>
+          <color>${colorHex}</color>
+          <width>4</width>
+        </LineStyle>
+      </Style>
+      <LineString>
+        <tessellate>1</tessellate>
+        <coordinates>${coords}</coordinates>
+      </LineString>
+    </Placemark>`;
+    };
+
+    const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${escXml(`Peta Tiang - ${titleLabel || 'Survey PLN'}`)}</name>
+${buildLine(jtmPoles, `Jalur JTM (${totalJtmMeters} m)`, 'ff2626dc')}
+${buildLine(jtrPoles, `Jalur JTR (${totalJtrMeters} m)`, 'ffc78402')}
+${placemarks}
+  </Document>
+</kml>`;
+
+    const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Peta-Tiang-${safeSlug}.kml`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadPng = async () => {
+    const map = mapInstanceRef.current;
+    const container = mapContainerRef.current;
+    if (!map || !container || isExportingPng) return;
+    setIsExportingPng(true);
+
+    try {
+      const rect = container.getBoundingClientRect();
+      const width = Math.max(600, Math.round(rect.width));
+      const height = Math.max(400, Math.round(rect.height));
+      const footerH = 44;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height + footerH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Background dasar
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, width, height);
+
+      // Gambar tile peta yang sudah termuat (aman terhadap CORS)
+      let tileDrawn = 0;
+      const tileImgs = Array.from(container.querySelectorAll('img.leaflet-tile')) as HTMLImageElement[];
+      for (const img of tileImgs) {
+        if (!img.complete || img.naturalWidth === 0) continue;
+        const tRect = img.getBoundingClientRect();
+        const x = tRect.left - rect.left;
+        const y = tRect.top - rect.top;
+        try {
+          const probe = document.createElement('canvas');
+          probe.width = 2;
+          probe.height = 2;
+          const pCtx = probe.getContext('2d');
+          pCtx?.drawImage(img, 0, 0, 2, 2);
+          pCtx?.getImageData(0, 0, 1, 1);
+          ctx.drawImage(img, x, y, tRect.width, tRect.height);
+          tileDrawn++;
+        } catch {
+          // Lewati tile jika server memblokir CORS canvas
+        }
+      }
+
+      // Jika tile diblokir CORS, gambar grid halus agar peta vektor tetap terbaca jelas
+      if (tileDrawn === 0) {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 0, width, height);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.15)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx < width; gx += 40) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, height);
+          ctx.stroke();
+        }
+        for (let gy = 0; gy < height; gy += 40) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(width, gy);
+          ctx.stroke();
+        }
+      }
+
+      // Hitung posisi pixel tiap tiang sesuai viewport Leaflet saat ini
+      const L = await import('leaflet');
+      const coordCountMap: Record<string, number> = {};
+      const pixelMap: Record<string, { x: number; y: number; lat: number; lng: number }> = {};
+      validPoles.forEach((p) => {
+        let lat = p.lat!;
+        let lng = p.lng!;
+        const key = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+        const count = coordCountMap[key] || 0;
+        coordCountMap[key] = count + 1;
+        if (count > 0) {
+          const angle = count * 1.25;
+          const radius = 0.000045;
+          lat += Math.cos(angle) * radius;
+          lng += Math.sin(angle) * radius;
+        }
+        const pt = map.latLngToContainerPoint([lat, lng]);
+        pixelMap[p.id] = { x: pt.x, y: pt.y, lat, lng };
+      });
+
+      const drawSegs = (netPoles: PoleData[], isTM: boolean) => {
+        if (netPoles.length < 2) return;
+        ctx.save();
+        ctx.strokeStyle = isTM ? '#dc2626' : '#0284c7';
+        ctx.lineWidth = 4;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        netPoles.forEach((p, idx) => {
+          const pt = pixelMap[p.id];
+          if (!pt) return;
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.stroke();
+        ctx.restore();
+
+        if (showDistances) {
+          for (let i = 1; i < netPoles.length; i++) {
+            const prevP = netPoles[i - 1];
+            const curP = netPoles[i];
+            const a = pixelMap[prevP.id];
+            const b = pixelMap[curP.id];
+            if (!a || !b) continue;
+            const rawLen = curP.conductorLength ?? (curP.a3cs ? parseFloat(curP.a3cs) : curP.lvTwisted ? parseFloat(curP.lvTwisted) : 0);
+            const gpsDist = Math.round(L.latLng([a.lat, a.lng]).distanceTo(L.latLng([b.lat, b.lng])));
+            const dist = rawLen > 0 ? rawLen : gpsDist > 0 ? gpsDist : isTM ? 50 : 45;
+            const mx = (a.x + b.x) / 2;
+            const my = (a.y + b.y) / 2 - 8;
+            ctx.font = 'bold 11px monospace';
+            ctx.textAlign = 'center';
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#000000';
+            ctx.strokeText(`${dist} m`, mx, my);
+            ctx.fillStyle = isTM ? '#ffe600' : '#38bdf8';
+            ctx.fillText(`${dist} m`, mx, my);
+          }
+        }
+      };
+
+      drawSegs(jtmPoles, true);
+      drawSegs(jtrPoles, false);
+
+      // Gambar titik tiang & label konstruksi
+      validPoles.forEach((p) => {
+        const pt = pixelMap[p.id];
+        if (!pt) return;
+        const isTM = isJtmPole(p);
+        const isExisting = p.poleStatus === 'EXISTING' || p.poleType === 'Tanpa Tiang';
+        const label = (isTM ? p.tmConstruction : p.trConstruction)?.trim() || '-';
+
+        ctx.save();
+        if (isExisting) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#0f172a';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = isTM ? '#dc2626' : '#0284c7';
+          ctx.fillRect(pt.x - 5.5, pt.y - 5.5, 11, 11);
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = isTM ? '#38bdf8' : '#34d399';
+          ctx.strokeRect(pt.x - 5.5, pt.y - 5.5, 11, 11);
+        }
+
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#000000';
+        ctx.strokeText(label, pt.x, pt.y + 18);
+        ctx.fillStyle = isExisting ? '#ffffff' : isTM ? '#ffe600' : '#38bdf8';
+        ctx.fillText(label, pt.x, pt.y + 18);
+        ctx.restore();
+      });
+
+      // Footer info & legenda
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, height, width, footerH);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      ctx.lineTo(width, height);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`Peta Geotagging Tiang — ${titleLabel || 'Survey PLN'}`, 14, height + 18);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(
+        `${validPoles.length} Titik Tiang • JTM: ${totalJtmMeters} m • JTR: ${totalJtrMeters} m`,
+        14,
+        height + 34
+      );
+
+      const dataUrl = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `Peta-Tiang-${safeSlug}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setIsExportingPng(false);
+    }
+  };
+
+  useEffect(() => {
+    onPoleMoveRef.current = onPoleMove;
+  }, [onPoleMove]);
+
+  // Bersihkan instance peta saat komponen dilepas agar timer / animasi Leaflet tidak menyentuh DOM yang sudah hilang.
+  useEffect(() => {
+    return () => {
+      mapInstanceRef.current?.remove();
+      mapInstanceRef.current = null;
+      currentTileRef.current = null;
+      currentTileTypeRef.current = null;
+      fittedKeyRef.current = null;
+      markersRef.current = [];
+      extraLayersRef.current = [];
+      draggingRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -539,10 +813,35 @@ export const GeotagMap: React.FC<GeotagMapProps> = ({ poles, onPoleMove }) => {
               <option value="osm">🌐 OpenStreetMap</option>
             </select>
           </div>
+
+          {/* Tombol Download Peta (PNG & KML) */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleDownloadPng}
+              disabled={validPoles.length === 0 || isExportingPng}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:cursor-not-allowed"
+              title="Download gambar peta jalur tiang (PNG)"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>{isExportingPng ? 'Menyimpan...' : 'Download PNG'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadKml}
+              disabled={validPoles.length === 0}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:cursor-not-allowed"
+              title="Download koordinat & jalur tiang untuk Google Earth (KML)"
+            >
+              <FileCode2 className="w-3.5 h-3.5" />
+              <span>KML</span>
+              <Download className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="relative w-full h-[500px] md:h-[540px] bg-slate-900">
+      <div className="relative w-full h-[360px] sm:h-[500px] md:h-[540px] bg-slate-900">
         <div ref={mapContainerRef} className="w-full h-full" style={{ zIndex: 1 }} />
         {dragActive && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-1000 px-3 py-1.5 rounded-lg bg-amber-500/95 text-white text-[11px] font-bold shadow-md pointer-events-none">

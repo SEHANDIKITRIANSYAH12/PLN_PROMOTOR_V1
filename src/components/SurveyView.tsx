@@ -967,20 +967,21 @@ export const SurveyView: React.FC = () => {
       </div>
 
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-              Tahap 1: Alur Utama
-            </span>
-            <span className="text-xs text-slate-400 font-medium">
-              Survey Pelanggan ➔ Potensi Daftung (Cek AP2T & RAB) ➔ Work Order ➔ Daftung
-            </span>
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+              <MapPin className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-extrabold text-slate-900 leading-snug">
+                Survey Pelanggan &amp; Geotagging Tiang
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                Catat rincian teknis tiang, kabel, dan koordinat lapangan sebelum diteruskan ke verifikasi AP2T &amp; penerbitan RAB.
+              </p>
+            </div>
           </div>
-          <h2 className="text-base font-bold text-slate-900">Survey Pelanggan & Geotagging Tiang</h2>
-          <p className="text-xs text-slate-500">
-            Lakukan survey lapangan pelanggan terlebih dahulu untuk menentukan rincian teknis tiang/kabel. Setelah selesai, data dikirim ke <b>Potensi Daftung</b> untuk verifikasi AP2T dan penerbitan RAB.
-          </p>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
           <button
@@ -989,9 +990,9 @@ export const SurveyView: React.FC = () => {
               resetSurveyForm();
               setIsModalOpen(true);
             }}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-all duration-150 shadow-sm flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all duration-150 shadow-sm flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
             <span>Survey Baru</span>
           </button>
         </div>
@@ -999,22 +1000,25 @@ export const SurveyView: React.FC = () => {
 
       {/* Filter and Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-4">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+        <div className="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+          <div className="relative w-full sm:flex-1 sm:max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3 sm:top-2.5" />
             <input
               type="text"
-              placeholder="Cari nama pekerjaan, nomor survey, atau lokasi..."
+              placeholder="Cari nama pekerjaan, no. survey, lokasi..."
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
                 setSurveyPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full pl-9 pr-3 py-2.5 sm:py-2 text-xs border border-slate-200 rounded-xl sm:rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
             />
           </div>
-          <div className="text-xs text-slate-500 font-medium">
-            Total: <b>{filteredSurveys.length}</b> Data Survey
+          <div className="text-xs text-slate-500 font-medium flex items-center justify-between sm:justify-end">
+            <span className="sm:hidden text-[11px] text-slate-400">Daftar Survey</span>
+            <span>
+              Total: <b className="text-slate-700">{filteredSurveys.length}</b> Data Survey
+            </span>
           </div>
         </div>
 
@@ -1446,57 +1450,43 @@ export const SurveyView: React.FC = () => {
 
             {/* Stepper Tabs (Hanya ditampilkan pada mode Input Survey Baru, disembunyikan saat lihat Detail) */}
             {!isDetailMode && (
-              <div className="flex border-b border-slate-200 bg-slate-100/90 text-xs font-semibold overflow-x-auto shrink-0 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className={`flex-1 py-2 px-2.5 text-center border-b-2 whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                    step === 1 ? 'border-blue-600 text-blue-600 bg-white font-bold shadow-xs' : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                  }`}
-                >
-                  <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[10px] font-bold ${step === 1 ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'}`}>1</span>
-                  <span>Data Pelanggan</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className={`flex-1 py-2 px-2.5 text-center border-b-2 whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                    step === 2 ? 'border-blue-600 text-blue-600 bg-white font-bold shadow-xs' : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                  }`}
-                >
-                  <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[10px] font-bold ${step === 2 ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'}`}>2</span>
-                  <span>Data Teknis</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStep(3)}
-                  className={`flex-1 py-2 px-2.5 text-center border-b-2 whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                    step === 3 ? 'border-blue-600 text-blue-600 bg-white font-bold shadow-xs' : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                  }`}
-                >
-                  <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[10px] font-bold ${step === 3 ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'}`}>3</span>
-                  <span>Konstruksi JTM ({tmPoles.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStep(4)}
-                  className={`flex-1 py-2 px-2.5 text-center border-b-2 whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                    step === 4 ? 'border-emerald-600 text-emerald-700 bg-white font-bold shadow-xs' : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                  }`}
-                >
-                  <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[10px] font-bold ${step === 4 ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}`}>4</span>
-                  <span>Konstruksi JTR ({trPoles.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStep(5)}
-                  className={`flex-1 py-2 px-2.5 text-center border-b-2 whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                    step === 5 ? 'border-blue-600 text-blue-600 bg-white font-bold shadow-xs' : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                  }`}
-                >
-                  <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[10px] font-bold ${step === 5 ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'}`}>5</span>
-                  <span>Review & Simpan</span>
-                </button>
+              <div className="border-b border-slate-200 bg-slate-100/90 shrink-0 shadow-2xs">
+                {/* Mobile Step Progress Bar */}
+                <div className="sm:hidden px-3 pt-2 pb-1">
+                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${step === 4 ? 'bg-emerald-600' : 'bg-blue-600'}`}
+                      style={{ width: `${(step / 5) * 100}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="flex text-[11px] sm:text-xs font-semibold overflow-x-auto no-scrollbar">
+                  {[
+                    { num: 1, short: 'Pelanggan', full: 'Data Pelanggan', activeCls: 'border-blue-600 text-blue-600 bg-white', badgeCls: 'bg-blue-600 text-white' },
+                    { num: 2, short: 'Teknis', full: 'Data Teknis', activeCls: 'border-blue-600 text-blue-600 bg-white', badgeCls: 'bg-blue-600 text-white' },
+                    { num: 3, short: `JTM (${tmPoles.length})`, full: `Konstruksi JTM (${tmPoles.length})`, activeCls: 'border-blue-600 text-blue-600 bg-white', badgeCls: 'bg-blue-600 text-white' },
+                    { num: 4, short: `JTR (${trPoles.length})`, full: `Konstruksi JTR (${trPoles.length})`, activeCls: 'border-emerald-600 text-emerald-700 bg-white', badgeCls: 'bg-emerald-600 text-white' },
+                    { num: 5, short: 'Simpan', full: 'Review & Simpan', activeCls: 'border-blue-600 text-blue-600 bg-white', badgeCls: 'bg-blue-600 text-white' },
+                  ].map((item) => {
+                    const isActive = step === item.num;
+                    return (
+                      <button
+                        key={item.num}
+                        type="button"
+                        onClick={() => setStep(item.num as typeof step)}
+                        className={`flex-1 min-w-[74px] py-2.5 sm:py-2 px-2 sm:px-2.5 text-center border-b-2 whitespace-nowrap transition flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+                          isActive ? `${item.activeCls} font-bold shadow-xs` : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+                        }`}
+                      >
+                        <span className={`w-5 h-5 sm:w-4.5 sm:h-4.5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${isActive ? item.badgeCls : 'bg-slate-200 text-slate-600'}`}>
+                          {item.num}
+                        </span>
+                        <span className="sm:hidden text-[10px] leading-tight">{item.short}</span>
+                        <span className="hidden sm:inline">{item.full}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -1578,42 +1568,44 @@ export const SurveyView: React.FC = () => {
                       <div className="sm:col-span-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-2.5">
                         {/* Koordinat Lat Long */}
                         <div>
-                          <div className="flex items-center justify-between mb-1.5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-2">
                             <label className="font-semibold text-slate-700 text-xs flex items-center gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                              <span>Koordinat Lokasi Pelanggan (Latitude & Longitude)</span>
+                              <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                              <span>Koordinat Lokasi Pelanggan</span>
                             </label>
                             <button
                               type="button"
                               onClick={handleGetCurrentLocation}
                               disabled={isGettingLocation}
-                              className="px-2 py-0.5 text-[10.5px] font-bold text-blue-700 bg-blue-100/80 hover:bg-blue-200 rounded-md transition flex items-center gap-1 cursor-pointer"
+                              className="w-full sm:w-auto px-3 py-2 sm:py-1 text-xs sm:text-[10.5px] font-bold text-blue-700 bg-blue-100/90 hover:bg-blue-200 rounded-lg sm:rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer"
                               title="Ambil koordinat GPS perangkat saat ini"
                             >
-                              <MapPin className="w-3 h-3 text-blue-600" />
-                              <span>{isGettingLocation ? 'Mencari GPS...' : 'Ambil GPS Lokasi'}</span>
+                              <MapPin className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-blue-600" />
+                              <span>{isGettingLocation ? 'Mencari GPS...' : 'Ambil GPS Lokasi Sekarang'}</span>
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-2 gap-2">
                             <div>
                               <span className="text-[10px] font-medium text-slate-500 block mb-0.5">Latitude (Lintang):</span>
                               <input
                                 type="text"
+                                inputMode="decimal"
                                 value={latitude}
                                 onChange={(e) => setLatitude(e.target.value)}
-                                placeholder="Contoh: -6.185200"
-                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                placeholder="-6.185200"
+                                className="w-full px-2.5 py-2 sm:py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
                               />
                             </div>
                             <div>
                               <span className="text-[10px] font-medium text-slate-500 block mb-0.5">Longitude (Bujur):</span>
                               <input
                                 type="text"
+                                inputMode="decimal"
                                 value={longitude}
                                 onChange={(e) => setLongitude(e.target.value)}
-                                placeholder="Contoh: 106.345100"
-                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                placeholder="106.345100"
+                                className="w-full px-2.5 py-2 sm:py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
                               />
                             </div>
                           </div>
@@ -1621,14 +1613,14 @@ export const SurveyView: React.FC = () => {
 
                         {/* Foto Dokumentasi Lokasi (Disatukan di sini) */}
                         <div className="pt-2 border-t border-slate-200/80">
-                          <div className="flex items-center justify-between mb-1.5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-2">
                             <label className="font-semibold text-slate-700 text-xs flex items-center gap-1.5">
-                              <Camera className="w-3.5 h-3.5 text-purple-600" />
-                              <span>Foto Dokumentasi Lokasi Pelanggan ({locationPhotos.length} Foto)</span>
+                              <Camera className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                              <span>Foto Dokumentasi Lokasi ({locationPhotos.length} Foto)</span>
                             </label>
-                            <label className="px-2 py-0.5 text-[10.5px] font-bold text-purple-700 bg-purple-100/80 hover:bg-purple-200 rounded-md transition flex items-center gap-1 cursor-pointer">
-                              <Camera className="w-3 h-3 text-purple-600" />
-                              <span>+ Upload / Kamera</span>
+                            <label className="w-full sm:w-auto px-3 py-2 sm:py-1 text-xs sm:text-[10.5px] font-bold text-purple-700 bg-purple-100/90 hover:bg-purple-200 rounded-lg sm:rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer">
+                              <Camera className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-purple-600" />
+                              <span>+ Upload / Kamera HP</span>
                               <input
                                 type="file"
                                 accept="image/*"
@@ -1866,7 +1858,7 @@ export const SurveyView: React.FC = () => {
                           value={garduInduk}
                           onChange={(e) => setGarduInduk(e.target.value)}
                           placeholder="Contoh: RANGKASBITUNG BARU"
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
                         />
                       </div>
 
@@ -1878,7 +1870,7 @@ export const SurveyView: React.FC = () => {
                         <select
                           value={penyulang}
                           onChange={(e) => setPenyulang(e.target.value)}
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
                         >
                           <option value="">-- Pilih Penyulang --</option>
                           {penyulang && !activePenyulangs.some((p) => p.name === penyulang) && (
@@ -1902,7 +1894,7 @@ export const SurveyView: React.FC = () => {
                           value={gardu}
                           onChange={(e) => setGardu(e.target.value)}
                           placeholder="Contoh: MAJA045"
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition"
                         />
                       </div>
 
@@ -1914,7 +1906,7 @@ export const SurveyView: React.FC = () => {
                         <select
                           value={ulp}
                           onChange={(e) => setUlp(e.target.value)}
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
                         >
                           <option value="">-- Pilih ULP --</option>
                           {ulp && !activeUlps.some((u) => u.name === ulp) && (
@@ -1949,7 +1941,7 @@ export const SurveyView: React.FC = () => {
                         <select
                           value={perluasanJTM}
                           onChange={(e) => setPerluasanJTM(e.target.value)}
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
                         >
                           <option value="">— Tidak Ada —</option>
                           <option value="SUTM">SUTM (Saluran Udara)</option>
@@ -1969,7 +1961,7 @@ export const SurveyView: React.FC = () => {
                         <select
                           value={tipeGardu}
                           onChange={(e) => setTipeGardu(e.target.value)}
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
                         >
                           <option value="">— Tidak Ada —</option>
                           <option value="Gardu Cantol Distribusi">Gardu Cantol Distribusi</option>
@@ -1989,7 +1981,7 @@ export const SurveyView: React.FC = () => {
                         <select
                           value={kapasitasTrafo}
                           onChange={(e) => setKapasitasTrafo(e.target.value)}
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
                         >
                           <option value="">— Tidak Ada —</option>
                           <option value="25 kVA">25 kVA</option>
@@ -2011,7 +2003,7 @@ export const SurveyView: React.FC = () => {
                         <select
                           value={jumlahKabelNaik}
                           onChange={(e) => setJumlahKabelNaik(e.target.value)}
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
                         >
                           <option value="">— Tidak Ada —</option>
                           <option value="1">1 Jurusan</option>
@@ -2029,7 +2021,7 @@ export const SurveyView: React.FC = () => {
                         <select
                           value={perluasanJTR}
                           onChange={(e) => setPerluasanJTR(e.target.value)}
-                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
+                          className="w-full px-3 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
                         >
                           <option value="">— Tidak Ada —</option>
                           <option value="SKUTR">SKUTR (Kabel Udara)</option>
@@ -2055,7 +2047,7 @@ export const SurveyView: React.FC = () => {
                         <span className="text-[10px] text-slate-400">Opsional</span>
                       </div>
 
-                      <div className="p-3 grid grid-cols-2 gap-2.5 flex-1">
+                      <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
                         <div>
                           <label className="block font-semibold text-slate-700 text-[11px] mb-1">
                             Trafo Lama (Eksisting)
@@ -2063,7 +2055,7 @@ export const SurveyView: React.FC = () => {
                           <select
                             value={trafoLama}
                             onChange={(e) => setTrafoLama(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
+                            className="w-full px-2.5 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
                           >
                             <option value="">— Tidak Ada —</option>
                             <option value="25 kVA">25 kVA</option>
@@ -2085,7 +2077,7 @@ export const SurveyView: React.FC = () => {
                           <select
                             value={trafoBaru}
                             onChange={(e) => setTrafoBaru(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
+                            className="w-full px-2.5 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
                           >
                             <option value="">— Tidak Ada —</option>
                             <option value="25 kVA">25 kVA</option>
@@ -2112,7 +2104,7 @@ export const SurveyView: React.FC = () => {
                         <span className="text-[10px] text-slate-400">Opsional</span>
                       </div>
 
-                      <div className="p-3 grid grid-cols-2 gap-2.5 flex-1">
+                      <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
                         <div>
                           <label className="block font-semibold text-slate-700 text-[11px] mb-1">
                             Jenis Pekerjaan
@@ -2120,7 +2112,7 @@ export const SurveyView: React.FC = () => {
                           <select
                             value={jenisPekerjaanGardu}
                             onChange={(e) => setJenisPekerjaanGardu(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
+                            className="w-full px-2.5 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition"
                           >
                             <option value="">— Tidak Ada —</option>
                             <option value="Pemasangan Instalasi Gardu">Pemasangan Instalasi</option>
@@ -2135,7 +2127,7 @@ export const SurveyView: React.FC = () => {
                           <select
                             value={jumlahKubikelLBS}
                             onChange={(e) => setJumlahKubikelLBS(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
+                            className="w-full px-2.5 py-2.5 sm:py-1.5 border border-slate-300 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer font-mono transition"
                           >
                             <option value="">— Tidak Ada —</option>
                             <option value="1">1 Unit</option>
@@ -2154,16 +2146,16 @@ export const SurveyView: React.FC = () => {
               {step === 3 && (
                 <div className="space-y-4 text-xs">
                   {/* Notice Banner */}
-                  <div className="p-3.5 bg-blue-50/80 border border-blue-200/80 rounded-xl text-blue-900 text-xs leading-relaxed flex items-center justify-between shadow-2xs">
-                    <div className="flex items-center gap-2.5">
-                      <span className="p-1.5 rounded-lg bg-blue-600 text-white shadow-2xs">
+                  <div className="p-3 sm:p-3.5 bg-blue-50/80 border border-blue-200/80 rounded-xl text-blue-900 text-xs leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
+                    <div className="flex items-start sm:items-center gap-2.5">
+                      <span className="p-1.5 rounded-lg bg-blue-600 text-white shadow-2xs shrink-0">
                         <Zap className="w-4 h-4" />
                       </span>
                       <span>
                         <b>Survey Konstruksi JTM (Jaringan Tegangan Menengah):</b> Tentukan tipe jaringan JTM, spesifikasi tiang, konstruksi standar TM, dan panjang konduktor (meter).
                       </span>
                     </div>
-                    <span className="font-bold text-[11px] px-2.5 py-1 bg-white text-blue-700 rounded-lg border border-blue-200 shadow-2xs font-mono">
+                    <span className="self-start sm:self-auto font-bold text-[11px] px-2.5 py-1 bg-white text-blue-700 rounded-lg border border-blue-200 shadow-2xs font-mono shrink-0">
                       {tmPoles.length} Tiang TM
                     </span>
                   </div>
@@ -2226,7 +2218,202 @@ export const SurveyView: React.FC = () => {
                       {/* Tabular Form Container for TM Poles */}
                       <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white shadow-2xs">
                         {tmPoles.length > 0 ? (
-                          <div className="overflow-x-auto">
+                          <>
+                            {/* MOBILE CARD VIEW (JTM) */}
+                            <div className="md:hidden divide-y divide-slate-200">
+                              {tmPoles.map((p, idx) => (
+                                <div key={p.id || idx} className="p-3.5 space-y-2.5 bg-white">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px]">
+                                        Tiang TM #{idx + 1}
+                                      </span>
+                                      {p.poleType === 'Tanpa Tiang' && countAutoMatrixPoles(p) === 0 && (
+                                        <span className="text-[10px] text-slate-700 bg-slate-100 px-2 py-0.5 rounded font-medium border border-slate-300">
+                                          Eksisting
+                                        </span>
+                                      )}
+                                      {countAutoMatrixPoles(p) > 0 && (
+                                        <span className="text-[10px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded font-medium border border-blue-200 truncate">
+                                          Auto {countAutoMatrixPoles(p)} btg
+                                        </span>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => removePoleRow(idx, 'JTM')}
+                                      className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg text-[11px] font-bold transition cursor-pointer shrink-0"
+                                    >
+                                      Hapus
+                                    </button>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 gap-2">
+                                    <div>
+                                      <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                        {constructionRules?.jtm?.tiangLabel || 'Tiang'}
+                                      </label>
+                                      <select
+                                        value={p.poleType ?? ''}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          const updated = [...tmPoles];
+                                          updated[idx].poleType = val;
+                                          updated[idx].std = val && val !== 'Tanpa Tiang' ? `Tiang ${val}` : '';
+                                          updated[idx].poleStatus = val === 'Tanpa Tiang' ? 'EXISTING' : 'RENCANA';
+                                          setTmPoles(updated);
+                                        }}
+                                        className={`w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium ${
+                                          !p.poleType ? 'text-slate-400' : 'text-slate-900'
+                                        }`}
+                                      >
+                                        <option value="">— Pilih Tiang —</option>
+                                        <option value="Tanpa Tiang">— Tanpa Tiang (Tiang Eksisting) —</option>
+                                        <optgroup label="Tiang Beton TM (Standar Konstruksi)">
+                                          {(constructionRules?.jtm?.tiangList || ['12/200', '12/350']).map((t) => (
+                                            <option key={t} value={t}>{t}</option>
+                                          ))}
+                                        </optgroup>
+                                        {p.poleType &&
+                                          p.poleType !== 'Tanpa Tiang' &&
+                                          !(constructionRules?.jtm?.tiangList || ['12/200', '12/350']).includes(p.poleType) && (
+                                            <option value={p.poleType}>{p.poleType}</option>
+                                          )}
+                                      </select>
+                                    </div>
+
+                                    <div className="grid grid-cols-5 gap-2">
+                                      <div className="col-span-3">
+                                        <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                          {constructionRules?.jtm?.konstruksiLabel || 'Konstruksi TM'}
+                                        </label>
+                                        <select
+                                          value={p.tmConstruction ?? ''}
+                                          onChange={(e) => {
+                                            const nextConst = e.target.value;
+                                            const prevIsNonLine = NON_LINE_TM_CONSTRUCTIONS.has(normalizeConstKey(p.tmConstruction));
+                                            const nextIsNonLine = NON_LINE_TM_CONSTRUCTIONS.has(normalizeConstKey(nextConst));
+                                            const updated = [...tmPoles];
+                                            updated[idx] = { ...updated[idx], tmConstruction: nextConst };
+                                            if (nextIsNonLine) {
+                                              updated[idx].poleType = 'Tanpa Tiang';
+                                              updated[idx].std = '';
+                                              updated[idx].poleStatus = 'EXISTING';
+                                              updated[idx].conductorLength = 0;
+                                              updated[idx].a3cs = '0 m';
+                                            } else if (prevIsNonLine) {
+                                              updated[idx].poleType = '';
+                                              updated[idx].std = '';
+                                              updated[idx].poleStatus = 'RENCANA';
+                                              updated[idx].conductorLength = undefined;
+                                              updated[idx].a3cs = '';
+                                            }
+                                            setTmPoles(updated);
+                                          }}
+                                          className={`w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium ${
+                                            !p.tmConstruction ? 'text-slate-400' : 'text-slate-900'
+                                          }`}
+                                        >
+                                          <option value="">— Pilih —</option>
+                                          {(constructionRules?.jtm?.konstruksiList || [
+                                            'TM - 1B', 'TM - 2B', 'TM - 3B', 'TM - 4B', 'TM - 5B', 'TM - 6B',
+                                            'TM - 7B', 'TM - 8B', 'TM - 9B', 'TM - 10B', 'TM - 11B', 'TM - 12B',
+                                            'TM - 13B', 'TM - 14B',
+                                            'GARDU CANTOL DISTRIBUSI', 'GARDU CANTOL KHUSUS',
+                                            'GARDU PORTAL DISTRIBUSI', 'GARDU PORTAL KHUSUS',
+                                            'GARDU PORTAL RMU', 'GARDU BETON',
+                                            'STAYSET', 'KONTRAMASK', 'CO AFTAK'
+                                          ]).map((k) => (
+                                            <option key={k} value={k}>{k}</option>
+                                          ))}
+                                          {p.tmConstruction &&
+                                            !(constructionRules?.jtm?.konstruksiList || []).includes(p.tmConstruction) && (
+                                              <option value={p.tmConstruction}>{p.tmConstruction}</option>
+                                            )}
+                                        </select>
+                                      </div>
+
+                                      <div className="col-span-2">
+                                        <label className="block text-[10.5px] font-bold text-slate-600 mb-1 truncate">
+                                          {constructionRules?.jtm?.conductorLabel || 'Konduktor (m)'}
+                                        </label>
+                                        <div className="relative flex items-center">
+                                          <input
+                                            type="number"
+                                            inputMode="decimal"
+                                            min="0"
+                                            value={
+                                              p.conductorLength !== undefined
+                                                ? p.conductorLength
+                                                : p.a3cs && !/x/i.test(p.a3cs)
+                                                ? parseFloat(p.a3cs) || ''
+                                                : ''
+                                            }
+                                            onChange={(e) => {
+                                              const raw = e.target.value;
+                                              const updated = [...tmPoles];
+                                              if (raw === '') {
+                                                updated[idx].conductorLength = undefined;
+                                                updated[idx].a3cs = '';
+                                              } else {
+                                                const val = Math.max(0, parseFloat(raw) || 0);
+                                                updated[idx].conductorLength = val;
+                                                updated[idx].a3cs = `${val} m`;
+                                              }
+                                              setTmPoles(updated);
+                                            }}
+                                            className="w-full p-2.5 pr-7 border border-slate-300 rounded-xl text-xs text-center font-mono font-bold text-blue-700 bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition placeholder:font-normal placeholder:text-slate-400"
+                                            placeholder="0"
+                                          />
+                                          <span className="absolute right-2.5 text-[11px] font-bold text-slate-400 pointer-events-none">m</span>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                        Koordinat GPS (Lat, Long)
+                                      </label>
+                                      <div className="flex items-center gap-1.5">
+                                        <input
+                                          type="text"
+                                          placeholder="-6.xxxxxx, 106.xxxxxx"
+                                          value={p.coordStr}
+                                          onChange={(e) => {
+                                            const updated = [...tmPoles];
+                                            updated[idx].coordStr = e.target.value;
+                                            const val = e.target.value.trim();
+                                            const parts = val.includes(',') ? val.split(',') : val.split(/\s+/);
+                                            if (parts.length >= 2) {
+                                              const lat = parseFloat(parts[0].trim());
+                                              const lng = parseFloat(parts[1].trim());
+                                              updated[idx].lat = isNaN(lat) ? null : lat;
+                                              updated[idx].lng = isNaN(lng) ? null : lng;
+                                            } else if (val === '') {
+                                              updated[idx].lat = null;
+                                              updated[idx].lng = null;
+                                            }
+                                            setTmPoles(updated);
+                                          }}
+                                          className="flex-1 p-2.5 border border-slate-300 rounded-xl text-xs font-mono font-medium bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleGpsCurrentLocation(idx, 'JTM')}
+                                          className="px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition flex items-center gap-1 shrink-0 shadow-2xs cursor-pointer"
+                                        >
+                                          <span>📍</span>
+                                          <span>GPS</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* DESKTOP TABLE VIEW (JTM) */}
+                            <div className="hidden md:block overflow-x-auto">
                             <table className="w-full text-left text-xs border-collapse">
                               <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-700 font-bold text-[11px]">
                                 <tr className="divide-x divide-slate-200">
@@ -2423,7 +2610,8 @@ export const SurveyView: React.FC = () => {
                                 ))}
                               </tbody>
                             </table>
-                          </div>
+                            </div>
+                          </>
                         ) : (
                           <div className="p-8 text-center bg-slate-50/50">
                             <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto mb-3">
@@ -2455,7 +2643,7 @@ export const SurveyView: React.FC = () => {
                             onClick={() => {
                               addTmPoleRow();
                             }}
-                            className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs rounded-xl border border-blue-200 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                            className="w-full sm:w-auto justify-center px-4 py-3 sm:py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs rounded-xl border border-blue-200 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
                           >
                             <Plus className="w-4 h-4" />
                             <span>Tambah Baris Tiang JTM</span>
@@ -2643,7 +2831,225 @@ export const SurveyView: React.FC = () => {
                   {/* Tabular Form Container for TR Poles */}
                   <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white shadow-2xs">
                     {trPoles.length > 0 ? (
-                      <div className="overflow-x-auto">
+                      <>
+                        {/* MOBILE CARD VIEW (JTR) */}
+                        <div className="md:hidden divide-y divide-slate-200">
+                          {trPoles.map((p, idx) => (
+                            <div key={p.id || idx} className="p-3.5 space-y-2.5 bg-white">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px]">
+                                    Tiang TR #{idx + 1}
+                                  </span>
+                                  {p.poleType?.startsWith('Terusan') && (
+                                    <span className="text-[10px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded font-medium border border-blue-200">
+                                      Underbuilt
+                                    </span>
+                                  )}
+                                  {p.poleType === 'Tanpa Tiang' && (
+                                    <span className="text-[10px] text-slate-700 bg-slate-100 px-2 py-0.5 rounded font-medium border border-slate-300">
+                                      Eksisting
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removePoleRow(idx, 'JTR')}
+                                  className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg text-[11px] font-bold transition cursor-pointer shrink-0"
+                                >
+                                  Hapus
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-2">
+                                <div>
+                                  <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                    {constructionRules?.jtr?.tiangLabel || 'Tiang'}
+                                  </label>
+                                  <select
+                                    value={p.poleType ?? ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      const updated = [...trPoles];
+                                      updated[idx].poleType = val;
+                                      updated[idx].std =
+                                        val.startsWith('Terusan ')
+                                          ? 'Underbuilt TM'
+                                          : val && val !== 'Tanpa Tiang'
+                                          ? `Tiang ${val}`
+                                          : '';
+                                      updated[idx].poleStatus = val === 'Tanpa Tiang' ? 'EXISTING' : 'RENCANA';
+                                      if (val.startsWith('Terusan ')) {
+                                        const tmId = val.replace('Terusan ', '').trim();
+                                        const matchedTm = tmPoles.find((tm, tIdx) => (tm.id && tm.id.trim() === tmId) || `TM ${tIdx + 1}` === tmId || `TM #${tIdx + 1}` === tmId);
+                                        if (matchedTm) {
+                                          if (matchedTm.coordStr) updated[idx].coordStr = matchedTm.coordStr;
+                                          if (matchedTm.lat !== null) updated[idx].lat = matchedTm.lat;
+                                          if (matchedTm.lng !== null) updated[idx].lng = matchedTm.lng;
+                                          if (matchedTm.poleStatus) updated[idx].poleStatus = matchedTm.poleStatus;
+                                        }
+                                      }
+                                      setTrPoles(updated);
+                                    }}
+                                    className={`w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium ${
+                                      !p.poleType ? 'text-slate-400' : 'text-slate-900'
+                                    }`}
+                                  >
+                                    <option value="">— Pilih Tiang —</option>
+                                    <option value="Tanpa Tiang">— Tanpa Tiang (Tiang Eksisting) —</option>
+                                    {tmPoles.length > 0 && (
+                                      <optgroup label="━━ Terusan dari Tiang JTM (Underbuilt) ━━">
+                                        {tmPoles.map((tm, tIdx) => {
+                                          const tmLabel = tm.id || `TM ${tIdx + 1}`;
+                                          const tmVal = `Terusan ${tmLabel}`;
+                                          return (
+                                            <option key={tIdx} value={tmVal}>
+                                              Gunakan Tiang {tmLabel} ({tm.poleType === 'Tanpa Tiang' ? 'Eksisting' : tm.poleType || 'Belum dipilih'})
+                                            </option>
+                                          );
+                                        })}
+                                      </optgroup>
+                                    )}
+                                    <optgroup label="━━ Tiang Standar TR ━━">
+                                      {(constructionRules?.jtr?.tiangList || ['9/200', '9/350']).map((t) => (
+                                        <option key={t} value={t}>{t}</option>
+                                      ))}
+                                    </optgroup>
+                                    {p.poleType &&
+                                      p.poleType !== 'Tanpa Tiang' &&
+                                      !p.poleType.startsWith('Terusan ') &&
+                                      !(constructionRules?.jtr?.tiangList || ['9/200', '9/350']).includes(p.poleType) && (
+                                        <option value={p.poleType}>{p.poleType}</option>
+                                      )}
+                                  </select>
+                                </div>
+
+                                <div className="grid grid-cols-5 gap-2">
+                                  <div className="col-span-3">
+                                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                      {constructionRules?.jtr?.konstruksiLabel || 'Konstruksi TR'}
+                                    </label>
+                                    <select
+                                      value={p.trConstruction ?? ''}
+                                      onChange={(e) => {
+                                        const nextConst = e.target.value;
+                                        const prevIsNonLine = NON_LINE_TR_CONSTRUCTIONS.has(normalizeConstKey(p.trConstruction));
+                                        const nextIsNonLine = NON_LINE_TR_CONSTRUCTIONS.has(normalizeConstKey(nextConst));
+                                        const updated = [...trPoles];
+                                        updated[idx] = { ...updated[idx], trConstruction: nextConst };
+                                        if (nextIsNonLine) {
+                                          updated[idx].poleType = 'Tanpa Tiang';
+                                          updated[idx].std = '';
+                                          updated[idx].poleStatus = 'EXISTING';
+                                          updated[idx].conductorLength = 0;
+                                          updated[idx].lvTwisted = '0 m';
+                                        } else if (prevIsNonLine) {
+                                          updated[idx].poleType = '';
+                                          updated[idx].std = '';
+                                          updated[idx].poleStatus = 'RENCANA';
+                                          updated[idx].conductorLength = undefined;
+                                          updated[idx].lvTwisted = '';
+                                        }
+                                        setTrPoles(updated);
+                                      }}
+                                      className={`w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium ${
+                                        !p.trConstruction ? 'text-slate-400' : 'text-slate-900'
+                                      }`}
+                                    >
+                                      <option value="">— Pilih —</option>
+                                      {(constructionRules?.jtr?.konstruksiList || [
+                                        'TR - 1B', 'TR - 2B', 'TR - 3B', 'TR - 4B', 'TR - 5B', 'TR - 6B', 'TR - 7B',
+                                        'TR - 8B', 'TR - 9B', 'TR - 10B AWAL', 'TR - 10 B AKHIR', 'TR - 11B', 'PEMBUMIAN TR', 'STAY SET TR'
+                                      ]).map((c) => (
+                                        <option key={c} value={c}>{c}</option>
+                                      ))}
+                                      {p.trConstruction && !(constructionRules?.jtr?.konstruksiList || []).includes(p.trConstruction) && (
+                                        <option value={p.trConstruction}>{p.trConstruction}</option>
+                                      )}
+                                    </select>
+                                  </div>
+
+                                  <div className="col-span-2">
+                                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1 truncate">
+                                      {constructionRules?.jtr?.conductorLabel || 'JTR 70 (m)'}
+                                    </label>
+                                    <div className="relative flex items-center">
+                                      <input
+                                        type="number"
+                                        inputMode="decimal"
+                                        min="0"
+                                        value={
+                                          p.conductorLength !== undefined
+                                            ? p.conductorLength
+                                            : p.lvTwisted && !/x/i.test(p.lvTwisted)
+                                            ? parseFloat(p.lvTwisted) || ''
+                                            : ''
+                                        }
+                                        onChange={(e) => {
+                                          const raw = e.target.value;
+                                          const updated = [...trPoles];
+                                          if (raw === '') {
+                                            updated[idx].conductorLength = undefined;
+                                            updated[idx].lvTwisted = '';
+                                          } else {
+                                            const val = Math.max(0, parseFloat(raw) || 0);
+                                            updated[idx].conductorLength = val;
+                                            updated[idx].lvTwisted = `${val} m`;
+                                          }
+                                          setTrPoles(updated);
+                                        }}
+                                        className="w-full p-2.5 pr-7 border border-slate-300 rounded-xl text-xs text-center font-mono font-bold text-emerald-700 bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition placeholder:font-normal placeholder:text-slate-400"
+                                        placeholder="0"
+                                      />
+                                      <span className="absolute right-2.5 text-[11px] font-bold text-slate-400 pointer-events-none">m</span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                    Koordinat GPS (Lat, Long)
+                                  </label>
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      placeholder="-6.xxxxxx, 106.xxxxxx"
+                                      value={p.coordStr}
+                                      onChange={(e) => {
+                                        const updated = [...trPoles];
+                                        updated[idx].coordStr = e.target.value;
+                                        const val = e.target.value.trim();
+                                        const parts = val.includes(',') ? val.split(',') : val.split(/\s+/);
+                                        if (parts.length >= 2) {
+                                          const lat = parseFloat(parts[0].trim());
+                                          const lng = parseFloat(parts[1].trim());
+                                          updated[idx].lat = isNaN(lat) ? null : lat;
+                                          updated[idx].lng = isNaN(lng) ? null : lng;
+                                        } else if (val === '') {
+                                          updated[idx].lat = null;
+                                          updated[idx].lng = null;
+                                        }
+                                        setTrPoles(updated);
+                                      }}
+                                      className="flex-1 p-2.5 border border-slate-300 rounded-xl text-xs font-mono font-medium bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleGpsCurrentLocation(idx, 'JTR')}
+                                      className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition flex items-center gap-1 shrink-0 shadow-2xs cursor-pointer"
+                                    >
+                                      <span>📍</span>
+                                      <span>GPS</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* DESKTOP TABLE VIEW (JTR) */}
+                        <div className="hidden md:block overflow-x-auto">
                         <table className="w-full text-left text-xs border-collapse">
                           <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-700 font-bold text-[11px]">
                             <tr className="divide-x divide-slate-200">
@@ -2866,7 +3272,8 @@ export const SurveyView: React.FC = () => {
                             ))}
                           </tbody>
                         </table>
-                      </div>
+                        </div>
+                      </>
                     ) : (
                       <div className="p-8 text-center bg-slate-50/50">
                         <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto mb-3">
@@ -2898,7 +3305,7 @@ export const SurveyView: React.FC = () => {
                         onClick={() => {
                           addTrPoleRow();
                         }}
-                        className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-xl border border-emerald-200 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                        className="w-full sm:w-auto justify-center px-4 py-3 sm:py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-xl border border-emerald-200 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
                       >
                         <Plus className="w-4 h-4" />
                         <span>Tambah Baris Tiang JTR</span>
@@ -2964,7 +3371,7 @@ export const SurveyView: React.FC = () => {
               {step === 5 && (
                 <div className="space-y-4">
                   {/* Customer summary */}
-                  <div className="bg-white p-5 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-y-4 gap-x-6 text-xs shadow-2xs">
+                  <div className="bg-white p-3.5 sm:p-5 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-y-3 sm:gap-y-4 gap-x-6 text-xs shadow-2xs">
                     {/* Baris 1: Identitas Utama (2 Kolom Sejajar) */}
                     <div>
                       <span className="text-[11px] text-slate-500 block font-semibold mb-0.5">Nama Pelanggan:</span>
@@ -3088,18 +3495,20 @@ export const SurveyView: React.FC = () => {
                             Belum ada paket. Isi Perluasan JTM / Tipe Gardu / Mutasi Trafo / Gardu Beton (Paket 1), Daya Baru / Daya Lama ≥ 53.000 VA / Perluasan JTR (Paket 2), atau tambah tiang baru (WO Tiang).
                           </p>
                         ) : (
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
                             {docs.map((doc) => (
-                              <div key={doc} className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs ${SURVEY_DOC_BADGES[doc].className}`}>
-                                <span className="font-bold">{SURVEY_DOC_BADGES[doc].long}</span>
-                                <span className="text-[11px] opacity-80">{reasons[doc]}</span>
+                              <div key={doc} className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 sm:py-1.5 rounded-lg border text-xs ${SURVEY_DOC_BADGES[doc].className}`}>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="font-bold">{SURVEY_DOC_BADGES[doc].long}</span>
+                                  <span className="text-[11px] opacity-80">{reasons[doc]}</span>
+                                </div>
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDraftRab(doc)}
-                                  className="ml-1 px-2 py-0.5 rounded bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-[10px] font-bold cursor-pointer transition shadow-2xs flex items-center gap-1"
+                                  className="w-full sm:w-auto justify-center px-2.5 py-1.5 sm:py-0.5 rounded bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-[11px] sm:text-[10px] font-bold cursor-pointer transition shadow-2xs flex items-center gap-1 shrink-0"
                                   title={`Lihat Rincian Dokumen RAB ${SURVEY_DOC_BADGES[doc].long} (Read-Only)`}
                                 >
-                                  <Eye className="w-3 h-3 text-blue-600" />
+                                  <Eye className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-blue-600" />
                                   <span>Lihat RAB</span>
                                 </button>
                               </div>
@@ -3129,12 +3538,54 @@ export const SurveyView: React.FC = () => {
                       <GeotagMap
                         poles={allPoles}
                         onPoleMove={handlePoleMove}
+                        titleLabel={name || computedCustomerName || detailSurveyId || undefined}
                       />
                     </div>
 
-                    {/* Tabel Rincian Titik Tiang */}
+                    {/* Rincian Titik Tiang: Card di Mobile, Tabel di Desktop */}
                     {allPoles.length > 0 ? (
-                      <div className="border border-slate-200 rounded-xl overflow-hidden mt-3">
+                      <>
+                        <div className="md:hidden space-y-2 mt-3">
+                          {allPoles.map((p, idx) => {
+                            const isJtm = (p.networkType || 'JTM') === 'JTM' || p.networkType === 'SUTM';
+                            const lenStr = isJtm
+                              ? (p.conductorLength !== undefined ? `${p.conductorLength} m` : (p.a3cs || '0 m'))
+                              : (p.conductorLength !== undefined ? `${p.conductorLength} m` : (p.lvTwisted || '0 m'));
+                            return (
+                              <div key={p.id || idx} className="p-3 bg-slate-50/70 border border-slate-200 rounded-xl space-y-1.5 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-900">{p.poleType || '— Belum dipilih —'}</span>
+                                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    isJtm ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'
+                                  }`}>
+                                    {isJtm ? 'JTM' : 'JTR'}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                  <span className={`px-2 py-0.5 rounded font-bold border text-[10px] ${
+                                    isJtm
+                                      ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  }`}>
+                                    {isJtm ? `TM: ${p.tmConstruction || '—'}` : `TR: ${p.trConstruction || '—'}`}
+                                  </span>
+                                  <span className={`font-mono font-bold ${isJtm ? 'text-blue-700' : 'text-emerald-700'}`}>
+                                    {lenStr}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-mono pt-1 border-t border-slate-200/70">
+                                  {p.lat && p.lng ? (
+                                    <span className="text-blue-700 font-bold">📍 {p.lat.toFixed(6)}, {p.lng.toFixed(6)}</span>
+                                  ) : (
+                                    <span className="text-amber-600">Belum ada GPS</span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="hidden md:block border border-slate-200 rounded-xl overflow-hidden mt-3">
                         <table className="w-full text-left text-xs border-collapse">
                           <thead className="bg-slate-50 text-slate-700 font-semibold text-[11px] border-b border-slate-200">
                             <tr className="divide-x divide-slate-200">
@@ -3184,7 +3635,8 @@ export const SurveyView: React.FC = () => {
                             ))}
                           </tbody>
                         </table>
-                      </div>
+                        </div>
+                      </>
                     ) : (
                       <div className="p-4 text-center text-slate-400 bg-slate-50 border border-slate-200 rounded-xl mt-3 text-xs">
                         Tidak ada titik tiang jaringan (JTM/JTR) yang didaftarkan pada survey ini.
@@ -3226,43 +3678,43 @@ export const SurveyView: React.FC = () => {
 
 
             {/* Modal Footer Actions */}
-            <div className="p-3 sm:p-4 sm:px-6 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+            <div className="p-3 sm:p-4 sm:px-6 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               {step > 1 ? (
                 <button
                   type="button"
                   onClick={() => setStep((step - 1) as typeof step)}
-                  className="px-3.5 sm:px-4 py-2.5 sm:py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className="flex-1 sm:flex-initial justify-center px-3.5 sm:px-4 py-3 sm:py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl sm:rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" /> Sebelumnya
+                  <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> Sebelumnya
                 </button>
               ) : isDetailMode ? (
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-3.5 sm:px-4 py-2.5 sm:py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className="flex-1 sm:flex-initial justify-center px-3.5 sm:px-4 py-3 sm:py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl sm:rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  <X className="w-3.5 h-3.5" /> Tutup
+                  <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> Tutup
                 </button>
               ) : (
-                <div />
+                <div className="hidden sm:block" />
               )}
 
               {step < 5 ? (
                 <button
                   type="button"
                   onClick={() => setStep((step + 1) as typeof step)}
-                  className="px-4 py-2.5 sm:py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  className="flex-1 sm:flex-initial justify-center px-4 py-3 sm:py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl sm:rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >
                   <span className="hidden sm:inline">Lanjut Tahap Berikutnya</span>
                   <span className="sm:hidden">Lanjut</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 </button>
               ) : isDetailMode ? (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
                   <button
                     type="button"
                     onClick={() => handleOpenDraftRab()}
-                    className="px-3 sm:px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    className="flex-1 sm:flex-initial justify-center px-3 sm:px-4 py-3 sm:py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl sm:rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
                     title="Buka Dokumen Rincian Anggaran Biaya (RAB) lengkap dalam mode Baca (Read-Only)"
                   >
                     <Eye className="w-4 h-4 text-blue-600" />
@@ -3272,17 +3724,17 @@ export const SurveyView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
-                    className="px-4 sm:px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 sm:gap-2 shadow-md cursor-pointer"
+                    className="flex-1 sm:flex-initial justify-center px-4 sm:px-5 py-3 sm:py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl sm:rounded-lg text-xs font-bold flex items-center gap-1.5 sm:gap-2 shadow-md cursor-pointer"
                   >
                     <X className="w-4 h-4" /> Tutup
                   </button>
                 </div>
               ) : (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
                   <button
                     type="button"
                     onClick={() => handleOpenDraftRab()}
-                    className="px-3 sm:px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    className="px-3.5 sm:px-4 py-3 sm:py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl sm:rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
                     title="Pratinjau Dokumen RAB resmi PLN (Read-Only) sebelum menyimpan data survey"
                   >
                     <Eye className="w-4 h-4 text-blue-600" />
@@ -3292,7 +3744,7 @@ export const SurveyView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleSaveSurvey}
-                    className="px-4 sm:px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 sm:gap-2 shadow-md cursor-pointer"
+                    className="flex-1 sm:flex-initial justify-center px-4 sm:px-5 py-3 sm:py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl sm:rounded-lg text-xs font-bold flex items-center gap-1.5 sm:gap-2 shadow-md cursor-pointer"
                   >
                     <Check className="w-4 h-4" />
                     <span className="hidden sm:inline">Simpan Survey Lapangan</span>
