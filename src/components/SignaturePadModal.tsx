@@ -12,6 +12,7 @@ interface SignaturePadModalProps {
   initialRole: string;
   initialSignature?: string;
   signerType: 'approver' | 'creator';
+  blankInitially?: boolean;
   onSave: (signatureDataUrl: string, name: string, role: string) => void;
 }
 
@@ -97,6 +98,7 @@ export const SignaturePadModal: React.FC<SignaturePadModalProps> = ({
   initialRole,
   initialSignature,
   signerType,
+  blankInitially = false,
   onSave,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -131,14 +133,14 @@ export const SignaturePadModal: React.FC<SignaturePadModalProps> = ({
           const img = new Image();
           img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           img.src = initialSignature;
-        } else if (signerType === 'creator') {
+        } else if (!blankInitially && signerType === 'creator') {
           drawDefaultHasianParaf(ctx, canvas.width, canvas.height);
-        } else {
+        } else if (!blankInitially) {
           drawDefaultAsmanParaf(ctx, canvas.width, canvas.height);
         }
       }, 50);
     }
-  }, [isOpen, initialSignature, signerType]);
+  }, [isOpen, initialSignature, signerType, blankInitially]);
 
   // Handlers canvas drawing
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {

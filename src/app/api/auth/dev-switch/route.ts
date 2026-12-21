@@ -4,9 +4,10 @@ import {
   buildSessionCookieOptions,
   ensureSeedUsersInDb,
   isDevAuthMode,
+  isLoopbackRequestUrl,
   SESSION_COOKIE_NAME,
   signSessionToken,
-  toPublicUser,
+  toPublicUserWithPermissions,
 } from '@/lib/auth';
 import type { Role } from '@/types';
 
@@ -15,7 +16,7 @@ import type { Role } from '@/types';
  * Di production selalu mengembalikan 403 Forbidden.
  */
 export async function POST(req: Request) {
-  if (!isDevAuthMode()) {
+  if (!isDevAuthMode() || !isLoopbackRequestUrl(req.url)) {
     return NextResponse.json(
       { success: false, message: 'Simulasi role dinonaktifkan pada mode production.' },
       { status: 403 }
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
     role: dbUser.role as Role,
   });
 
-  const res = NextResponse.json({ success: true, user: toPublicUser(dbUser) });
+  const res = NextResponse.json({ success: true, user: await toPublicUserWithPermissions(dbUser) });
   res.cookies.set(SESSION_COOKIE_NAME, token, buildSessionCookieOptions());
   return res;
 }

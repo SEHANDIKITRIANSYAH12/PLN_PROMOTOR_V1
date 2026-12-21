@@ -1,18 +1,11 @@
-export type Role =
-  | 'Super Admin'
-  | 'Admin Survey'
-  | 'Admin Daftung'
-  | 'Admin WO'
-  | 'Pengawas'
-  | 'Vendor'
-  | 'Admin Gudang'
-  | 'Approval';
+export type Role = string;
 
 export interface UserProfile {
   id: string;
   name: string;
   username: string;
   role: Role;
+  modulePermissions?: string[];
   vendorId?: string;       // Untuk role Vendor (e.g. 'v-1')
   vendorName?: string;     // e.g. 'PT. HILMAN PRIMA PERKASA'
   supervisorId?: string;   // Untuk role Pengawas (e.g. 'sup-1')
@@ -22,6 +15,7 @@ export interface UserProfile {
   phone?: string;
   email?: string;
   status: 'AKTIF' | 'NONAKTIF';
+  mustChangePass?: boolean;
 }
 
 export interface PoleData {

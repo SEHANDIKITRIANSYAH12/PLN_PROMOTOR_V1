@@ -11,7 +11,7 @@ const STORE_META = 'meta';
 
 const SESSION_META_KEY = 'cached_auth_session';
 const SESSION_FALLBACK_LS_KEY = 'promotor_pln_cached_session_v1';
-const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
+const SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000; // samakan dengan masa sesi server
 
 export interface StoredSliceRecord {
   key: string;
@@ -44,8 +44,21 @@ export interface OfflineSyncStats {
   isOnline: boolean;
   pendingMediaCount: number;
   dirtySliceCount: number;
+  conflictCount: number;
   isUploadingMedia: boolean;
 }
+
+export interface SyncConflictRecord {
+  id: string;
+  slice: string;
+  itemKeys: string[];
+  localPayload: unknown;
+  serverPayload: unknown;
+  message: string;
+  createdAt: number;
+}
+
+const SYNC_CONFLICT_PREFIX = 'sync_conflict_';
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -53,6 +66,7 @@ let currentStats: OfflineSyncStats = {
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   pendingMediaCount: 0,
   dirtySliceCount: 0,
+  conflictCount: 0,
   isUploadingMedia: false,
 };
 
@@ -144,15 +158,79 @@ export async function refreshOfflineCounts(): Promise<void> {
       req.onerror = () => resolve([]);
     });
 
+    const conflicts = await new Promise<SyncConflictRecord[]>((resolve) => {
+      const tx = db.transaction(STORE_META, 'readonly');
+      const req = tx.objectStore(STORE_META).getAll();
+      req.onsuccess = () => resolve(((req.result as Array<{ key: string; value?: SyncConflictRecord }>) || [])
+        .filter((row) => row.key.startsWith(SYNC_CONFLICT_PREFIX) && row.value)
+        .map((row) => row.value!));
+      req.onerror = () => resolve([]);
+    });
+
     const dirtyCount = allSlices.filter((s) => s.dirty).length;
     emitStats({
       isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
       pendingMediaCount: mediaCount,
       dirtySliceCount: dirtyCount,
+      conflictCount: conflicts.length,
     });
   } catch {
     // abaikan jika transaksi gagal
   }
+}
+
+export async function idbGetSyncConflicts(): Promise<SyncConflictRecord[]> {
+  const db = await openOfflineDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_META, 'readonly');
+      const req = tx.objectStore(STORE_META).getAll();
+      req.onsuccess = () => resolve(((req.result as Array<{ key: string; value?: SyncConflictRecord }>) || [])
+        .filter((row) => row.key.startsWith(SYNC_CONFLICT_PREFIX) && row.value)
+        .map((row) => row.value!));
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+export async function idbSaveSyncConflict(conflict: SyncConflictRecord): Promise<void> {
+  const db = await openOfflineDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_META, 'readwrite');
+      tx.objectStore(STORE_META).put({ key: `${SYNC_CONFLICT_PREFIX}${conflict.id}`, value: conflict });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  void refreshOfflineCounts();
+}
+
+export async function idbDeleteSyncConflict(id: string): Promise<void> {
+  const db = await openOfflineDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_META, 'readwrite');
+      tx.objectStore(STORE_META).delete(`${SYNC_CONFLICT_PREFIX}${id}`);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  void refreshOfflineCounts();
+}
+
+export async function idbClearSyncConflicts(): Promise<void> {
+  const conflicts = await idbGetSyncConflicts();
+  await Promise.all(conflicts.map((conflict) => idbDeleteSyncConflict(conflict.id)));
 }
 
 // ============================================================================

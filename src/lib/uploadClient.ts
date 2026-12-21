@@ -56,14 +56,15 @@ async function storeOfflineFallbackMedia(
 /**
  * Kompres foto dari HP/kamera di browser sebelum diunggah ke server VPS:
  * - Resize proporsional maksimal 1400px (sisi terpanjang)
- * - Output JPEG kualitas 0.78 (~100-250 KB dari foto asli 3-8 MB)
+ * - Turunkan kualitas bertahap bila hasil masih di atas target 400 KB
  */
 export async function compressImageFile(
   file: File,
-  opts?: { maxDimension?: number; quality?: number }
+  opts?: { maxDimension?: number; quality?: number; targetBytes?: number }
 ): Promise<{ blob: Blob; filename: string }> {
   const maxDim = opts?.maxDimension ?? 1400;
   const quality = opts?.quality ?? 0.78;
+  const targetBytes = opts?.targetBytes ?? 400 * 1024;
 
   // Pertahankan PNG/WebP bila ukurannya sudah kecil (< 180 KB)
   if ((file.type === 'image/png' || file.type === 'image/webp') && file.size <= 180 * 1024) {
@@ -99,10 +100,20 @@ export async function compressImageFile(
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
-    const compressed = await new Promise<Blob | null>((resolve) =>
+    let compressed = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((b) => resolve(b), 'image/jpeg', quality)
     );
     if (!compressed) return { blob: file, filename: file.name };
+
+    // Kebanyakan foto langsung menjadi ratusan KB. Foto bertekstur tinggi
+    // dikompres bertahap agar tetap jelas tanpa menyimpan file multi-MB.
+    for (const nextQuality of [0.68, 0.58, 0.5]) {
+      if (compressed.size <= targetBytes) break;
+      const next = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', nextQuality)
+      );
+      if (next) compressed = next;
+    }
 
     const baseName = file.name.replace(/\.[^/.]+$/, '') || 'photo';
     return { blob: compressed, filename: `${baseName}.jpg` };
@@ -160,23 +171,27 @@ export async function uploadImageToServer(
 }
 
 /**
- * Mengunggah hasil tanda tangan canvas ke VPS (/api/upload?category=signatures),
- * dengan fallback antrean IndexedDB saat offline.
+ * Mengubah tanda tangan menjadi WebP transparan ukuran kecil sebelum diunggah,
+ * dengan fallback PNG jika browser tidak mendukung WebP dan antrean IndexedDB saat offline.
  */
 export async function uploadSignatureCanvas(canvas: HTMLCanvasElement): Promise<string> {
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob((b) => resolve(b), 'image/png')
+  const webpBlob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/webp', 0.82)
   );
+  const blob = webpBlob?.type === 'image/webp'
+    ? webpBlob
+    : await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
   if (!blob) return canvas.toDataURL('image/png');
 
-  const filename = `ttd-${Date.now()}.png`;
+  const extension = blob.type === 'image/webp' ? 'webp' : 'png';
+  const filename = `ttd-${Date.now()}.${extension}`;
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return storeOfflineFallbackMedia(blob, 'signatures', filename);
   }
 
   try {
     const formData = new FormData();
-    formData.append('file', new File([blob], filename, { type: 'image/png' }));
+    formData.append('file', new File([blob], filename, { type: blob.type }));
     formData.append('category', 'signatures');
 
     const res = await fetch('/api/upload', { method: 'POST', body: formData });

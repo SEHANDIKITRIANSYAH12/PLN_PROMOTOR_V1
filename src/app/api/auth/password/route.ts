@@ -18,15 +18,15 @@ export async function POST(req: Request) {
   const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
   const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
 
-  if (!currentPassword || newPassword.length < 6) {
+  if ((!currentPassword && !sessionUser.mustChangePass) || newPassword.length < 12) {
     return NextResponse.json(
-      { success: false, message: 'Password lama wajib diisi dan password baru minimal 6 karakter.' },
+      { success: false, message: 'Password baru minimal 12 karakter; password lama wajib diisi kecuali untuk akun bootstrap.' },
       { status: 400 }
     );
   }
 
   const dbUser = await prisma.user.findUnique({ where: { id: sessionUser.id } });
-  if (!dbUser || !verifyPassword(currentPassword, dbUser.passwordHash)) {
+  if (!dbUser || (!sessionUser.mustChangePass && !verifyPassword(currentPassword, dbUser.passwordHash))) {
     return NextResponse.json({ success: false, message: 'Password lama tidak sesuai.' }, { status: 400 });
   }
 
@@ -35,5 +35,5 @@ export async function POST(req: Request) {
     data: { passwordHash: hashPassword(newPassword), mustChangePass: false },
   });
 
-  return NextResponse.json({ success: true, message: 'Password berhasil diperbarui.' });
+  return NextResponse.json({ success: true, message: 'Password berhasil diperbarui.', user: { ...sessionUser, mustChangePass: false } });
 }

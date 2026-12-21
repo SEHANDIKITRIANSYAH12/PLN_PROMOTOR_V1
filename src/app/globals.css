@@ -12,6 +12,20 @@ body {
   letter-spacing: -0.01em;
 }
 
+/* Interaksi keyboard konsisten di seluruh modul. */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid rgb(59 130 246 / 55%);
+  outline-offset: 2px;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
 /* Glassmorphism & Soft Shadows */
 .card-modern {
   background: #ffffff;
@@ -166,10 +180,30 @@ table.no-col-border td {
     font-size: 16px !important;
   }
 
+  /* Target sentuh yang cukup besar untuk layar lapangan; berlaku untuk semua modul. */
+  button {
+    min-height: 2.75rem;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select {
+    min-height: 2.75rem;
+  }
+
   .overflow-x-auto {
     -webkit-overflow-scrolling: touch;
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 
 

@@ -802,7 +802,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       }
     }));
   },
-  users: SEED_USERS,
+  users: SEED_USERS.filter((user) => user.role === 'Super Admin'),
   setUsers: (users) => set({ users }),
   currentUser: SEED_USERS[0],
   currentRole: 'Super Admin',
@@ -810,7 +810,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     set((state) => ({
       currentUser: user,
       currentRole: user.role,
-      currentPage: canAccessPage(user.role, state.currentPage) ? state.currentPage : 'dashboard',
+      currentPage: canAccessPage(user.role, state.currentPage, user.modulePermissions) ? state.currentPage : 'dashboard',
     })),
   setCurrentRole: (role) => {
     const match = get().users.find((u) => u.role === role) || {
@@ -1326,8 +1326,8 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
           approverRole: customParams?.signatures?.approverRole || 'ASMAN KONSTRUKSI',
           approverSignature: customParams?.signatures?.approverSignature,
-          creatorName: customParams?.signatures?.creatorName || 'HASIAN EFRAVODITUS SITORUS',
-          creatorRole: customParams?.signatures?.creatorRole || 'TC LOLA KONS',
+          creatorName: customParams?.signatures?.creatorName ?? '',
+          creatorRole: customParams?.signatures?.creatorRole ?? '',
           creatorSignature: customParams?.signatures?.creatorSignature,
           catatan: customParams?.signatures?.catatan,
           surveyId: matchedSurvey?.id || daftungId,
@@ -1373,8 +1373,8 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
           approverRole: customParams?.signatures?.approverRole || 'ASMAN KONSTRUKSI',
           approverSignature: customParams?.signatures?.approverSignature,
-          creatorName: customParams?.signatures?.creatorName || 'HASIAN EFRAVODITUS SITORUS',
-          creatorRole: customParams?.signatures?.creatorRole || 'TC LOLA KONS',
+          creatorName: customParams?.signatures?.creatorName ?? '',
+          creatorRole: customParams?.signatures?.creatorRole ?? '',
           creatorSignature: customParams?.signatures?.creatorSignature,
           catatan: customParams?.signatures?.catatan,
           surveyId: matchedSurvey?.id || daftungId,
@@ -1425,8 +1425,8 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
           approverRole: customParams?.signatures?.approverRole || 'ASMAN KONSTRUKSI',
           approverSignature: customParams?.signatures?.approverSignature,
-          creatorName: customParams?.signatures?.creatorName || 'HASIAN EFRAVODITUS SITORUS',
-          creatorRole: customParams?.signatures?.creatorRole || 'TC LOLA KONS',
+          creatorName: customParams?.signatures?.creatorName ?? '',
+          creatorRole: customParams?.signatures?.creatorRole ?? '',
           creatorSignature: customParams?.signatures?.creatorSignature,
           catatan: customParams?.signatures?.catatan,
           surveyId: matchedSurvey?.id || daftungId,

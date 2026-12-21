@@ -25,7 +25,7 @@ import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton'
 import { Pagination } from '@/components/Pagination';
 
 export const PersetujuanWoView: React.FC = () => {
-  const { workOrders, approveWorkOrder, rejectWorkOrder, setCurrentPage, currentRole } = usePromotorStore();
+  const { workOrders, approveWorkOrder, rejectWorkOrder, setCurrentPage, currentRole, currentUser } = usePromotorStore();
   const canApproveWo = currentRole === 'Super Admin' || currentRole === 'Approval';
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedWoForRab, setSelectedWoForRab] = useState<WorkOrderRecord | null>(null);
@@ -36,8 +36,6 @@ export const PersetujuanWoView: React.FC = () => {
   
   // State Approval dengan Tanda Tangan Digital
   const [approvingWo, setApprovingWo] = useState<WorkOrderRecord | null>(null);
-  const [approverNameInput, setApproverNameInput] = useState('WEGIG DIDIK KURNIAWAN');
-  const [approverRoleInput, setApproverRoleInput] = useState('ASMAN KONSTRUKSI');
   const [approverCatatanInput, setApproverCatatanInput] = useState('Disetujui untuk pelaksanaan konstruksi fisik sesuai KHS & RAB.');
   const [signatureData, setSignatureData] = useState<string | null>(null);
   const [isSignPadOpen, setIsSignPadOpen] = useState(false);
@@ -87,8 +85,6 @@ export const PersetujuanWoView: React.FC = () => {
 
   const handleOpenApproveModal = (wo: WorkOrderRecord) => {
     setApprovingWo(wo);
-    setApproverNameInput(wo.approverName || 'WEGIG DIDIK KURNIAWAN');
-    setApproverRoleInput(wo.approverRole || 'ASMAN KONSTRUKSI');
     setApproverCatatanInput(wo.catatan || 'Disetujui untuk pelaksanaan konstruksi fisik sesuai KHS & RAB.');
     setSignatureData(wo.approverSignature || null);
   };
@@ -97,8 +93,8 @@ export const PersetujuanWoView: React.FC = () => {
     e.preventDefault();
     if (!approvingWo) return;
 
-    if (!approverNameInput.trim()) {
-      alert('Nama Penanggung Jawab / Asman harus diisi.');
+    if (!currentUser?.name?.trim()) {
+      alert('Nama approver dari sesi login tidak tersedia. Silakan login ulang.');
       return;
     }
 
@@ -108,8 +104,8 @@ export const PersetujuanWoView: React.FC = () => {
     }
 
     const disetujui = approveWorkOrder(approvingWo.id, {
-      name: approverNameInput.trim(),
-      role: approverRoleInput.trim(),
+      name: currentUser.name,
+      role: currentUser.unit?.trim() || currentUser.role,
       signature: signatureData || undefined,
       catatan: approverCatatanInput.trim(),
     });
@@ -512,8 +508,8 @@ export const PersetujuanWoView: React.FC = () => {
                 <input
                   type="text"
                   required
-                  value={approverNameInput}
-                  onChange={(e) => setApproverNameInput(e.target.value)}
+                  value={currentUser?.name || ''}
+                  readOnly
                   placeholder="Contoh: WEGIG DIDIK KURNIAWAN"
                   className="w-full text-xs p-2.5 border border-slate-200 rounded-lg bg-white font-bold text-slate-900 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
                 />
@@ -526,8 +522,8 @@ export const PersetujuanWoView: React.FC = () => {
                 <input
                   type="text"
                   required
-                  value={approverRoleInput}
-                  onChange={(e) => setApproverRoleInput(e.target.value)}
+                  value={currentUser?.unit?.trim() || currentUser?.role || ''}
+                  readOnly
                   placeholder="Contoh: ASMAN KONSTRUKSI"
                   className="w-full text-xs p-2.5 border border-slate-200 rounded-lg bg-white font-semibold text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
                 />
@@ -612,14 +608,12 @@ export const PersetujuanWoView: React.FC = () => {
           isOpen={true}
           onClose={() => setIsSignPadOpen(false)}
           title="Tanda Tangan Digital Asman Konstruksi"
-          initialName={approverNameInput}
-          initialRole={approverRoleInput}
+          initialName={currentUser?.name || ''}
+          initialRole={currentUser?.unit?.trim() || currentUser?.role || ''}
           initialSignature={signatureData || undefined}
           signerType="approver"
-          onSave={(dataUrl, savedName, savedRole) => {
+          onSave={(dataUrl) => {
             setSignatureData(dataUrl);
-            setApproverNameInput(savedName);
-            setApproverRoleInput(savedRole);
             setIsSignPadOpen(false);
           }}
         />

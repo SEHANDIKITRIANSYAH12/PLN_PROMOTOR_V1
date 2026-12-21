@@ -4,8 +4,11 @@ import type { AuditRecord } from '@/types';
 import {
   idbClearAllOfflineMedia,
   idbClearAllSlices,
+  idbClearSyncConflicts,
+  idbSaveSyncConflict,
   idbGetAllSlices,
   idbSaveSlice,
+  getOfflineSyncStats,
   refreshOfflineCounts,
 } from './offlineDb';
 import { flushOfflineMediaQueue } from './uploadClient';
@@ -73,6 +76,7 @@ const pendingTouchedKeys = new Map<SyncedKey, Set<string>>();
 const pendingDeletedKeys = new Map<SyncedKey, Set<string>>();
 let pendingAppendAudits: AuditRecord[] = [];
 let pendingAuditReplaceAll = false;
+let approvalBatchInFlight: Promise<void> | null = null;
 
 export type SyncStatus = 'off' | 'hydrating' | 'live' | 'unavailable';
 let status: SyncStatus = 'off';
@@ -106,6 +110,26 @@ function getItemKey(slice: SyncedKey, item: unknown): string {
   const obj = item as Record<string, unknown>;
   if (slice === 'stocks') return typeof obj.code === 'string' ? obj.code : '';
   return typeof obj.id === 'string' ? obj.id : '';
+}
+
+function buildConflictSnapshot(slice: SyncedKey, localPayload: unknown, serverPayload: unknown, keys: string[]) {
+  if (MAP_KEYS.has(slice) && localPayload && serverPayload && typeof localPayload === 'object' && typeof serverPayload === 'object') {
+    const localMap = localPayload as Record<string, unknown>;
+    const serverMap = serverPayload as Record<string, unknown>;
+    return {
+      localPayload: Object.fromEntries(keys.map((key) => [key, localMap[key] ?? null])),
+      serverPayload: Object.fromEntries(keys.map((key) => [key, serverMap[key] ?? null])),
+    };
+  }
+  if (Array.isArray(localPayload) && Array.isArray(serverPayload) && keys.length > 0) {
+    const localMap = new Map(localPayload.map((row) => [getItemKey(slice, row), row]));
+    const serverMap = new Map(serverPayload.map((row) => [getItemKey(slice, row), row]));
+    return {
+      localPayload: Object.fromEntries(keys.map((key) => [key, localMap.get(key) ?? null])),
+      serverPayload: Object.fromEntries(keys.map((key) => [key, serverMap.get(key) ?? null])),
+    };
+  }
+  return { localPayload, serverPayload };
 }
 
 function ensureSet(map: Map<SyncedKey, Set<string>>, key: SyncedKey): Set<string> {
@@ -378,12 +402,21 @@ export async function flushSlice(key: SyncedKey, opts?: { isUnload?: boolean }) 
       };
 
       if (res.status === 409 && json.conflict && json.latestData !== undefined) {
+        const snapshot = buildConflictSnapshot(key, payload, json.latestData, [...new Set([...touchedKeys, ...deletedKeys])]);
+        await idbSaveSyncConflict({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          slice: key,
+          itemKeys: [...new Set([...touchedKeys, ...deletedKeys])],
+          ...snapshot,
+          message: json.message || 'Perubahan lokal berbenturan dengan data terbaru di server.',
+          createdAt: Date.now(),
+        });
         applyRemotePatch(
           { [key]: json.latestData } as Partial<StoreState>,
           typeof json.latestVersion === 'number' ? { [key]: json.latestVersion } : undefined
         );
         try {
-          usePromotorStore.getState().showToast(`⚠️ ${json.message || 'Data disinkronkan ke versi terbaru.'}`);
+          usePromotorStore.getState().showToast(`⚠️ Konflik ${key} ditemukan. Data server dimuat dan salinan lokal disimpan untuk ditinjau.`);
         } catch {
           // abaikan
         }
@@ -423,6 +456,13 @@ export async function flushSlice(key: SyncedKey, opts?: { isUnload?: boolean }) 
           deletedKeys.forEach((k) => dSet.add(k));
         }
         persistSliceLocally(key, payload, true);
+        if (res.status >= 400 && res.status < 500) {
+          try {
+            usePromotorStore.getState().showToast(`⚠️ Perubahan ${key} belum diterima server: ${json.message || 'periksa kembali alur dan hak akses.'}`);
+          } catch {
+            // abaikan
+          }
+        }
         logOnce(`Sinkronisasi database gagal pada slice ${key} (HTTP ${res.status}) ${json.message || ''}`.trim());
         return;
       }
@@ -467,6 +507,113 @@ export async function flushSlice(key: SyncedKey, opts?: { isUnload?: boolean }) 
   }
 }
 
+/** Simpan keputusan Asman dan perubahan Daftung terkait dalam satu transaksi server. */
+export async function flushApprovalDecisionBatch() {
+  if (approvalBatchInFlight) return approvalBatchInFlight;
+  const workOrdersInFlight = inFlightFlush.get('workOrders');
+  const daftungsInFlight = inFlightFlush.get('daftungs');
+  if (workOrdersInFlight || daftungsInFlight) {
+    await Promise.all([workOrdersInFlight, daftungsInFlight].filter(Boolean));
+  }
+
+  const run = async () => {
+    const keys: SyncedKey[] = ['workOrders', 'daftungs'];
+    const revisions = Object.fromEntries(keys.map((key) => [key, sliceRevision.get(key) ?? 0]));
+    const payloads = Object.fromEntries(keys.map((key) => [key, usePromotorStore.getState()[key]]));
+    const touched = Object.fromEntries(keys.map((key) => [key, Array.from(pendingTouchedKeys.get(key) ?? [])]));
+    const deleted = Object.fromEntries(keys.map((key) => [key, Array.from(pendingDeletedKeys.get(key) ?? [])]));
+    keys.forEach((key) => { pendingTouchedKeys.delete(key); pendingDeletedKeys.delete(key); });
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      keys.forEach((key) => persistSliceLocally(key, payloads[key], true));
+      setStatus('unavailable');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/state/sync/approval-decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workOrders: payloads.workOrders,
+          daftungs: payloads.daftungs,
+          baseVersions: { workOrders: serverVersions.workOrders, daftungs: serverVersions.daftungs },
+          touchedKeys: { workOrders: touched.workOrders, daftungs: touched.daftungs },
+          deletedKeys: { workOrders: deleted.workOrders, daftungs: deleted.daftungs },
+        }),
+      });
+      const json = await res.json().catch(() => ({})) as {
+        success?: boolean;
+        message?: string;
+        conflict?: boolean;
+        data?: Partial<StoreState>;
+        latestData?: Partial<StoreState>;
+        versions?: Record<string, number>;
+        latestVersions?: Record<string, number>;
+      };
+
+      if (res.status === 409 && json.conflict && json.latestData) {
+        for (const key of keys) {
+          const serverPayload = json.latestData[key];
+          if (serverPayload === undefined) continue;
+          const changedKeys = [...new Set([...(touched[key] || []), ...(deleted[key] || [])])];
+          const snapshot = buildConflictSnapshot(key, payloads[key], serverPayload, changedKeys);
+          await idbSaveSyncConflict({
+            id: `${Date.now()}_${key}_${Math.random().toString(36).slice(2, 7)}`,
+            slice: key,
+            itemKeys: changedKeys,
+            ...snapshot,
+            message: json.message || 'Perubahan Approval dan Daftung berbenturan dengan data terbaru.',
+            createdAt: Date.now(),
+          });
+        }
+        applyRemotePatch(json.latestData, json.latestVersions);
+        usePromotorStore.getState().showToast('⚠️ Keputusan tidak disimpan karena WO atau Daftung berubah. Salinan lokal kedua slice disimpan untuk ditinjau.');
+        return;
+      }
+
+      if (!res.ok || !json.success || !json.data || !json.versions) {
+        for (const key of keys) {
+          const touchedSet = ensureSet(pendingTouchedKeys, key);
+          (touched[key] || []).forEach((id) => touchedSet.add(id));
+          const deletedSet = ensureSet(pendingDeletedKeys, key);
+          (deleted[key] || []).forEach((id) => deletedSet.add(id));
+          persistSliceLocally(key, payloads[key], true);
+        }
+        if (res.status >= 400 && res.status < 500) {
+          usePromotorStore.getState().showToast(`⚠️ Keputusan belum disimpan: ${json.message || 'periksa kembali data persetujuan.'}`);
+        }
+        return;
+      }
+
+      for (const key of keys) {
+        const version = json.versions[key];
+        if (typeof version === 'number') serverVersions[key] = version;
+      }
+      const unchanged = keys.every((key) => (sliceRevision.get(key) ?? 0) === revisions[key]);
+      if (unchanged) applyRemotePatch(json.data, json.versions);
+      setStatus('live');
+    } catch (error) {
+      for (const key of keys) {
+        const touchedSet = ensureSet(pendingTouchedKeys, key);
+        (touched[key] || []).forEach((id) => touchedSet.add(id));
+        const deletedSet = ensureSet(pendingDeletedKeys, key);
+        (deleted[key] || []).forEach((id) => deletedSet.add(id));
+        persistSliceLocally(key, payloads[key], true);
+      }
+      setStatus('unavailable');
+      logOnce(`Sinkronisasi batch Approval gagal: ${String(error)}`);
+    }
+  };
+
+  approvalBatchInFlight = run();
+  try {
+    await approvalBatchInFlight;
+  } finally {
+    approvalBatchInFlight = null;
+  }
+}
+
 function queueSlice(key: SyncedKey) {
   sliceRevision.set(key, (sliceRevision.get(key) ?? 0) + 1);
   persistSliceLocally(key, usePromotorStore.getState()[key], true);
@@ -482,13 +629,44 @@ function queueSlice(key: SyncedKey) {
   );
 }
 
+function queueApprovalDecisionBatch() {
+  const keys: SyncedKey[] = ['workOrders', 'daftungs'];
+  for (const key of keys) {
+    sliceRevision.set(key, (sliceRevision.get(key) ?? 0) + 1);
+    persistSliceLocally(key, usePromotorStore.getState()[key], true);
+    const existing = timers.get(key);
+    if (existing) clearTimeout(existing);
+  }
+  const timer = setTimeout(() => {
+    keys.forEach((key) => timers.delete(key));
+    void flushApprovalDecisionBatch();
+  }, DEBOUNCE_MS);
+  keys.forEach((key) => timers.set(key, timer));
+}
+
+async function flushDirtySlices(keys: SyncedKey[]) {
+  const uniqueKeys = [...new Set(keys)];
+  const batchApproval = usePromotorStore.getState().currentRole === 'Approval' &&
+    uniqueKeys.some((key) => key === 'workOrders' || key === 'daftungs');
+  if (batchApproval) {
+    await flushApprovalDecisionBatch();
+    await Promise.all(uniqueKeys.filter((key) => key !== 'workOrders' && key !== 'daftungs').map((key) => flushSlice(key)));
+    return;
+  }
+  await Promise.all(uniqueKeys.map((key) => flushSlice(key)));
+}
+
 /** Tulis segera semua slice yang masih mengantre (dipanggil saat refresh / unload). */
 export function flushPendingNow(isUnload = false) {
-  for (const [key, t] of timers) {
-    clearTimeout(t);
-    void flushSlice(key, { isUnload });
-  }
+  const keys = [...timers.keys()];
+  for (const t of timers.values()) clearTimeout(t);
   timers.clear();
+  if (usePromotorStore.getState().currentRole === 'Approval' && keys.some((key) => key === 'workOrders' || key === 'daftungs')) {
+    void flushApprovalDecisionBatch();
+    void Promise.all(keys.filter((key) => key !== 'workOrders' && key !== 'daftungs').map((key) => flushSlice(key, { isUnload })));
+  } else {
+    keys.forEach((key) => void flushSlice(key, { isUnload }));
+  }
 }
 
 /** Flush semua antrean (termasuk slice dirty saat offline) dan tunggu selesai. */
@@ -503,7 +681,7 @@ export async function flushPendingAndWait() {
     ...SYNCED_KEYS.filter((k) => isDirty(k)),
   ]);
   await Promise.allSettled([
-    ...Array.from(keysToFlush).map((k) => flushSlice(k)),
+    flushDirtySlices([...keysToFlush]),
     ...Array.from(inFlightFlush.values()),
   ]);
 }
@@ -517,11 +695,12 @@ export async function clearLocalSyncCache() {
         localStorage.removeItem(`${STORAGE_PREFIX}${key}`);
         localStorage.removeItem(`${DIRTY_PREFIX}${key}`);
       }
+      localStorage.removeItem('promotor_pln_sync_owner_v1');
     } catch {
       // abaikan
     }
   }
-  await Promise.allSettled([idbClearAllSlices(), idbClearAllOfflineMedia()]);
+  await Promise.allSettled([idbClearAllSlices(), idbClearAllOfflineMedia(), idbClearSyncConflicts()]);
 }
 
 /** Unggah antrean foto offline, flush seluruh perubahan lokal, lalu tarik state terbaru dari PostgreSQL. */
@@ -543,7 +722,7 @@ export async function syncNowAndReload(): Promise<boolean> {
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
   const allDirty = SYNCED_KEYS.filter((k) => isDirty(k));
-  await Promise.all(allDirty.map((k) => flushSlice(k)));
+  await flushDirtySlices(allDirty);
 
   // 4. Tarik state terbaru dari PostgreSQL (kecuali jika masih ada slice yang gagal ter-flush)
   try {
@@ -564,7 +743,8 @@ export async function syncNowAndReload(): Promise<boolean> {
     applyRemotePatch(patch, json.versions);
     setStatus('live');
     await refreshOfflineCounts();
-    return true;
+    const hasPendingSlices = SYNCED_KEYS.some((key) => isDirty(key));
+    return !hasPendingSlices && getOfflineSyncStats().conflictCount === 0;
   } catch {
     return false;
   }
@@ -581,7 +761,7 @@ async function handleNetworkReconnected() {
 
     const allDirty = SYNCED_KEYS.filter((k) => isDirty(k));
     if (allDirty.length > 0) {
-      await Promise.allSettled(allDirty.map((k) => flushSlice(k)));
+      await flushDirtySlices(allDirty);
     }
 
     await pollRemoteUpdates();
@@ -745,11 +925,14 @@ export async function startDbSync() {
   // Write-through otomatis dengan pelacakan delta per record
   unsubscribeStore = usePromotorStore.subscribe((state, prev) => {
     if (applyingRemote) return;
-    for (const key of SYNCED_KEYS) {
-      if (state[key] !== prev[key]) {
-        recordDelta(key, state[key], prev[key]);
-        queueSlice(key);
-      }
+    const changed = SYNCED_KEYS.filter((key) => state[key] !== prev[key]);
+    const hasApprovalDecision = state.currentRole === 'Approval' && changed.some((key) => key === 'workOrders' || key === 'daftungs');
+    for (const key of changed) recordDelta(key, state[key], prev[key]);
+    if (hasApprovalDecision) {
+      queueApprovalDecisionBatch();
+      changed.filter((key) => key !== 'workOrders' && key !== 'daftungs').forEach(queueSlice);
+    } else {
+      changed.forEach(queueSlice);
     }
   });
 
@@ -825,8 +1008,8 @@ export async function startDbSync() {
       }
       if (remote[key] !== undefined) {
         if ((key === 'penyulangs' || key === 'ulps') && Array.isArray(remote[key]) && remote[key].length === 0) {
-          const role = usePromotorStore.getState().currentRole;
-          if (canRoleWriteSlice(role, key)) {
+          const currentUser = usePromotorStore.getState().currentUser;
+          if (canRoleWriteSlice(currentUser?.role || usePromotorStore.getState().currentRole, key, currentUser?.modulePermissions)) {
             dirtyKeys.push(key);
             continue;
           }
@@ -839,7 +1022,12 @@ export async function startDbSync() {
     usePromotorStore.setState(patch);
     applyingRemote = false;
     setStatus('live');
-    dirtyKeys.forEach((k) => void flushSlice(k));
+    if (usePromotorStore.getState().currentRole === 'Approval' && dirtyKeys.some((key) => key === 'workOrders' || key === 'daftungs')) {
+      void flushApprovalDecisionBatch();
+      dirtyKeys.filter((key) => key !== 'workOrders' && key !== 'daftungs').forEach((key) => void flushSlice(key));
+    } else {
+      dirtyKeys.forEach((k) => void flushSlice(k));
+    }
   }
 
   // 3. Jalankan auto-refresh polling ringan antar perangkat

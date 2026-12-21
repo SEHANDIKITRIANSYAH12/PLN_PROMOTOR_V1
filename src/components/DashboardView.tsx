@@ -22,7 +22,7 @@ export const DashboardView: React.FC = () => {
   const visibleWorkOrders = filterWorkOrdersForUser(workOrders, currentUser);
 
   const navigateIfAllowed = (page: Parameters<typeof canAccessPage>[1]) => {
-    if (canAccessPage(currentUser?.role, page)) {
+    if (canAccessPage(currentUser?.role, page, currentUser?.modulePermissions)) {
       setCurrentPage(page);
     }
   };
@@ -116,13 +116,15 @@ export const DashboardView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => navigateIfAllowed('survey')}
-          className="px-4 py-2.5 bg-[#0066cc] hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 self-start sm:self-auto shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Buat Survey Baru</span>
-        </button>
+        {canAccessPage(currentUser?.role, 'survey', currentUser?.modulePermissions) && (
+          <button
+            onClick={() => navigateIfAllowed('survey')}
+            className="min-h-11 px-4 py-2.5 bg-[#0066cc] hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 self-start sm:self-auto shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+          >
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>Buat Survey Baru</span>
+          </button>
+        )}
       </div>
 
       {/* 4 Operational KPI Cards */}
@@ -336,9 +338,10 @@ export const DashboardView: React.FC = () => {
             </div>
 
             <div className="space-y-2.5">
-              <div
+              {canAccessPage(currentUser?.role, 'pradaftung', currentUser?.modulePermissions) && <button
                 onClick={() => navigateIfAllowed('pradaftung')}
-                className="p-3 bg-amber-50/70 hover:bg-amber-50 border border-amber-200/80 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition"
+                className="w-full min-h-14 text-left p-3 bg-amber-50/70 hover:bg-amber-50 border border-amber-200/80 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                type="button"
               >
                 <div className="flex items-center gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
@@ -348,11 +351,12 @@ export const DashboardView: React.FC = () => {
                   </div>
                 </div>
                 <ArrowRight className="w-4 h-4 text-amber-700 shrink-0" />
-              </div>
+              </button>}
 
-              <div
+              {canAccessPage(currentUser?.role, 'persetujuan-wo', currentUser?.modulePermissions) && <button
                 onClick={() => navigateIfAllowed('persetujuan-wo')}
-                className="p-3 bg-blue-50/70 hover:bg-blue-50 border border-blue-200/80 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition"
+                className="w-full min-h-14 text-left p-3 bg-blue-50/70 hover:bg-blue-50 border border-blue-200/80 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                type="button"
               >
                 <div className="flex items-center gap-2.5">
                   <Clock className="w-4 h-4 text-blue-600 shrink-0" />
@@ -362,11 +366,12 @@ export const DashboardView: React.FC = () => {
                   </div>
                 </div>
                 <ArrowRight className="w-4 h-4 text-blue-700 shrink-0" />
-              </div>
+              </button>}
 
-              <div
+              {canAccessPage(currentUser?.role, 'stok-gudang', currentUser?.modulePermissions) && <button
                 onClick={() => navigateIfAllowed('stok-gudang')}
-                className="p-3 bg-rose-50/70 hover:bg-rose-50 border border-rose-200/80 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition"
+                className="w-full min-h-14 text-left p-3 bg-rose-50/70 hover:bg-rose-50 border border-rose-200/80 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                type="button"
               >
                 <div className="flex items-center gap-2.5">
                   <Warehouse className="w-4 h-4 text-rose-600 shrink-0" />
@@ -376,17 +381,23 @@ export const DashboardView: React.FC = () => {
                   </div>
                 </div>
                 <ArrowRight className="w-4 h-4 text-rose-700 shrink-0" />
-              </div>
+              </button>}
+              {!canAccessPage(currentUser?.role, 'pradaftung', currentUser?.modulePermissions) && !canAccessPage(currentUser?.role, 'persetujuan-wo', currentUser?.modulePermissions) && !canAccessPage(currentUser?.role, 'stok-gudang', currentUser?.modulePermissions) && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+                  <div className="font-bold text-slate-800">Antrean umum tidak ditampilkan di sini</div>
+                  <p className="mt-1 leading-relaxed">Buka menu kerja yang tersedia untuk melihat tugas sesuai penugasan Anda.</p>
+                </div>
+              )}
             </div>
           </div>
 
-          <button
+          {canAccessPage(currentUser?.role, 'daftung', currentUser?.modulePermissions) && <button
             onClick={() => navigateIfAllowed('daftung')}
-            className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            className="w-full min-h-11 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
           >
             <span>Kelola Daftung &amp; Terbitkan WO</span>
             <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          </button>}
         </div>
       </div>
     </div>

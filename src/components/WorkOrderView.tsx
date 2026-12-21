@@ -39,8 +39,6 @@ import { getSurveyPackages, calculateRabFromSurvey, calculateTiangRabFromSurvey 
 import { WoMaterialItem, WoJasaItem } from '@/types';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
 
-const DEFAULT_HASIAN_PARAF = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMTIwIiB3aWR0aD0iMjAwIiBoZWlnaHQ9IjEyMCI+PHBhdGggZD0iTSA0MCw3MCBDIDUwLDUwIDcwLDI1IDc4LDEyIEMgODIsNSA3NSw4IDcwLDIyIEMgNjIsNDggNTUsODAgNDgsMTEyIE0gNTIsNzIgQyA2MCw0OCA3Miw0MCA4Miw0MiBDIDkwLDQ0IDg4LDYyIDg5LDc2IEMgOTIsMjggMTAyLDIwIDEwOCwzMCBDIDExMiwzOCAxMTAsNjggMTEyLDgwIEMgMTE2LDQ4IDEyNiw0NSAxMzIsNTYgQyAxMzYsNjYgMTM4LDgyIDE0NCwxMDIgTSA2Miw1OCBMIDEzMCw1NiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAzMzY2IiBzdHJva2Utd2lkdGg9IjIuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9zdmc+';
-
 const parseSupervisor = (s?: string) => {
   if (!s || s === '—' || s === '-') return { name: '—', role: '' };
   const parts = s.split('(');
@@ -269,10 +267,16 @@ export const WorkOrderView: React.FC = () => {
   };
 
   // State Pembuat WO (Admin WO / Penanggung Jawab Konsep)
-  const [creatorName, setCreatorName] = useState('HASIAN EFRAVODITUS SITORUS');
-  const [creatorRole, setCreatorRole] = useState('TC LOLA KONS');
-  const [creatorSig, setCreatorSig] = useState<string>(DEFAULT_HASIAN_PARAF);
+  const [creatorName, setCreatorName] = useState('');
+  const [creatorRole, setCreatorRole] = useState('');
+  const [creatorSig, setCreatorSig] = useState<string>('');
   const [isCreatorSignPadOpen, setIsCreatorSignPadOpen] = useState(false);
+
+  const resetCreatorIdentity = () => {
+    setCreatorName('');
+    setCreatorRole('');
+    setCreatorSig('');
+  };
 
   // Helper perubahan kandidat di Modal Apply WO
   const handleCandidateChange = (candidateId: string) => {
@@ -353,6 +357,7 @@ export const WorkOrderView: React.FC = () => {
 
   // Buka Modal Apply WO
   const handleOpenApplyModal = (preselectedDfId?: string) => {
+    resetCreatorIdentity();
     // Cari kandidat yang belum pernah terbit WO, atau yang perlu revisi
     const candidateWithoutWo = allApplyCandidates.find((c) => {
       const hasWo = workOrders.some(
@@ -392,6 +397,7 @@ export const WorkOrderView: React.FC = () => {
     if (wo.daftungId) {
       handleOpenApplyModal(wo.daftungId);
     } else {
+      resetCreatorIdentity();
       setIsApplyModalOpen(true);
     }
   };
@@ -1410,16 +1416,10 @@ export const WorkOrderView: React.FC = () => {
                           <Lock className="w-3 h-3 text-amber-600" /> Sesuai Kontrak
                         </span>
                       </div>
-                      <div className="relative">
-                        <ShieldCheck className="w-4 h-4 text-amber-600 absolute left-3 top-3 pointer-events-none" />
-                        <input
-                          disabled
-                          type="text"
-                          value={p1Pengawas1 || 'Hasian Sitorus (TC Lola Konstruksi)'}
-                          className="w-full pl-9 pr-8 py-2.5 border border-slate-300 rounded-xl text-xs bg-slate-100 text-slate-800 font-bold cursor-not-allowed"
-                          title="Pengawas 1 mutlak sesuai data Master Kontrak SPK"
-                        />
-                        <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+                      <div className="flex min-h-[42px] items-center gap-2 rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800" title="Pengawas 1 mutlak sesuai data Master Kontrak SPK">
+                        <ShieldCheck className="h-4 w-4 shrink-0 text-amber-600" />
+                        <span className="min-w-0 flex-1 break-words leading-snug">{p1Pengawas1 || 'Hasian Sitorus (TC Lola Konstruksi)'}</span>
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       </div>
                     </div>
 
@@ -1537,16 +1537,10 @@ export const WorkOrderView: React.FC = () => {
                           <Lock className="w-3 h-3 text-blue-600" /> Sesuai Kontrak
                         </span>
                       </div>
-                      <div className="relative">
-                        <ShieldCheck className="w-4 h-4 text-blue-600 absolute left-3 top-3 pointer-events-none" />
-                        <input
-                          disabled
-                          type="text"
-                          value={p2Pengawas1 || 'Daud Febrizer (TL Teknik ULP Rangkasbitung)'}
-                          className="w-full pl-9 pr-8 py-2.5 border border-slate-300 rounded-xl text-xs bg-slate-100 text-slate-800 font-bold cursor-not-allowed"
-                          title="Pengawas 1 mutlak sesuai data Master Kontrak SPK"
-                        />
-                        <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+                      <div className="flex min-h-[42px] items-center gap-2 rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800" title="Pengawas 1 mutlak sesuai data Master Kontrak SPK">
+                        <ShieldCheck className="h-4 w-4 shrink-0 text-blue-600" />
+                        <span className="min-w-0 flex-1 break-words leading-snug">{p2Pengawas1 || 'Daud Febrizer (TL Teknik ULP Rangkasbitung)'}</span>
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       </div>
                     </div>
 
@@ -1647,7 +1641,7 @@ export const WorkOrderView: React.FC = () => {
                     </div>
 
                     {/* Narahubung & No Telepon */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 rounded-xl border border-emerald-100 bg-white/70 p-2.5 sm:grid-cols-2">
                       <div>
                         <label className="block text-slate-700 font-bold mb-1 text-[11px]">
                           Narahubung (PIC): {tbEnabled && <span className="text-rose-500">*</span>}
@@ -1695,16 +1689,10 @@ export const WorkOrderView: React.FC = () => {
                           <Lock className="w-3 h-3 text-emerald-600" /> Sesuai Kontrak
                         </span>
                       </div>
-                      <div className="relative">
-                        <ShieldCheck className="w-4 h-4 text-emerald-600 absolute left-3 top-3 pointer-events-none" />
-                        <input
-                          disabled
-                          type="text"
-                          value={tbPengawas1 || 'Winnetou Chandra Sadli (Officer Kinerja Konstruksi)'}
-                          className="w-full pl-9 pr-8 py-2.5 border border-slate-300 rounded-xl text-xs bg-slate-100 text-slate-800 font-bold cursor-not-allowed"
-                          title="Pengawas 1 mutlak sesuai data Master Kontrak SPK"
-                        />
-                        <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+                      <div className="flex min-h-[42px] items-center gap-2 rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800" title="Pengawas 1 mutlak sesuai data Master Kontrak SPK">
+                        <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                        <span className="min-w-0 flex-1 break-words leading-snug">{tbPengawas1 || 'Winnetou Chandra Sadli (Officer Kinerja Konstruksi)'}</span>
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       </div>
                     </div>
 
@@ -1903,6 +1891,7 @@ export const WorkOrderView: React.FC = () => {
         initialName={creatorName}
         initialRole={creatorRole}
         initialSignature={creatorSig}
+        blankInitially
         onSave={(dataUrl, newName, newRole) => {
           setCreatorName(newName);
           setCreatorRole(newRole);

@@ -3,9 +3,10 @@ import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import { SEED_USERS } from '@/lib/permissions';
 import type { Role, UserProfile } from '@/types';
+import { normalizeModulePermissions } from '@/lib/rbac';
 
 export const SESSION_COOKIE_NAME = 'promotor_session';
-export const DEFAULT_SEED_PASSWORD = process.env.SEED_DEFAULT_PASSWORD || 'PlnPromotor2026!';
+const DEVELOPMENT_SEED_PASSWORD = 'PlnPromotor2026!';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 jam
 
 export interface SessionTokenPayload {
@@ -27,7 +28,16 @@ function getAuthSecret(): string {
 }
 
 export function isDevAuthMode(): boolean {
-  return process.env.NODE_ENV !== 'production';
+  return process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEV_ROLE_SWITCH === 'true';
+}
+
+export function isLoopbackRequestUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  } catch {
+    return false;
+  }
 }
 
 export function hashPassword(plain: string): string {
@@ -112,6 +122,7 @@ export function toPublicUser(u: {
   phone: string | null;
   email: string | null;
   status: string;
+  mustChangePass?: boolean;
 }): UserProfile {
   return {
     id: u.id,
@@ -127,20 +138,46 @@ export function toPublicUser(u: {
     phone: u.phone ?? undefined,
     email: u.email ?? undefined,
     status: (u.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF'),
+    mustChangePass: Boolean(u.mustChangePass),
   };
+}
+
+export async function toPublicUserWithPermissions(u: Parameters<typeof toPublicUser>[0]): Promise<UserProfile> {
+  const user = toPublicUser(u);
+  if (user.role === 'Super Admin') return { ...user, modulePermissions: [] };
+  const role = await prisma.accessRole.findUnique({ where: { name: user.role } });
+  return { ...user, modulePermissions: normalizeModulePermissions(role?.modulePermissions) };
 }
 
 let seedUsersPromise: Promise<void> | null = null;
 
-/** Memastikan tabel User terisi 10 akun awal jika masih kosong. */
+/** Seed lokal untuk development; production hanya membuat akun bootstrap Super Admin. */
 export async function ensureSeedUsersInDb(): Promise<void> {
   if (seedUsersPromise) return seedUsersPromise;
   seedUsersPromise = (async () => {
     try {
       const count = await prisma.user.count();
-      if (count > 0) return;
-      const defaultHash = hashPassword(DEFAULT_SEED_PASSWORD);
-      for (const u of SEED_USERS) {
+      const production = process.env.NODE_ENV === 'production';
+      const configuredPassword = (process.env.SEED_DEFAULT_PASSWORD || '').trim();
+      if (count > 0) {
+        // Upgrade installations: force rotation for any old seed account still using the published dev password.
+        if (production) {
+          const seededIds = SEED_USERS.map((user) => user.id);
+          const existing = await prisma.user.findMany({ where: { id: { in: seededIds } } });
+          for (const user of existing) {
+            if (!user.mustChangePass && verifyPassword(DEVELOPMENT_SEED_PASSWORD, user.passwordHash)) {
+              await prisma.user.update({ where: { id: user.id }, data: { mustChangePass: true } });
+            }
+          }
+        }
+        return;
+      }
+      if (production && (configuredPassword.length < 16 || configuredPassword === DEVELOPMENT_SEED_PASSWORD || configuredPassword.toLowerCase().startsWith('ganti-'))) {
+        throw new Error('SEED_DEFAULT_PASSWORD wajib disetel minimal 16 karakter unik sebelum bootstrap production.');
+      }
+      const usersToSeed = SEED_USERS.filter((u) => u.role === 'Super Admin');
+      const defaultHash = hashPassword(production ? configuredPassword : DEVELOPMENT_SEED_PASSWORD);
+      for (const u of usersToSeed) {
         await prisma.user.upsert({
           where: { id: u.id },
           update: {},
@@ -149,6 +186,7 @@ export async function ensureSeedUsersInDb(): Promise<void> {
             name: u.name,
             username: u.username.toLowerCase(),
             passwordHash: defaultHash,
+            mustChangePass: production,
             role: u.role,
             vendorId: u.vendorId ?? null,
             vendorName: u.vendorName ?? null,
@@ -162,8 +200,9 @@ export async function ensureSeedUsersInDb(): Promise<void> {
           },
         });
       }
-    } finally {
+    } catch (error) {
       seedUsersPromise = null;
+      throw error;
     }
   })();
   return seedUsersPromise;
@@ -178,10 +217,11 @@ export async function getSessionUser(): Promise<UserProfile | null> {
 
   const dbUser = await prisma.user.findUnique({ where: { id: payload.userId } });
   if (!dbUser || dbUser.status !== 'AKTIF') return null;
-  return toPublicUser(dbUser);
+  if (dbUser.role !== 'Super Admin' && !(await prisma.accessRole.findUnique({ where: { name: dbUser.role }, select: { name: true } }))) return null;
+  return toPublicUserWithPermissions(dbUser);
 }
 
 /** Mengembalikan null jika authorized, atau pesan error 401/403. */
 export function canManageUsers(role: Role): boolean {
-  return role === 'Super Admin' || role === 'Admin Daftung';
+  return role === 'Super Admin';
 }

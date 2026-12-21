@@ -11,9 +11,13 @@ import {
   canRoleWriteSlice,
   getSliceItemKey,
   validateSweepingMutationByRole,
+  validateTransactionMutationByRole,
+  validateStockMutationByRole,
+  validateSurveyRevisionMutation,
+  validateDaftungRevisionMutation,
   validateWorkOrderMutationByRole,
 } from '@/lib/sliceSecurity';
-import type { AuditRecord, SweepingRecord, WorkOrderRecord } from '@/types';
+import type { AuditRecord, DaftungRecord, SurveyRecord, SweepingRecord, WorkOrderRecord } from '@/types';
 
 interface SyncRequestBody {
   slice?: unknown;
@@ -30,6 +34,15 @@ function asStringArray(val: unknown): string[] {
   return val.filter((v): v is string => typeof v === 'string' && v.length > 0);
 }
 
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const object = value as Record<string, unknown>;
+    return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${stableJson(object[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
 function diffArrayKeys(
   slice: string,
   incoming: unknown[],
@@ -38,7 +51,7 @@ function diffArrayKeys(
   const existingMap = new Map<string, string>();
   for (const item of existing) {
     const k = getSliceItemKey(slice, item);
-    if (k) existingMap.set(k, JSON.stringify(item));
+    if (k) existingMap.set(k, stableJson(item));
   }
   const incomingKeys = new Set<string>();
   const touchedKeys: string[] = [];
@@ -47,7 +60,7 @@ function diffArrayKeys(
     if (!k) continue;
     incomingKeys.add(k);
     const prevJson = existingMap.get(k);
-    if (prevJson === undefined || prevJson !== JSON.stringify(item)) {
+    if (prevJson === undefined || prevJson !== stableJson(item)) {
       touchedKeys.push(k);
     }
   }
@@ -148,12 +161,21 @@ export async function POST(req: Request) {
     );
   }
 
-  if (!canRoleWriteSlice(sessionUser.role, slice)) {
+  if (!canRoleWriteSlice(sessionUser.role, slice, sessionUser.modulePermissions)) {
     return NextResponse.json(
       {
         success: false,
         message: `Role ${sessionUser.role} tidak berwenang mengubah data ${slice}.`,
       },
+      { status: 403 }
+    );
+  }
+
+  if ((sessionUser.modulePermissions !== undefined
+    ? sessionUser.modulePermissions.includes('persetujuan-wo')
+    : sessionUser.role === 'Approval') && (slice === 'workOrders' || slice === 'daftungs')) {
+    return NextResponse.json(
+      { success: false, message: 'Perubahan Approval pada WO/Daftung harus disimpan melalui transaksi keputusan bersama.' },
       { status: 403 }
     );
   }
@@ -183,11 +205,11 @@ export async function POST(req: Request) {
 
         // 1. Penanganan khusus slice `audits` (append-only aman multi-user; clear/hapus baris hanya Super Admin)
         if (slice === 'audits') {
-          const incomingAudits = payload as AuditRecord[];
+          const incomingAudits = Array.isArray(payload) ? payload as AuditRecord[] : [];
           const currentAudits = (await spec.read(tx)) as AuditRecord[];
           const replaceAll = body.replaceAll === true;
 
-          if (replaceAll || incomingAudits.length < currentAudits.length) {
+          if (replaceAll) {
             if (sessionUser.role !== 'Super Admin') {
               return {
                 status: 403 as const,
@@ -212,22 +234,32 @@ export async function POST(req: Request) {
             return { status: 200 as const, body: { success: true, slice, version: nextVersion } };
           }
 
-          const appendItems = Array.isArray(body.appendItems) ? (body.appendItems as AuditRecord[]) : [];
-          let finalAudits = incomingAudits;
-          let merged = false;
-          if (baseVersion !== undefined && baseVersion < currentVersion) {
-            const toAppend =
-              appendItems.length > 0
-                ? appendItems
-                : incomingAudits.slice(0, Math.max(0, incomingAudits.length - currentAudits.length));
-            const existingSig = new Set(
-              currentAudits.map((a) => `${a.time}|${a.user}|${a.activity}|${a.object}|${a.source}`)
-            );
-            const uniqueNew = toAppend.filter(
-              (a) => !existingSig.has(`${a.time}|${a.user}|${a.activity}|${a.object}|${a.source}`)
-            );
-            finalAudits = [...uniqueNew, ...currentAudits];
-            merged = true;
+          const isAuditCandidate = (value: unknown): value is AuditRecord => Boolean(
+            value && typeof value === 'object' &&
+            typeof (value as AuditRecord).activity === 'string' &&
+            typeof (value as AuditRecord).object === 'string' &&
+            typeof (value as AuditRecord).source === 'string'
+          );
+          const appendItems = Array.isArray(body.appendItems) ? body.appendItems.filter(isAuditCandidate) : [];
+          const signature = (a: AuditRecord) => `${a.time}|${a.user}|${a.activity}|${a.object}|${a.source}`;
+          const existingSig = new Set(currentAudits.map(signature));
+          const toAppend = appendItems.length > 0
+            ? appendItems
+            : incomingAudits.filter(isAuditCandidate).filter((a) => !existingSig.has(signature(a)));
+          const uniqueNew = toAppend.filter((a, index, rows) =>
+            !existingSig.has(signature(a)) && rows.findIndex((candidate) => Boolean(candidate) && signature(candidate) === signature(a)) === index
+          );
+          const trustedAdds: AuditRecord[] = uniqueNew.map((a) => ({
+            time: new Date().toISOString(),
+            user: `${sessionUser.name} (${sessionUser.username}; ${sessionUser.role})`.slice(0, 200),
+            activity: a.activity.slice(0, 2000),
+            object: a.object.slice(0, 300),
+            source: a.source.slice(0, 200),
+          }));
+          const finalAudits = [...trustedAdds, ...currentAudits];
+          const merged = baseVersion !== undefined && baseVersion < currentVersion;
+          if (trustedAdds.length === 0) {
+            return { status: 200 as const, body: { success: true, slice, version: currentVersion } };
           }
 
           await spec.write(tx, finalAudits as never);
@@ -307,8 +339,23 @@ export async function POST(req: Request) {
         }
 
         // 3. Penanganan slice Array ber-key (`id` / `code`)
-        const incomingRows = payload as unknown[];
+        const submittedRows = payload as unknown[];
         const currentRows = (await spec.read(tx)) as unknown[];
+        // Vendor/Pengawas menerima state yang sudah di-scope; ketiadaan baris di request bukan penghapusan.
+        const incomingRows = sessionUser.role === 'Vendor' || sessionUser.role === 'Pengawas'
+          ? (() => {
+              const byKey = new Map<string, unknown>();
+              for (const row of currentRows) {
+                const key = getSliceItemKey(slice, row);
+                if (key) byKey.set(key, row);
+              }
+              for (const row of submittedRows) {
+                const key = getSliceItemKey(slice, row);
+                if (key) byKey.set(key, row);
+              }
+              return [...byKey.values()];
+            })()
+          : submittedRows;
 
         // Selalu hitung diff aktual di sisi server agar validasi RBAC tidak bisa dibypass lewat touchedKeys kosong
         const serverDelta = diffArrayKeys(slice, incomingRows, currentRows);
@@ -319,30 +366,81 @@ export async function POST(req: Request) {
 
         // Guard khusus WorkOrder per role (anti-tamper approval/closeout/TUG-9/TUG-10)
         if (slice === 'workOrders') {
+          const sweepings = (await findSlice('sweepings')!.read(tx)) as SweepingRecord[];
           const woAuthErr = validateWorkOrderMutationByRole(
             sessionUser,
             serverDelta.touchedKeys,
             serverDelta.deletedKeys,
             incomingRows as WorkOrderRecord[],
-            currentRows as WorkOrderRecord[]
+            currentRows as WorkOrderRecord[],
+            sweepings
           );
           if (woAuthErr) {
             return { status: 403 as const, body: { success: false, message: woAuthErr } };
           }
         }
 
+        if (slice === 'surveys') {
+          const revisionErr = validateSurveyRevisionMutation(
+            serverDelta.touchedKeys,
+            incomingRows as SurveyRecord[],
+            currentRows as SurveyRecord[]
+          );
+          if (revisionErr) return { status: 400 as const, body: { success: false, message: revisionErr } };
+        }
+
+        if (slice === 'daftungs') {
+          const workOrders = (await findSlice('workOrders')!.read(tx)) as WorkOrderRecord[];
+          const revisionErr = validateDaftungRevisionMutation(
+            sessionUser,
+            serverDelta.touchedKeys,
+            serverDelta.deletedKeys,
+            incomingRows as DaftungRecord[],
+            currentRows as DaftungRecord[],
+            workOrders
+          );
+          if (revisionErr) return { status: 403 as const, body: { success: false, message: revisionErr } };
+        }
+
         // Guard khusus Sweeping per role (anti-tamper verifikasi Pengawas / persetujuan Gudang / lintas vendor)
         if (slice === 'sweepings') {
+          const workOrders = (await findSlice('workOrders')!.read(tx)) as WorkOrderRecord[];
           const swpAuthErr = validateSweepingMutationByRole(
             sessionUser,
             serverDelta.touchedKeys,
             serverDelta.deletedKeys,
             incomingRows as SweepingRecord[],
-            currentRows as SweepingRecord[]
+            currentRows as SweepingRecord[],
+            workOrders
           );
           if (swpAuthErr) {
             return { status: 403 as const, body: { success: false, message: swpAuthErr } };
           }
+        }
+
+        if (slice === 'reservationTransactions' || slice === 'vendorPickupTransactions') {
+          const workOrders = (await findSlice('workOrders')!.read(tx)) as WorkOrderRecord[];
+          const txAuthErr = validateTransactionMutationByRole(
+            sessionUser,
+            slice,
+            serverDelta.touchedKeys,
+            serverDelta.deletedKeys,
+            incomingRows as Array<Record<string, unknown>>,
+            currentRows as Array<Record<string, unknown>>,
+            workOrders
+          );
+          if (txAuthErr) return { status: 403 as const, body: { success: false, message: txAuthErr } };
+        }
+
+        if (slice === 'stocks') {
+          const stockAuthErr = validateStockMutationByRole(
+            sessionUser,
+            serverDelta.touchedKeys,
+            serverDelta.deletedKeys,
+            incomingRows as Array<Record<string, unknown>>,
+            currentRows as Array<Record<string, unknown>>
+          );
+          if (stockAuthErr) return { status: 403 as const, body: { success: false, message: stockAuthErr } };
         }
 
         // Jika ada versi lebih baru di server sejak client terakhir memuat:

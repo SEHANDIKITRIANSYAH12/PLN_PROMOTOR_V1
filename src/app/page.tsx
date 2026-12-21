@@ -35,7 +35,7 @@ import { AuditView } from '@/components/AuditView';
 import { PengaturanView } from '@/components/PengaturanView';
 
 export default function Home() {
-  const { currentPage, currentRole, setCurrentPage, setCurrentUser, setUsers, showToast } = usePromotorStore();
+  const { currentPage, currentRole, currentUser, setCurrentPage, setCurrentUser, setUsers, showToast } = usePromotorStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Mode rail desktop: sidebar ditutup jadi lajur ikon. Tidak effect drawer mobile.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -44,6 +44,16 @@ export default function Home() {
   const [isDevMode, setIsDevMode] = useState(false);
   const [devUsers, setDevUsers] = useState<UserProfile[]>([]);
   const [dbOffline, setDbOffline] = useState(false);
+
+  const startSyncForUser = async (user: UserProfile) => {
+    const ownerKey = 'promotor_pln_sync_owner_v1';
+    let owner: string | null = null;
+    try { owner = localStorage.getItem(ownerKey); } catch { /* storage may be unavailable */ }
+    if (owner && owner !== user.id) await clearLocalSyncCache();
+    if (!owner) await clearLocalSyncCache();
+    try { localStorage.setItem(ownerKey, user.id); } catch { /* storage may be unavailable */ }
+    startDbSync();
+  };
 
   useEffect(() => {
     let active = true;
@@ -59,9 +69,10 @@ export default function Home() {
         setUsers(cached.devUsers);
       }
       setCurrentUser(cached.user);
+      try { localStorage.setItem('promotor_pln_sync_owner_v1', cached.user.id); } catch { /* storage may be unavailable */ }
       setDbOffline(false);
       setAuthState('authenticated');
-      void startDbSync();
+      await startSyncForUser(cached.user);
       showToast(`📶 Mode Offline Aktif — masuk menggunakan sesi tersimpan (${cached.user.name}).`);
       return true;
     };
@@ -104,14 +115,23 @@ export default function Home() {
 
         setDbOffline(false);
         if (json.authenticated && json.user) {
+          const priorSession = await loadCachedAuthSession();
+          if (priorSession && priorSession.user.id !== json.user.id) await clearLocalSyncCache();
+          if (priorSession?.user.id === json.user.id) {
+            try { localStorage.setItem('promotor_pln_sync_owner_v1', json.user.id); } catch { /* storage may be unavailable */ }
+          }
           setCurrentUser(json.user);
           void saveCachedAuthSession(json.user, {
             isDevMode: Boolean(json.isDevMode),
             devUsers: Array.isArray(json.devUsers) ? json.devUsers : [],
           });
           setAuthState('authenticated');
-          void startDbSync();
+          await startSyncForUser(json.user);
         } else {
+          const priorSession = await loadCachedAuthSession();
+          if (priorSession) {
+            try { localStorage.setItem('promotor_pln_sync_owner_v1', priorSession.user.id); } catch { /* storage may be unavailable */ }
+          }
           void clearCachedAuthSession();
           resetDbSync();
           setAuthState('unauthenticated');
@@ -138,7 +158,7 @@ export default function Home() {
     setCurrentUser(user);
     void saveCachedAuthSession(user, { isDevMode, devUsers });
     setAuthState('authenticated');
-    void startDbSync();
+    void startSyncForUser(user);
   };
 
   const handleLogout = async () => {
@@ -154,13 +174,13 @@ export default function Home() {
     setAuthState('unauthenticated');
   };
 
-  const effectivePage = canAccessPage(currentRole, currentPage) ? currentPage : 'dashboard';
+  const effectivePage = canAccessPage(currentRole, currentPage, currentUser?.modulePermissions) ? currentPage : 'dashboard';
 
   useEffect(() => {
-    if (authState === 'authenticated' && !canAccessPage(currentRole, currentPage)) {
+    if (authState === 'authenticated' && !canAccessPage(currentRole, currentPage, currentUser?.modulePermissions)) {
       setCurrentPage('dashboard');
     }
-  }, [authState, currentRole, currentPage, setCurrentPage]);
+  }, [authState, currentRole, currentPage, currentUser?.modulePermissions, setCurrentPage]);
 
   if (authState === 'checking') {
     return (
@@ -184,12 +204,20 @@ export default function Home() {
     );
   }
 
+  if (currentUser.mustChangePass) {
+    return <InitialPasswordChange user={currentUser} onComplete={(user) => {
+      setCurrentUser(user);
+      void saveCachedAuthSession(user, { isDevMode, devUsers });
+    }} />;
+  }
+
   return (
     <div className="min-h-screen bg-slate-100 flex">
       {/* Sidebar Navigation */}
       <Sidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        onLogout={handleLogout}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed((prev) => !prev)}
       />
@@ -237,4 +265,41 @@ export default function Home() {
       </div>
     </div>
   );
+}
+
+function InitialPasswordChange({ user, onComplete }: { user: UserProfile; onComplete: (user: UserProfile) => void }) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    if (password.length < 12) return setError('Gunakan password minimal 12 karakter.');
+    if (password !== confirm) return setError('Konfirmasi password belum sama.');
+    setSaving(true);
+    try {
+      const response = await fetch('/api/auth/password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newPassword: password }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.success) throw new Error(json.message || 'Password gagal diperbarui.');
+      onComplete({ ...user, mustChangePass: false });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Password gagal diperbarui.');
+    } finally { setSaving(false); }
+  };
+
+  return <main className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+    <form onSubmit={submit} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+      <h1 className="text-xl font-bold text-slate-900">Buat password baru</h1>
+      <p className="mt-2 text-sm text-slate-600">Akun {user.username} harus mengganti password awal sebelum menggunakan aplikasi.</p>
+      <label className="mt-6 block text-sm font-medium">Password baru<input className="mt-1 w-full rounded-lg border p-3" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={12} /></label>
+      <label className="mt-4 block text-sm font-medium">Ulangi password<input className="mt-1 w-full rounded-lg border p-3" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={12} /></label>
+      {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+      <button className="mt-5 w-full rounded-lg bg-blue-700 p-3 font-semibold text-white disabled:opacity-60" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan password dan lanjutkan'}</button>
+    </form>
+  </main>;
 }

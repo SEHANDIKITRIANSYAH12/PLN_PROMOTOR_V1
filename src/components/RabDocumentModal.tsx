@@ -1146,7 +1146,7 @@ ${signatureBlock}
                         }}
                         title={`${w.category || 'WO'} — ${w.id}`}
                         className={`px-3 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ${
-                          isActive ? 'bg-amber-500 text-slate-900 shadow-xs font-black' : 'text-slate-400 hover:text-white'
+                          isActive ? 'bg-emerald-500 text-white shadow-xs font-black' : 'text-slate-400 hover:text-white'
                         }`}
                       >
                         {woTabLabel(w.category)}
@@ -1196,12 +1196,12 @@ ${signatureBlock}
           <div className="flex items-center gap-2">
             {canEditVolume && (
               isVolumeEditActive ? (
-                <div className="flex items-center gap-1.5 bg-slate-800/90 p-1 rounded-xl border border-slate-700 shadow-inner">
+                <div className="flex h-[84px] items-center gap-1.5 bg-slate-800/90 p-1 rounded-xl border border-slate-700 shadow-inner">
                   {woData && (
                     <button
                       type="button"
                       onClick={() => setShowKhsPicker(true)}
-                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                      className="flex h-full min-w-[104px] items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 text-center text-xs font-bold text-white shadow-sm transition cursor-pointer hover:bg-blue-500"
                       title="Tambahkan item jasa atau material dari Master KHS ke Work Order ini"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1211,7 +1211,7 @@ ${signatureBlock}
                   <button
                     type="button"
                     onClick={stopVolumeEdit}
-                    className="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/80 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                    className="flex h-full min-w-[82px] items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-300 transition cursor-pointer hover:bg-slate-700/80 hover:text-white"
                     title="Batalkan perubahan volume"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
@@ -1221,7 +1221,7 @@ ${signatureBlock}
                     type="button"
                     onClick={handleSaveVolumes}
                     disabled={!volumeEdit || volumeEdit.invalidCount > 0}
-                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-95"
+                    className="flex h-full min-w-[112px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-center text-xs font-bold text-white shadow-sm transition-all cursor-pointer active:scale-95 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
                     title="Simpan volume rencana hasil revisi ke Work Order"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 text-white" />
@@ -1232,7 +1232,7 @@ ${signatureBlock}
                 <button
                   type="button"
                   onClick={() => setIsEditingVolume(true)}
-                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600/90 hover:bg-indigo-600 active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 border border-indigo-400/40 shadow-sm transition-all cursor-pointer hover:shadow-indigo-500/20"
+                  className="flex h-[84px] min-w-[112px] items-center justify-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-600/90 px-3.5 text-center text-xs font-bold text-white shadow-sm transition-all cursor-pointer hover:bg-indigo-600 hover:shadow-indigo-500/20 active:scale-95"
                   title="Edit volume rencana material & jasa langsung di dokumen"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
@@ -1254,7 +1254,7 @@ ${signatureBlock}
                   initialRole: isAsmanPage ? (approverRole || 'ASMAN KONSTRUKSI') : (creatorRole || 'TC LOLA KONS'),
                   initialSig: isAsmanPage ? (approverSig || DEFAULT_WEGIG_PARAF) : (creatorSig || DEFAULT_HASIAN_PARAF),
                 })}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 active:scale-95 text-slate-100 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all border border-slate-700/80 shadow-sm cursor-pointer"
+                className="flex h-[84px] min-w-[112px] items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/90 px-3.5 text-center text-xs font-bold text-slate-100 shadow-sm transition-all cursor-pointer hover:bg-slate-700/90 hover:text-white active:scale-95"
                 title={isAsmanPage ? 'Tanda tangan digital Asman Konstruksi' : 'Atur tanda tangan digital pembuat WO'}
               >
                 <PenTool className="w-3.5 h-3.5 text-emerald-400" />
@@ -1271,7 +1271,7 @@ ${signatureBlock}
 
             <button
               onClick={handlePrint}
-              className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 transition-all border border-blue-400/40 shadow-sm cursor-pointer hover:shadow-blue-500/20"
+              className="flex h-[84px] min-w-[112px] items-center justify-center gap-1.5 rounded-xl border border-blue-400/40 bg-blue-600 px-3.5 text-center text-xs font-bold text-white shadow-sm transition-all cursor-pointer hover:bg-blue-500 hover:shadow-blue-500/20 active:scale-95"
               title="Cetak atau unduh dokumen sebagai PDF"
             >
               <Printer className="w-3.5 h-3.5" />

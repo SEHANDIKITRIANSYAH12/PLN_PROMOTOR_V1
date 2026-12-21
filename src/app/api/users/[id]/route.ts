@@ -1,18 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { canManageUsers, getSessionUser, hashPassword, toPublicUser } from '@/lib/auth';
+import { canManageUsers, getSessionUser, hashPassword, toPublicUserWithPermissions } from '@/lib/auth';
 import type { Role } from '@/types';
-
-const VALID_ROLES: Role[] = [
-  'Super Admin',
-  'Admin Survey',
-  'Admin Daftung',
-  'Admin WO',
-  'Pengawas',
-  'Vendor',
-  'Admin Gudang',
-  'Approval',
-];
 
 export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   const sessionUser = await getSessionUser();
@@ -37,7 +26,8 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   }
 
   const nextRole = typeof body.role === 'string' ? (body.role as Role) : (target.role as Role);
-  if (!VALID_ROLES.includes(nextRole)) {
+  const customRole = nextRole === 'Super Admin' ? null : await prisma.accessRole.findUnique({ where: { name: nextRole } });
+  if (nextRole !== 'Super Admin' && !customRole) {
     return NextResponse.json({ success: false, message: 'Role tidak valid.' }, { status: 400 });
   }
   if ((target.role === 'Super Admin' || nextRole === 'Super Admin') && sessionUser.role !== 'Super Admin') {
@@ -91,7 +81,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     },
   });
 
-  return NextResponse.json({ success: true, user: toPublicUser(updated) });
+  return NextResponse.json({ success: true, user: await toPublicUserWithPermissions(updated) });
 }
 
 export async function DELETE(_req: Request, context: { params: Promise<{ id: string }> }) {

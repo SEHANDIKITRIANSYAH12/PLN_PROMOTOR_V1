@@ -731,6 +731,14 @@ model User {
   sysUpdatedAt DateTime @updatedAt
 }
 
+/// Role kustom yang dikelola Super Admin. Setiap modul yang terdaftar memberi akses ke halaman dan penulisan modul.
+model AccessRole {
+  name             String   @id
+  modulePermissions Json     @default("[]")
+  sysCreatedAt     DateTime @default(now())
+  sysUpdatedAt     DateTime @updatedAt
+}
+
 /// Metadata versi per slice state untuk optimistic locking & auto-refresh multi-user.
 model SliceMeta {
   slice         String   @id

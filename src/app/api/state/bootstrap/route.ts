@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { readAllState, readAllVersions, readSelectedState, SLICE_KEYS } from '@/lib/db/state';
 import { getSessionUser } from '@/lib/auth';
+import { scopeStateForUser } from '@/lib/permissions';
 
 /**
  * Titik masuk hidrasi: kembalikan state aplikasi & versi per slice dari PostgreSQL.
@@ -36,7 +37,9 @@ export async function GET(req: Request) {
       return { data: dataOut, versions: versionsOut };
     });
 
-    return NextResponse.json({ success: true, data, versions });
+    return NextResponse.json({ success: true, data: scopeStateForUser(data, sessionUser), versions }, {
+      headers: { 'Cache-Control': 'private, no-store, max-age=0' },
+    });
   } catch (error) {
     return NextResponse.json(
       {

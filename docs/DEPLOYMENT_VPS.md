@@ -62,6 +62,7 @@ Isi `.env`:
 ```env
 DATABASE_URL="postgresql://promotor_user:GANTI_PASSWORD_KUAT@127.0.0.1:5432/promotor_db?schema=public"
 AUTH_SECRET="HASIL_OPENSSL_RAND_BASE64_32"
+SEED_DEFAULT_PASSWORD="PASSWORD_BOOTSTRAP_ACAK_MINIMAL_16_KARAKTER"
 UPLOAD_DIR="/var/lib/promotor/uploads"
 NODE_ENV="production"
 ```
@@ -195,6 +196,9 @@ Tambahkan ke `crontab -e` agar jalan tiap pukul `02:00`:
 
 1. `curl -sS http://127.0.0.1:3000/api/health` mengembalikan `200` (`database: connected`).
 2. `curl -sS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3000/api/state/versions` mengembalikan `401` (endpoint terlindungi auth).
-3. Buka `https://domain-anda.com` dan buat/login akun Super Admin pertama melalui halaman login.
+3. Buka `https://domain-anda.com` dan login sebagai `superadmin` memakai `SEED_DEFAULT_PASSWORD`; aplikasi meminta password baru minimal 12 karakter. Akun seed role lain tidak dibuat otomatis di production.
 4. Uji coba upload foto (Survey / TUG-9 / Progres) dan tanda tangan: pastikan tersimpan ke `UPLOAD_DIR` dan dapat dimuat kembali via `/api/files/...`.
 5. Pastikan dropdown **Simulasi Role (Dev)** tidak muncul di `NODE_ENV=production` (hanya mode akun login resmi yang aktif).
+6. Tambahkan akun staf dan vendor dari menu Pengaturan setelah password Super Admin diganti.
+
+Seed data contoh dan endpoint reset database sengaja ditolak di production. Isi master data operasional sesuai data resmi sebelum menerbitkan WO.

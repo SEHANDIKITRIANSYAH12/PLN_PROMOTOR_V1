@@ -6,8 +6,10 @@ import { usePromotorStore, deriveVendorOptions } from '@/store/usePromotorStore'
 import { onSyncStatusChange, cancelPendingSync, clearLocalSyncCache, type SyncStatus } from '@/lib/clientSync';
 import { Role, UserProfile } from '@/types';
 import { Pagination } from '@/components/Pagination';
+import { APP_MODULES, BUILT_IN_ROLES } from '@/lib/rbac';
 
-type PengaturanTab = 'users' | 'konfigurasi';
+type PengaturanTab = 'users' | 'roles' | 'konfigurasi';
+type AccessRole = { name: string; modulePermissions: string[] };
 
 const STATUS_DB: Record<SyncStatus, { label: string; cls: string }> = {
   off: {
@@ -49,12 +51,25 @@ export const PengaturanView: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [savingUser, setSavingUser] = useState(false);
+  const [roles, setRoles] = useState<AccessRole[]>([]);
+  const [roleName, setRoleName] = useState('');
+  const [roleModules, setRoleModules] = useState<string[]>([]);
+  const [editingRoleName, setEditingRoleName] = useState<string | null>(null);
+  const [savingRole, setSavingRole] = useState(false);
+  const normalizedRoleName = roleName.trim().toLocaleLowerCase('id-ID');
+  const reservedRoleName = BUILT_IN_ROLES.some((role) => role.toLocaleLowerCase('id-ID') === normalizedRoleName);
+  const duplicateRoleName = roles.some((role) => role.name.toLocaleLowerCase('id-ID') === normalizedRoleName && role.name !== editingRoleName);
+  const roleNameError = normalizedRoleName && reservedRoleName
+    ? 'Nama Super Admin sudah dicadangkan.'
+    : normalizedRoleName && duplicateRoleName
+    ? 'Nama role ini sudah digunakan.'
+    : '';
 
   // Form State
   const [formName, setFormName] = useState('');
   const [formUsername, setFormUsername] = useState('');
   const [formPassword, setFormPassword] = useState('');
-  const [formRole, setFormRole] = useState<Role>('Pengawas');
+  const [formRole, setFormRole] = useState<Role>('Super Admin');
   const [formUnit, setFormUnit] = useState('');
   const [formNip, setFormNip] = useState('');
   const [formPhone, setFormPhone] = useState('');
@@ -88,7 +103,7 @@ export const PengaturanView: React.FC = () => {
     setFormName('');
     setFormUsername('');
     setFormPassword('');
-    setFormRole('Pengawas');
+    setFormRole('Super Admin');
     setFormUnit('UP3 Banten Selatan');
     setFormNip('');
     setFormPhone('');
@@ -229,6 +244,83 @@ export const PengaturanView: React.FC = () => {
     };
   }, [setUsers]);
 
+  const refreshRoles = async () => {
+    try {
+      const res = await fetch('/api/roles', { cache: 'no-store' });
+      const json = (await res.json()) as { success?: boolean; roles?: AccessRole[] };
+      if (res.ok && json.success && Array.isArray(json.roles)) setRoles(json.roles);
+    } catch { /* ditampilkan saat role dimuat kembali */ }
+  };
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/roles', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { success?: boolean; roles?: AccessRole[] } | null) => {
+        if (active && json?.success && Array.isArray(json.roles)) setRoles(json.roles);
+      })
+      .catch(() => { /* role dapat dimuat ulang saat disimpan */ });
+    return () => { active = false; };
+  }, []);
+
+  const startNewRole = () => {
+    setEditingRoleName(null);
+    setRoleName('');
+    setRoleModules([]);
+  };
+
+  const editRole = (role: AccessRole) => {
+    setEditingRoleName(role.name);
+    setRoleName(role.name);
+    setRoleModules(role.modulePermissions);
+  };
+
+  const saveRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!roleName.trim() || roleNameError) return;
+    setSavingRole(true);
+    try {
+      const endpoint = editingRoleName ? `/api/roles/${encodeURIComponent(editingRoleName)}` : '/api/roles';
+      const res = await fetch(endpoint, {
+        method: editingRoleName ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: roleName.trim(), modulePermissions: roleModules }),
+      });
+      const json = (await res.json()) as { success?: boolean; role?: AccessRole; message?: string };
+      if (!res.ok || !json.success || !json.role) {
+        showToast(`⚠️ ${json.message || 'Gagal menyimpan role.'}`);
+        return;
+      }
+      await refreshRoles();
+      if (editingRoleName && editingRoleName !== json.role.name) {
+        const usersRes = await fetch('/api/users', { cache: 'no-store' });
+        const usersJson = (await usersRes.json()) as { success?: boolean; users?: UserProfile[] };
+        if (usersJson.success && usersJson.users) setUsers(usersJson.users);
+      }
+      editRole(json.role);
+      showToast(`✓ Role ${json.role.name} berhasil disimpan.`);
+    } catch {
+      showToast('⚠️ Gagal menghubungi server saat menyimpan role.');
+    } finally {
+      setSavingRole(false);
+    }
+  };
+
+  const deleteRole = async (role: AccessRole) => {
+    if (!window.confirm(`Hapus role "${role.name}"? Role yang masih dipakai user tidak dapat dihapus.`)) return;
+    try {
+      const res = await fetch(`/api/roles/${encodeURIComponent(role.name)}`, { method: 'DELETE' });
+      const json = (await res.json()) as { success?: boolean; message?: string };
+      if (!res.ok || !json.success) {
+        showToast(`⚠️ ${json.message || 'Gagal menghapus role.'}`);
+        return;
+      }
+      setRoles((prev) => prev.filter((item) => item.name !== role.name));
+      if (editingRoleName === role.name) startNewRole();
+      showToast(`✓ Role ${role.name} berhasil dihapus.`);
+    } catch { showToast('⚠️ Gagal menghubungi server saat menghapus role.'); }
+  };
+
   // Isi ulang database dari src/data/seedData.ts. Ini jalur yang sama dengan
   // POST /api/admin/seed; antrean tulis dibatalkan lebih dulu supaya perubahan
   // lama tidak menyusul tertulis setelah seed.
@@ -267,7 +359,8 @@ export const PengaturanView: React.FC = () => {
 
   const tabs: { id: PengaturanTab; label: string; icon: React.ReactNode }[] = [
     { id: 'users',       label: '1. Manajemen User',    icon: <Users className="w-4 h-4" /> },
-    { id: 'konfigurasi', label: '2. Konfigurasi Sistem', icon: <Database className="w-4 h-4" /> },
+    { id: 'roles',       label: '2. Role & Modul', icon: <Shield className="w-4 h-4" /> },
+    { id: 'konfigurasi', label: '3. Konfigurasi Sistem', icon: <Database className="w-4 h-4" /> },
   ];
 
   return (
@@ -329,13 +422,11 @@ export const PengaturanView: React.FC = () => {
               >
                 <option value="ALL">Semua Role</option>
                 <option value="Super Admin">Super Admin</option>
-                <option value="Admin Survey">Admin Survey</option>
-                <option value="Admin Daftung">Admin Daftung</option>
-                <option value="Admin WO">Admin WO</option>
-                <option value="Pengawas">Pengawas</option>
-                <option value="Vendor">Vendor</option>
-                <option value="Admin Gudang">Admin Gudang</option>
-                <option value="Approval">Approval</option>
+                {roles.map((role) => <option key={role.name} value={role.name}>{role.name}</option>)}
+                {[...new Set((users || []).map((user) => user.role))]
+                  .filter((role) => role !== 'Super Admin' && !roles.some((custom) => custom.name === role))
+                  .sort()
+                  .map((role) => <option key={role} value={role}>{role} (akun lama)</option>)}
               </select>
             </div>
 
@@ -499,16 +590,19 @@ export const PengaturanView: React.FC = () => {
                         className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
                       >
                         <option value="Super Admin">Super Admin</option>
-                        <option value="Admin Survey">Admin Survey</option>
-                        <option value="Admin Daftung">Admin Daftung</option>
-                        <option value="Admin WO">Admin WO</option>
-                        <option value="Pengawas">Pengawas</option>
-                        <option value="Vendor">Vendor</option>
-                        <option value="Admin Gudang">Admin Gudang</option>
-                        <option value="Approval">Approval</option>
+                        {roles.map((role) => <option key={role.name} value={role.name}>{role.name}</option>)}
+                        {editingUserId && formRole !== 'Super Admin' && (
+                          !roles.some((role) => role.name === formRole) && <option value={formRole}>{formRole} (role akun lama)</option>
+                        )}
                       </select>
                     </div>
                   </div>
+
+                  {!editingUserId && roles.length === 0 && (
+                    <div className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-[11px] leading-relaxed text-blue-800">
+                      Role kustom belum dibuat. Buat role dan tentukan modul yang dapat diakses melalui tab Role &amp; Modul.
+                    </div>
+                  )}
 
                   {/* Dynamic Fields based on Role */}
                   {formRole === 'Vendor' && (
@@ -635,6 +729,71 @@ export const PengaturanView: React.FC = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'roles' && (
+        <div className="grid gap-4 xl:grid-cols-[minmax(240px,0.8fr)_minmax(420px,1.6fr)]">
+          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Role Kustom</h3>
+                <p className="mt-1 text-[11px] text-slate-500">Role bawaan lama tetap berjalan.</p>
+              </div>
+              <button type="button" onClick={startNewRole} className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700">
+                <Plus className="h-3.5 w-3.5" /> Buat Role
+              </button>
+            </div>
+            <div className="space-y-2">
+              {roles.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">Belum ada role kustom.</div>
+              ) : roles.map((role) => (
+                <div key={role.name} className={`flex items-center justify-between gap-2 rounded-lg border p-3 ${editingRoleName === role.name ? 'border-blue-300 bg-blue-50' : 'border-slate-200'}`}>
+                  <button type="button" onClick={() => editRole(role)} className="min-w-0 flex-1 text-left">
+                    <span className="block truncate text-xs font-bold text-slate-800">{role.name}</span>
+                    <span className="mt-0.5 block text-[10px] text-slate-500">{role.modulePermissions.length} modul</span>
+                  </button>
+                  <button type="button" onClick={() => void deleteRole(role)} title="Hapus role" className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50 p-3 text-[11px] leading-relaxed text-violet-800">
+              Super Admin selalu memiliki akses penuh. Role kustom hanya memperoleh akses ke modul yang dicentang.
+            </div>
+          </section>
+
+          <form onSubmit={saveRole} className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="mb-4 flex items-center gap-2">
+              <Shield className="h-4 w-4 text-blue-600" />
+              <h3 className="text-sm font-bold text-slate-900">{editingRoleName ? 'Ubah Role & Akses Modul' : 'Buat Role & Atur Akses Modul'}</h3>
+            </div>
+            <label className="mb-1 block text-xs font-bold text-slate-700">Nama Role</label>
+            <input required maxLength={50} value={roleName} onChange={(e) => setRoleName(e.target.value)} placeholder="Contoh: Admin Lapangan" aria-invalid={Boolean(roleNameError)} className={`w-full rounded-lg border px-3 py-2 text-xs focus:outline-none focus:ring-2 ${roleNameError ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-blue-500 focus:ring-blue-500/20'}`} />
+            {roleNameError ? <p className="mb-4 mt-1.5 text-[11px] font-medium text-rose-600">{roleNameError}</p> : <div className="mb-4" />}
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-slate-700">Modul yang dapat diakses</p>
+                <p className="mt-0.5 text-[10px] text-slate-500">Akses modul mengizinkan user membuka dan mengubah data modul tersebut.</p>
+              </div>
+              <button type="button" onClick={() => setRoleModules(roleModules.length === APP_MODULES.length ? [] : APP_MODULES.map((module) => module.id))} className="shrink-0 text-[10px] font-bold text-blue-700 hover:underline">
+                {roleModules.length === APP_MODULES.length ? 'Kosongkan' : 'Pilih semua'}
+              </button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {APP_MODULES.filter((module) => module.id !== 'pengaturan').map((module) => (
+                <label key={module.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 hover:border-blue-300 hover:bg-blue-50/50">
+                  <input type="checkbox" checked={roleModules.includes(module.id)} onChange={(e) => setRoleModules((prev) => e.target.checked ? [...prev, module.id] : prev.filter((id) => id !== module.id))} className="h-3.5 w-3.5 accent-blue-600" />
+                  <span>{module.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
+              {editingRoleName && <button type="button" onClick={startNewRole} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Batal Edit</button>}
+              <button type="submit" disabled={savingRole || !roleName.trim() || Boolean(roleNameError)} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+                <Check className="h-3.5 w-3.5" /> {savingRole ? 'Menyimpan…' : editingRoleName ? 'Simpan Role' : 'Buat Role'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

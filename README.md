@@ -1,41 +1,35 @@
-# PROMOTOR PLN - Konsep Baru
+# PROMOTOR PLN
 
-Sistem Terintegrasi Survey Lapangan, Daftung, Work Order, dan Monitoring Konstruksi PT PLN (Persero).
+Aplikasi untuk alur survey lapangan, Daftung, Work Order, reservasi dan pengambilan material, progres konstruksi, serta sweeping. Aplikasi memakai Next.js 16, React 19, PostgreSQL, Prisma, dan IndexedDB untuk antrean offline.
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## Persiapan lokal
 
-## Getting Started
-
-First, run the development server:
+1. Pasang Node.js 20 atau lebih baru dan PostgreSQL.
+2. Salin `.env.example` menjadi `.env`, lalu sesuaikan `DATABASE_URL` dan `AUTH_SECRET`.
+3. Jalankan perintah berikut:
 
 ```bash
+npm ci
+npx prisma generate
+npx prisma migrate deploy
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Buka `http://localhost:3000`. Untuk akun role simulasi lokal, set `ENABLE_DEV_ROLE_SWITCH=true`; fitur ini hanya aktif jika request berasal dari localhost. Akun seed development menggunakan password lokal yang diketahui pengembang dan tidak untuk production.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Production
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Gunakan PostgreSQL terpisah, HTTPS, `AUTH_SECRET` acak minimal 32 karakter, `SEED_DEFAULT_PASSWORD` acak minimal 16 karakter, dan direktori `UPLOAD_DIR` permanen. Pada bootstrap database kosong, aplikasi hanya membuat akun `superadmin`; akun itu wajib mengganti password sebelum memakai aplikasi. Buat akun lain melalui menu Pengaturan setelah Super Admin selesai bootstrap.
 
-## Learn More
+Seed contoh dan reset data dinonaktifkan di production. Lihat [panduan deployment VPS](docs/DEPLOYMENT_VPS.md) dan [catatan keamanan dan operasi](docs/SECURITY_AND_OPERATIONS.md).
 
-To learn more about Next.js, take a look at the following resources:
+## Alur operasional
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Survey → Pra-Daftung / verifikasi AP2T → penerbitan WO → persetujuan Asman → reservasi dan pengambilan material → pelaksanaan → verifikasi Pengawas dan Gudang → closeout dan pemantauan.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Perintah
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
->>>>>>> 8b6cbcc (Initial commit from Create Next App)
+- `npm run dev` — server pengembangan
+- `npm run lint` — pemeriksaan ESLint
+- `npm run build` — build production
+- `npm start` — menjalankan build production

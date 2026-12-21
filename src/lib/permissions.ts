@@ -1,4 +1,5 @@
 import { Role, UserProfile, WorkOrderRecord, SurveyRecord } from '@/types';
+import { SLICE_READ_MODULES } from '@/lib/rbac';
 
 // ============================================================================
 // DAFTAR AKUN PENGGUNA DEFAULT (SIMULASI RBAC TERPADU)
@@ -143,14 +144,13 @@ export const PAGE_PERMISSIONS: Record<string, Role[]> = {
   khs: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval', 'Pengawas', 'Vendor'],
   std: ['Super Admin', 'Admin Survey', 'Admin Daftung', 'Admin WO', 'Pengawas'],
   audit: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval'],
-  pengaturan: ['Super Admin', 'Admin Daftung'],
+  pengaturan: ['Super Admin'],
 };
 
-export function canAccessPage(role: Role, pageId: string): boolean {
+export function canAccessPage(role: Role, pageId: string, modulePermissions?: string[]): boolean {
   if (role === 'Super Admin') return true;
-  const allowed = PAGE_PERMISSIONS[pageId];
-  if (!allowed) return false;
-  return allowed.includes(role);
+  if (modulePermissions) return modulePermissions.includes(pageId);
+  return false;
 }
 
 // ============================================================================
@@ -167,10 +167,10 @@ export function filterWorkOrdersForUser(
   // Jika role Vendor: hanya tampilkan WO miliknya
   if (user.role === 'Vendor') {
     const targetVendor = (user.vendorName || '').toLowerCase().trim();
+    if (!targetVendor) return [];
     return workOrders.filter((w) => {
       const matchName = (w.vendor || '').toLowerCase().trim() === targetVendor;
-      const matchId = user.vendorId && (w.contractId === user.vendorId || w.vendor.includes(user.vendorId));
-      return matchName || matchId;
+      return matchName;
     });
   }
 
@@ -178,14 +178,92 @@ export function filterWorkOrdersForUser(
   if (user.role === 'Pengawas') {
     const supName = (user.supervisorName || user.name || '').toLowerCase().trim();
     return workOrders.filter((w) => {
-      const s1 = (w.supervisor1 || '').toLowerCase();
-      const s2 = (w.supervisor2 || '').toLowerCase();
-      const sGeneral = (w.supervisor || '').toLowerCase();
-      return s1.includes(supName) || s2.includes(supName) || sGeneral.includes(supName);
+      return containsNameToken(w.supervisor1 || '', supName) || containsNameToken(w.supervisor2 || '', supName) || containsNameToken(w.supervisor || '', supName);
     });
   }
 
   return workOrders;
+}
+
+function containsNameToken(raw: string, candidate: string): boolean {
+  const text = raw.toLowerCase().trim();
+  const value = candidate.toLowerCase().trim();
+  if (!text || !value) return false;
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{N}])`, 'u').test(text);
+}
+
+/** Scope data operasional sensitif di server sebelum dikirim ke klien. */
+export function scopeStateForUser<T extends Record<string, unknown>>(state: T, user: UserProfile): T {
+  const scoped = { ...state } as Record<string, unknown>;
+  const denySlices = (keys: string[]) => {
+    for (const key of keys) {
+      if (Array.isArray(scoped[key])) scoped[key] = [];
+      else if (scoped[key] && typeof scoped[key] === 'object') scoped[key] = {};
+    }
+  };
+  if (user.modulePermissions && user.role !== 'Super Admin') {
+    const grants = new Set(user.modulePermissions);
+    for (const [slice, modules] of Object.entries(SLICE_READ_MODULES)) {
+      if (modules.some((moduleId) => grants.has(moduleId))) continue;
+      if (Array.isArray(scoped[slice])) scoped[slice] = [];
+      else if (scoped[slice] && typeof scoped[slice] === 'object') scoped[slice] = {};
+    }
+    return scoped as T;
+  }
+  if (user.role === 'Admin Survey') {
+    denySlices(['workOrders', 'reservationTransactions', 'vendorPickupTransactions', 'vendors', 'contracts', 'materialContracts', 'supervisors', 'stocks', 'sweepings', 'audits', 'customKhsPrices', 'khsCatalogOverrides', 'materialCodeMap']);
+    return scoped as T;
+  }
+  if (user.role === 'Approval') {
+    denySlices(['surveys', 'reservationTransactions', 'vendorPickupTransactions', 'vendors', 'contracts', 'materialContracts', 'supervisors', 'stocks', 'sweepings', 'constructionRules', 'materialCodeMap', 'penyulangs', 'ulps']);
+    return scoped as T;
+  }
+  if (user.role === 'Admin Gudang') {
+    denySlices(['surveys', 'daftungs', 'constructionRules', 'customKhsPrices', 'khsCatalogOverrides', 'materialCodeMap', 'penyulangs', 'ulps']);
+    return scoped as T;
+  }
+  if (user.role !== 'Vendor' && user.role !== 'Pengawas') return state;
+  const workOrders = Array.isArray(state.workOrders)
+    ? filterWorkOrdersForUser(state.workOrders as WorkOrderRecord[], user)
+    : [];
+  const woIds = new Set(workOrders.map((wo) => wo.id));
+  const relatedSurveyIds = new Set(workOrders.map((wo) => wo.surveyId).filter((id): id is string => Boolean(id)));
+  const relatedDaftungIds = new Set(workOrders.map((wo) => wo.daftungId).filter((id): id is string => Boolean(id)));
+  scoped.workOrders = workOrders;
+  scoped.reservationTransactions = Array.isArray(state.reservationTransactions)
+    ? state.reservationTransactions.filter((row) => woIds.has(String((row as { woId?: unknown }).woId)))
+    : [];
+  scoped.vendorPickupTransactions = Array.isArray(state.vendorPickupTransactions)
+    ? state.vendorPickupTransactions.filter((row) => woIds.has(String((row as { woId?: unknown }).woId)))
+    : [];
+  scoped.surveys = Array.isArray(state.surveys)
+    ? state.surveys.filter((row) => relatedSurveyIds.has((row as SurveyRecord).id))
+    : [];
+  const surveyIds = new Set((scoped.surveys as SurveyRecord[]).map((row) => row.id));
+  scoped.daftungs = Array.isArray(state.daftungs)
+    ? state.daftungs.filter((row) => relatedDaftungIds.has(String((row as { id?: unknown }).id)) || surveyIds.has(String((row as { surveyId?: unknown }).surveyId)))
+    : [];
+  scoped.audits = [];
+  scoped.sweepings = Array.isArray(state.sweepings)
+    ? state.sweepings.filter((row) => {
+        const swp = row as { woIds?: string[]; pelaksana?: string };
+        const linkedIds = Array.isArray(swp.woIds) ? swp.woIds : [];
+        if (linkedIds.length === 0 || !linkedIds.every((id) => woIds.has(id))) return false;
+        return user.role !== 'Vendor' || (Boolean(user.vendorName) && (swp.pelaksana || '').toLowerCase() === user.vendorName!.toLowerCase());
+      })
+    : [];
+  if (user.role === 'Vendor') {
+    scoped.vendors = Array.isArray(state.vendors)
+      ? state.vendors.filter((row) => String((row as { name?: unknown }).name || '').toLowerCase() === (user.vendorName || '').toLowerCase())
+      : [];
+    scoped.contracts = Array.isArray(state.contracts)
+      ? state.contracts.filter((row) => String((row as { vendorName?: unknown }).vendorName || '').toLowerCase() === (user.vendorName || '').toLowerCase())
+      : [];
+    scoped.supervisors = [];
+    scoped.materialContracts = [];
+  }
+  return scoped as T;
 }
 
 // ============================================================================

@@ -60,6 +60,12 @@ export async function POST(req: Request) {
     if (!sessionUser) {
       return NextResponse.json({ success: false, message: 'Silakan login terlebih dahulu.' }, { status: 401 });
     }
+    if (process.env.NODE_ENV === 'production') {
+      return NextResponse.json(
+        { success: false, message: 'Seed contoh dan reset data dinonaktifkan pada production.' },
+        { status: 403 }
+      );
+    }
     if (!ifEmpty && sessionUser.role !== 'Super Admin') {
       return NextResponse.json(
         { success: false, message: 'Reset database ke seed awal hanya boleh dilakukan oleh Super Admin.' },

@@ -1,18 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { canManageUsers, ensureSeedUsersInDb, getSessionUser, hashPassword, toPublicUser } from '@/lib/auth';
+import { canManageUsers, ensureSeedUsersInDb, getSessionUser, hashPassword, toPublicUserWithPermissions } from '@/lib/auth';
 import type { Role } from '@/types';
-
-const VALID_ROLES: Role[] = [
-  'Super Admin',
-  'Admin Survey',
-  'Admin Daftung',
-  'Admin WO',
-  'Pengawas',
-  'Vendor',
-  'Admin Gudang',
-  'Approval',
-];
 
 export async function GET() {
   const sessionUser = await getSessionUser();
@@ -25,7 +14,7 @@ export async function GET() {
 
   await ensureSeedUsersInDb();
   const rows = await prisma.user.findMany({ orderBy: { sysCreatedAt: 'asc' } });
-  return NextResponse.json({ success: true, users: rows.map(toPublicUser) });
+  return NextResponse.json({ success: true, users: await Promise.all(rows.map(toPublicUserWithPermissions)) });
 }
 
 export async function POST(req: Request) {
@@ -49,8 +38,15 @@ export async function POST(req: Request) {
   const password = typeof body.password === 'string' ? body.password : '';
   const role = typeof body.role === 'string' ? (body.role as Role) : null;
 
-  if (!name || !username || !role || !VALID_ROLES.includes(role)) {
+  if (!name || !username || !role) {
     return NextResponse.json({ success: false, message: 'Nama, username, dan role valid wajib diisi.' }, { status: 400 });
+  }
+  const customRole = role === 'Super Admin' ? null : await prisma.accessRole.findUnique({ where: { name: role } });
+  if (role !== 'Super Admin' && !customRole) {
+    return NextResponse.json(
+      { success: false, message: 'Pilih Super Admin atau role kustom yang sudah dibuat.' },
+      { status: 400 }
+    );
   }
   if (password.length < 6) {
     return NextResponse.json({ success: false, message: 'Password minimal 6 karakter.' }, { status: 400 });
@@ -74,11 +70,12 @@ export async function POST(req: Request) {
       name,
       username,
       passwordHash: hashPassword(password),
+      mustChangePass: true,
       role,
-      vendorId: role === 'Vendor' && typeof body.vendorId === 'string' ? body.vendorId || null : null,
-      vendorName: role === 'Vendor' && typeof body.vendorName === 'string' ? body.vendorName || null : null,
-      supervisorId: role === 'Pengawas' && typeof body.supervisorId === 'string' ? body.supervisorId || null : null,
-      supervisorName: role === 'Pengawas' && typeof body.supervisorName === 'string' ? body.supervisorName || null : null,
+      vendorId: null,
+      vendorName: null,
+      supervisorId: null,
+      supervisorName: null,
       nip: typeof body.nip === 'string' ? body.nip.trim() || null : null,
       unit: typeof body.unit === 'string' ? body.unit.trim() || null : null,
       phone: typeof body.phone === 'string' ? body.phone.trim() || null : null,
@@ -87,5 +84,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return NextResponse.json({ success: true, user: toPublicUser(created) }, { status: 201 });
+  return NextResponse.json({ success: true, user: await toPublicUserWithPermissions(created) }, { status: 201 });
 }

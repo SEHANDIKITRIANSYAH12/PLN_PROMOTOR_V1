@@ -25,6 +25,7 @@ import {
   History,
   Calculator,
   ClipboardCheck,
+  Search,
   PanelLeftClose,
   PanelLeftOpen
 } from 'lucide-react';
@@ -32,6 +33,7 @@ import {
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
+  onLogout?: () => void | Promise<void>;
   /** Mode rail (hanya berlaku di layar besar): ikon saja tanpa teks. */
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -50,8 +52,9 @@ interface NavGroup {
   items: NavItem[];
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, onToggleCollapsed }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onLogout, collapsed, onToggleCollapsed }) => {
   const { currentPage, setCurrentPage, currentRole, currentUser } = usePromotorStore();
+  const [menuSearch, setMenuSearch] = useState('');
 
   // Collapsible Groups state (default all open)
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -129,6 +132,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
     },
   ];
 
+  const normalizedSearch = menuSearch.trim().toLocaleLowerCase('id-ID');
+  const visibleGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) =>
+        canAccessPage(currentRole, item.id, currentUser?.modulePermissions) &&
+        (!normalizedSearch || item.label.toLocaleLowerCase('id-ID').includes(normalizedSearch) || group.title.toLocaleLowerCase('id-ID').includes(normalizedSearch))
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
+
   return (
     <>
       {/* Mobile Backdrop */}
@@ -177,7 +191,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
               onClick={onToggleCollapsed}
               aria-label={collapsed ? 'Buka sidebar' : 'Tutup sidebar'}
               aria-expanded={!collapsed}
-              title={collapsed ? 'Unclose sidebar (buka)' : 'Close sidebar (tutup jadi ikon)'}
+              title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
               className="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition cursor-pointer"
             >
               {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
@@ -203,8 +217,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
 
         {/* Navigation Menu with Exact Collapsible Groups */}
         <div className={`flex-1 overflow-y-auto px-3.5 py-2 space-y-3 scrollbar-thin ${collapsed ? 'lg:px-2' : ''}`}>
-          {navGroups.map((group) => {
-            const isGroupOpen = !!openGroups[group.id];
+          <label className={`relative block ${collapsed ? 'lg:hidden' : ''}`}>
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" aria-hidden="true" />
+            <input
+              type="search"
+              value={menuSearch}
+              onChange={(event) => setMenuSearch(event.target.value)}
+              placeholder="Cari menu..."
+              aria-label="Cari menu navigasi"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
+            />
+          </label>
+          {visibleGroups.length === 0 && (
+            <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500">Menu tidak ditemukan.</p>
+          )}
+          {visibleGroups.map((group) => {
+            const isGroupOpen = Boolean(normalizedSearch) || !!openGroups[group.id];
 
             return (
               <div key={group.id} className="space-y-1">
@@ -235,9 +263,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
                 {/* Submenu Items with RBAC Filter */}
                 {isGroupOpen && (
                   <div className="space-y-0.5 animate-in fade-in duration-150">
-                    {group.items
-                      .filter((item) => canAccessPage(currentRole, item.id))
-                      .map((item) => {
+                    {group.items.map((item) => {
                         const Icon = item.icon;
                         const isActive = currentPage === item.id;
 
@@ -246,6 +272,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
                             key={item.id}
                             onClick={() => {
                               setCurrentPage(item.id);
+                              setMenuSearch('');
                               onClose();
                             }}
                             title={item.label}
@@ -279,7 +306,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, collapsed, on
           </div>
 
           <button
-            onClick={() => alert('Simulasi Sesi: Keluar Akun')}
+            onClick={() => {
+              if (onLogout) void onLogout();
+              onClose();
+            }}
             title="Keluar (Logout)"
             className={`w-full py-1.5 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition ${collapsed ? 'lg:px-0 lg:gap-0' : ''}`}
           >
