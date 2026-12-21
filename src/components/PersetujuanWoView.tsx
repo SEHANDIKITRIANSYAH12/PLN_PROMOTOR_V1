@@ -21,7 +21,6 @@ import { usePromotorStore, isWoPendingApproval } from '@/store/usePromotorStore'
 import { WorkOrderRecord } from '@/types';
 import { RabDocumentModal } from '@/components/RabDocumentModal';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
-import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
 import { Pagination } from '@/components/Pagination';
 
 export const PersetujuanWoView: React.FC = () => {
@@ -215,24 +214,84 @@ export const PersetujuanWoView: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#f8fafc] border-b border-slate-200 text-[10.5px] font-semibold text-slate-500 uppercase tracking-wider">
-              <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-4">NO. WORK ORDER</th>
-                <th className="py-3 px-4">PELANGGAN & IDPEL</th>
-                <th className="py-3 px-4 text-center">PAKET</th>
-                <th className="py-3 px-4">VENDOR PELAKSANA</th>
-                <th className="py-3 px-4">PENGAWAS PLN</th>
-                <th className="py-3 px-4 text-right">VOLUME MATERIAL</th>
-                <th className="py-3 px-4 text-center">STATUS</th>
-                <th className="py-3 px-4 text-center w-44">AKSI KEPUTUSAN</th>
+        {/* MOBILE CARD VIEW: ANTREAN PERSETUJUAN (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredPending.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400">
+              Tidak ada WO dalam antrean persetujuan.
+            </div>
+          ) : (
+            paginatedPending.map((wo) => (
+              <div key={wo.id} className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono font-bold text-blue-700 text-xs">{wo.id}</span>
+                      <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                        {wo.category}
+                      </span>
+                    </div>
+                    <div className="font-bold text-slate-900 text-xs mt-1">{wo.customerName}</div>
+                    <div className="text-[10.5px] text-slate-500 mt-0.5">
+                      {wo.vendor} • {(wo.materials || []).length} Item Material
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                    Tunggu Asman
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedWoForRab(wo)}
+                    className="flex-1 py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-[11px] font-semibold border border-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Cek RAB</span>
+                  </button>
+                  {canApproveWo && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenApproveModal(wo)}
+                        className="flex-1 py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <PenTool className="w-3 h-3" />
+                        <span>Setujui</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenReject(wo.id)}
+                        className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 shrink-0 cursor-pointer transition"
+                        title="Tolak / Kembalikan"
+                      >
+                        <XCircle className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-[#f8fafc] border-b border-slate-200 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[26%]">Work Order &amp; Pelanggan</th>
+                <th className="py-3 px-3 w-[23%]">Vendor &amp; Pengawas</th>
+                <th className="py-3 px-3 w-[12%] text-center">Material</th>
+                <th className="py-3 px-3 w-[15%] text-center">Status</th>
+                <th className="py-3 px-4 w-[24%] text-right">Aksi Keputusan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredPending.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2 opacity-80" />
                     <div className="font-bold text-slate-700">Tidak ada WO dalam antrean</div>
                     <div className="text-[11px] text-slate-400 mt-0.5">Semua pengajuan Work Order telah diproses atau belum ada usulan baru</div>
@@ -242,89 +301,81 @@ export const PersetujuanWoView: React.FC = () => {
                 paginatedPending.map((wo) => {
                   const totalItems = (wo.materials || []).length;
                   return (
-                    <tr key={wo.id} className="hover:bg-amber-50/30 transition-colors divide-x divide-slate-200">
-                      <td className="py-3.5 px-4 font-mono font-bold text-blue-700">
-                        {wo.id}
-                        {wo.spkNumber && (
-                          <div className="text-[10px] font-mono text-slate-400 mt-0.5 font-normal">
-                            SPK: {wo.spkNumber}
-                          </div>
-                        )}
+                    <tr key={wo.id} className="hover:bg-amber-50/30 transition-colors">
+                      <td className="py-3 px-4 align-middle">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-bold text-blue-700">{wo.id}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border ${
+                            wo.category === 'WO Paket 1'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : wo.category === 'WO Paket 2'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-blue-50 text-blue-800 border-blue-200'
+                          }`}>
+                            {wo.category}
+                          </span>
+                        </div>
+                        <div className="font-bold text-slate-900 mt-0.5 truncate" title={wo.customerName}>{wo.customerName}</div>
+                        <div className="text-[10px] font-mono text-slate-400 mt-0.5 truncate">
+                          IDPEL: {wo.idpel || '-'}{wo.spkNumber ? ` · SPK ${wo.spkNumber}` : ''}
+                        </div>
                       </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900">{wo.customerName}</div>
-                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">IDPEL: {wo.idpel || '-'}</div>
-                      </td>
-                      <td className="py-3.5 px-4 text-center">
-                        <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${
-                          wo.category === 'WO Paket 1'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : wo.category === 'WO Paket 2'
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-blue-50 text-blue-800 border-blue-200'
-                        }`}>
-                          {wo.category}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-slate-800 flex items-center gap-1">
+                      <td className="py-3 px-3 align-middle">
+                        <div className="font-semibold text-slate-800 flex items-center gap-1 truncate" title={wo.vendor}>
                           <Building2 className="w-3 h-3 text-purple-600 shrink-0" />
-                          <span>{wo.vendor}</span>
+                          <span className="truncate">{wo.vendor}</span>
                         </div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="text-slate-700 flex items-center gap-1 text-[11px]">
+                        <div className="text-slate-500 flex items-center gap-1 text-[10.5px] mt-1 truncate" title={wo.supervisor1 || wo.supervisor}>
                           <HardHat className="w-3 h-3 text-blue-600 shrink-0" />
-                          <span>{wo.supervisor1 || wo.supervisor}</span>
+                          <span className="truncate">{wo.supervisor1 || wo.supervisor}</span>
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <span className="font-semibold text-slate-700">{totalItems} Item</span>
-                      </td>
-                      <td className="py-3.5 px-4 text-center">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                          Menunggu Persetujuan
+                      <td className="py-3 px-3 text-center align-middle">
+                        <span className="font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                          {totalItems} Item
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-center">
-                        <div className="inline-flex items-center gap-1.5 p-1 bg-slate-50 border border-slate-200/80 rounded-xl shadow-2xs">
-                          {/* 1. Review RAB (volume rencana dapat diedit langsung di dokumen) */}
+                      <td className="py-3 px-3 text-center align-middle">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                          Tunggu Asman
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right align-middle">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => setSelectedWoForRab(wo)}
-                            className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200/80 transition flex items-center gap-1.5 cursor-pointer shadow-2xs hover:text-slate-900"
+                            className="px-2 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold border border-slate-200 transition inline-flex items-center gap-1 cursor-pointer"
                             title="Review RAB & Edit Volume Material / Jasa"
                           >
                             <Eye className="w-3.5 h-3.5 text-slate-500" />
                             <span>RAB</span>
                           </button>
-                          
-                          {/* 2. Tombol Tanda Tangan & Setujui (khusus Approval / Super Admin) */}
+
                           {canApproveWo && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => handleOpenApproveModal(wo)}
-                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
                                 title="Tanda Tangani dan Sahkan Work Order"
                               >
-                                <PenTool className="w-3.5 h-3.5 stroke-[2.2]" />
+                                <PenTool className="w-3 h-3" />
                                 <span>Setujui</span>
                               </button>
-                              
-                              {/* 3. Tombol Tolak / Kembalikan */}
+
                               <button
                                 type="button"
                                 onClick={() => handleOpenReject(wo.id)}
-                                className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200/80 hover:border-rose-200 transition cursor-pointer"
+                                className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 hover:border-rose-200 transition cursor-pointer"
                                 title="Kembalikan WO ke Admin (Minta Revisi)"
                               >
-                                <XCircle className="w-4 h-4" />
+                                <XCircle className="w-3.5 h-3.5" />
                               </button>
                             </>
                           )}
-                          <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                          
                         </div>
                       </td>
                     </tr>
@@ -354,67 +405,142 @@ export const PersetujuanWoView: React.FC = () => {
           <span className="text-xs text-slate-400">Total: {approved.length + rejected.length} WO diproses</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#f8fafc] border-b border-slate-200 text-[10.5px] font-semibold text-slate-500 uppercase tracking-wider">
-              <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-4">NO. WORK ORDER</th>
-                <th className="py-3 px-4">PELANGGAN</th>
-                <th className="py-3 px-4">VENDOR</th>
-                <th className="py-3 px-4">PENANGGUNG JAWAB (ASMAN)</th>
-                <th className="py-3 px-4 text-center">TANDA TANGAN</th>
-                <th className="py-3 px-4">CATATAN / ALASAN</th>
-                <th className="py-3 px-4 text-center">STATUS KEPUTUSAN</th>
-                <th className="py-3 px-4 text-center w-24">DOKUMEN</th>
+        {/* MOBILE CARD VIEW: RIWAYAT KEPUTUSAN (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {paginatedHistory.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400">
+              Belum ada riwayat keputusan Work Order.
+            </div>
+          ) : (
+            paginatedHistory.map((wo) => {
+              const isApproved =
+                wo.approvalStatus === 'APPROVED' ||
+                wo.status === 'Konstruksi' ||
+                wo.status === 'Selesai' ||
+                wo.status === 'Closeout';
+
+              return (
+                <div key={wo.id} className="p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-slate-900 text-xs">{wo.id}</div>
+                      <div className="font-bold text-slate-800 text-xs mt-0.5 leading-snug">{wo.customerName}</div>
+                      <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">{wo.vendor}</div>
+                    </div>
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${
+                        isApproved
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-rose-50 text-rose-700 border-rose-200'
+                      }`}
+                    >
+                      {isApproved ? 'Disetujui' : 'Dikembalikan'}
+                    </span>
+                  </div>
+
+                  <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1 text-[10.5px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 truncate">
+                          {wo.approverName || 'WEGIG DIDIK KURNIAWAN'}
+                        </div>
+                        <div className="text-[10px] text-blue-700 font-semibold">
+                          {wo.approverRole || 'ASMAN KONSTRUKSI'} · {wo.approvedAt || 'Tervalidasi'}
+                        </div>
+                      </div>
+                      {wo.approverSignature && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={wo.approverSignature}
+                          alt="TTD"
+                          className="h-6 w-auto object-contain border border-slate-200 rounded bg-white p-0.5 shrink-0"
+                        />
+                      )}
+                    </div>
+                    <div className="pt-1 border-t border-slate-200/70">
+                      {wo.rejectionReason ? (
+                        <span className="text-rose-600 font-medium">{wo.rejectionReason}</span>
+                      ) : (
+                        <span className="text-slate-500">{wo.catatan || 'Sesuai spesifikasi teknis'}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-1.5 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedWoForRab(wo)}
+                      className="w-full py-2 px-3 text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg text-[11px] font-bold transition cursor-pointer inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Lihat Dokumen &amp; RAB</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW: RIWAYAT KEPUTUSAN (md+) */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-[#f8fafc] border-b border-slate-200 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[25%]">WO, Pelanggan &amp; Vendor</th>
+                <th className="py-3 px-3 w-[23%]">Pejabat Penyetuju</th>
+                <th className="py-3 px-3 w-[23%]">Catatan / Alasan</th>
+                <th className="py-3 px-3 w-[14%] text-center">Status</th>
+                <th className="py-3 px-4 w-[15%] text-right">Dokumen</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {paginatedHistory.map((wo) => (
-                <tr key={wo.id} className="hover:bg-slate-50/70 divide-x divide-slate-200">
-                  <td className="py-3 px-4 font-mono font-bold text-slate-900">{wo.id}</td>
-                  <td className="py-3 px-4 font-medium text-slate-800">{wo.customerName}</td>
-                  <td className="py-3 px-4 text-slate-600">{wo.vendor}</td>
-                  <td className="py-3 px-4 text-slate-600">
-                    <span className="font-semibold text-slate-800">{wo.approverName || 'WEGIG DIDIK KURNIAWAN'}</span>
-                    <div className="text-[10px] text-blue-700 font-semibold">{wo.approverRole || 'ASMAN KONSTRUKSI'}</div>
-                    <div className="text-[10px] text-slate-400">{wo.approvedAt || 'Tervalidasi'}</div>
+                <tr key={wo.id} className="hover:bg-slate-50/70">
+                  <td className="py-3 px-4 align-middle">
+                    <div className="font-mono font-bold text-slate-900">{wo.id}</div>
+                    <div className="font-semibold text-slate-700 truncate mt-0.5" title={wo.customerName}>{wo.customerName}</div>
+                    <div className="text-[10.5px] text-slate-400 truncate">{wo.vendor}</div>
                   </td>
-                  <td className="py-3 px-4 text-center">
-                    {wo.approverSignature ? (
-                      <div className="p-1 bg-slate-50 border border-slate-200 rounded-md inline-block">
-                        <img src={wo.approverSignature} alt="Tanda Tangan" className="h-7 w-auto object-contain" />
+                  <td className="py-3 px-3 align-middle">
+                    <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 truncate">{wo.approverName || 'WEGIG DIDIK KURNIAWAN'}</div>
+                        <div className="text-[10px] text-blue-700 font-semibold truncate">{wo.approverRole || 'ASMAN KONSTRUKSI'}</div>
+                        <div className="text-[10px] text-slate-400">{wo.approvedAt || 'Tervalidasi'}</div>
                       </div>
-                    ) : (
-                      <span className="text-[10px] text-slate-400 italic">Paraf Sistem</span>
-                    )}
+                      {wo.approverSignature && (
+                        <img src={wo.approverSignature} alt="TTD" className="h-6 w-auto object-contain border border-slate-200 rounded bg-slate-50 p-0.5 shrink-0" />
+                      )}
+                    </div>
                   </td>
-                  <td className="py-3 px-4 text-slate-600 max-w-xs">
+                  <td className="py-3 px-3 align-middle">
                     {wo.rejectionReason ? (
-                      <span className="text-rose-600 font-medium text-[11px]">{wo.rejectionReason}</span>
+                      <span className="text-rose-600 font-medium text-[11px] line-clamp-2" title={wo.rejectionReason}>{wo.rejectionReason}</span>
                     ) : (
-                      <span className="text-slate-500 text-[11px]">{wo.catatan || 'Sesuai spesifikasi teknis'}</span>
+                      <span className="text-slate-500 text-[11px] line-clamp-2">{wo.catatan || 'Sesuai spesifikasi teknis'}</span>
                     )}
                   </td>
-                  <td className="py-3 px-4 text-center">
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      wo.approvalStatus === 'APPROVED' || wo.status === 'Konstruksi'
+                  <td className="py-3 px-3 text-center align-middle">
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      wo.approvalStatus === 'APPROVED' || wo.status === 'Konstruksi' || wo.status === 'Selesai' || wo.status === 'Closeout'
                         ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                         : 'bg-rose-50 text-rose-700 border border-rose-200'
                     }`}>
-                      {wo.approvalStatus === 'APPROVED' || wo.status === 'Konstruksi' ? 'Disetujui (Terbit)' : 'Dikembalikan'}
+                      {wo.approvalStatus === 'APPROVED' || wo.status === 'Konstruksi' || wo.status === 'Selesai' || wo.status === 'Closeout' ? 'Disetujui' : 'Dikembalikan'}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-center">
-                    <div className="flex items-center justify-center gap-1.5">
+                  <td className="py-3 px-4 text-right align-middle">
+                    <div className="inline-flex items-center justify-end gap-1">
                       <button
                         type="button"
                         onClick={() => setSelectedWoForRab(wo)}
-                        className="px-2 py-1 text-blue-600 hover:bg-blue-50 rounded text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1"
+                        className="px-2 py-1 text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1"
                       >
                         <Eye className="w-3 h-3" />
-                        <span>Lihat Dokumen</span>
+                        <span>Dokumen</span>
                       </button>
-                      <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                      
                     </div>
                   </td>
                 </tr>

@@ -18,6 +18,7 @@ import { SurveyView } from '@/components/SurveyView';
 import { PraDaftungView } from '@/components/PraDaftungView';
 import { DaftungView } from '@/components/DaftungView';
 import { StandardConstructionView } from '@/components/StandardConstructionView';
+import { MasterPenyulangUlpView } from '@/components/MasterPenyulangUlpView';
 import { MasterKhsView } from '@/components/MasterKhsView';
 import { MasterPengawasView } from '@/components/MasterPengawasView';
 import { ContractView } from '@/components/ContractView';
@@ -27,10 +28,9 @@ import { PersetujuanWoView } from '@/components/PersetujuanWoView';
 import { VendorPengambilanView } from '@/components/VendorPengambilanView';
 import { ReservasiMaterialView } from '@/components/ReservasiMaterialView';
 import { VerifikasiPengawasView } from '@/components/VerifikasiPengawasView';
-import { WarehouseView } from '@/components/WarehouseView';
+import { StokAnalisisView } from '@/components/StokAnalisisView';
 import { MutasiMaterialView } from '@/components/MutasiMaterialView';
 import { SweepingMaterialView } from '@/components/SweepingMaterialView';
-import { AnalisisKebutuhanMaterialView } from '@/components/AnalisisKebutuhanMaterialView';
 import { AuditView } from '@/components/AuditView';
 import { PengaturanView } from '@/components/PengaturanView';
 
@@ -249,18 +249,21 @@ export default function Home() {
           {effectivePage === 'verifikasi-pengawas' && <VerifikasiPengawasView />}
 
           {/* 4. PERSEDIAAN */}
-          {effectivePage === 'stok-gudang'              && <WarehouseView />}
+          {effectivePage === 'stok-gudang'              && <StokAnalisisView initialTab="stok" />}
           {effectivePage === 'mutasi-material'          && <MutasiMaterialView />}
-          {effectivePage === 'analisis-material'        && <AnalisisKebutuhanMaterialView />}
+          {effectivePage === 'analisis-material'        && <StokAnalisisView initialTab="analisis" />}
 
-          {/* 5. MASTER DATA & STANDAR */}
+          {/* 5. MASTER DATA */}
           {effectivePage === 'kontrak'         && <ContractView />}
           {effectivePage === 'master-material' && <MasterMaterialView />}
-          {effectivePage === 'pengawas'   && <MasterPengawasView />}
-          {effectivePage === 'khs'        && <MasterKhsView />}
-          {effectivePage === 'std'        && <StandardConstructionView />}
-          {effectivePage === 'audit'      && <AuditView />}
-          {effectivePage === 'pengaturan' && <PengaturanView />}
+          {effectivePage === 'khs'             && <MasterKhsView />}
+          {effectivePage === 'pengawas'        && <MasterPengawasView />}
+          {effectivePage === 'std'             && <StandardConstructionView />}
+          {effectivePage === 'penyulang-ulp'   && <MasterPenyulangUlpView />}
+
+          {/* 6. SISTEM */}
+          {effectivePage === 'audit'           && <AuditView />}
+          {effectivePage === 'pengaturan'      && <PengaturanView />}
         </main>
       </div>
     </div>

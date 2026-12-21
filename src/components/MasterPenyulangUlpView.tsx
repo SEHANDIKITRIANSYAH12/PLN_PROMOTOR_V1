@@ -8,8 +8,6 @@ import {
   Building2,
   Search,
   Plus,
-  Edit3,
-  Trash2,
   CheckCircle2,
   X,
   MapPin,
@@ -17,6 +15,7 @@ import {
   Hash,
 } from 'lucide-react';
 import { Pagination } from '@/components/Pagination';
+import { EditActionButton, DeleteActionButton } from '@/components/ActionIconButtons';
 
 type ActiveTab = 'penyulang' | 'ulp';
 
@@ -240,30 +239,30 @@ export const MasterPenyulangUlpView: React.FC = () => {
       {/* Tabs + Filters */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="px-4 pt-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => handleSwitchTab('penyulang')}
-              className={`px-4 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-2 cursor-pointer ${
+              className={`px-3 sm:px-4 py-2.5 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
                 activeTab === 'penyulang'
                   ? 'border-blue-600 text-blue-700 bg-blue-50/40 rounded-t-lg'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              <Zap className="w-4 h-4" />
-              <span>Master Penyulang ({totalPenyulang})</span>
+              <Zap className="w-4 h-4 shrink-0" />
+              <span className="truncate">Penyulang ({totalPenyulang})</span>
             </button>
             <button
               type="button"
               onClick={() => handleSwitchTab('ulp')}
-              className={`px-4 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-2 cursor-pointer ${
+              className={`px-3 sm:px-4 py-2.5 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
                 activeTab === 'ulp'
                   ? 'border-blue-600 text-blue-700 bg-blue-50/40 rounded-t-lg'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              <Building2 className="w-4 h-4" />
-              <span>Unit Layanan Pelanggan / ULP ({totalUlp})</span>
+              <Building2 className="w-4 h-4 shrink-0" />
+              <span className="truncate">ULP ({totalUlp})</span>
             </button>
           </div>
         </div>
@@ -305,7 +304,37 @@ export const MasterPenyulangUlpView: React.FC = () => {
         {/* Table Content */}
         {activeTab === 'penyulang' ? (
           <>
-            <div className="overflow-x-auto">
+            {/* MOBILE CARD VIEW: PENYULANG (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {paginatedPenyulangs.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  Tidak ada data penyulang yang sesuai pencarian.
+                </div>
+              ) : (
+                paginatedPenyulangs.map((p) => (
+                  <div key={p.id} className="p-3.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 text-xs truncate">{p.name}</div>
+                      <span
+                        className={`inline-flex mt-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          p.status === 'AKTIF'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {p.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <EditActionButton size="sm" onClick={() => openEditPenyulang(p)} title="Edit Penyulang" />
+                      <DeleteActionButton size="sm" onClick={() => handleDeletePenyulang(p)} title="Hapus Penyulang" />
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-100/80 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase tracking-wider">
@@ -338,22 +367,8 @@ export const MasterPenyulangUlpView: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditPenyulang(p)}
-                              title="Edit Penyulang"
-                              className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePenyulang(p)}
-                              title="Hapus Penyulang"
-                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <EditActionButton size="sm" onClick={() => openEditPenyulang(p)} title="Edit Penyulang" />
+                            <DeleteActionButton size="sm" onClick={() => handleDeletePenyulang(p)} title="Hapus Penyulang" />
                           </div>
                         </td>
                       </tr>
@@ -377,7 +392,52 @@ export const MasterPenyulangUlpView: React.FC = () => {
           </>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            {/* MOBILE CARD VIEW: ULP (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {paginatedUlps.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  Tidak ada data ULP yang sesuai pencarian.
+                </div>
+              ) : (
+                paginatedUlps.map((u) => (
+                  <div key={u.id} className="p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-slate-900 text-xs">{u.name}</span>
+                          {u.code && (
+                            <span className="font-mono text-[10px] font-semibold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded border border-slate-200">
+                              {u.code}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">{u.address || '—'}</div>
+                      </div>
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${
+                          u.status === 'AKTIF'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {u.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <div className="text-[10.5px] text-slate-500 truncate">
+                        Manager: <b className="text-slate-700">{u.manager || '—'}</b>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <EditActionButton size="sm" onClick={() => openEditUlp(u)} title="Edit ULP" />
+                        <DeleteActionButton size="sm" onClick={() => handleDeleteUlp(u)} title="Hapus ULP" />
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-100/80 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase tracking-wider">
@@ -418,22 +478,8 @@ export const MasterPenyulangUlpView: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditUlp(u)}
-                              title="Edit ULP"
-                              className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteUlp(u)}
-                              title="Hapus ULP"
-                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <EditActionButton size="sm" onClick={() => openEditUlp(u)} title="Edit ULP" />
+                            <DeleteActionButton size="sm" onClick={() => handleDeleteUlp(u)} title="Hapus ULP" />
                           </div>
                         </td>
                       </tr>

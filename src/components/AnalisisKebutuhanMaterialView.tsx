@@ -29,7 +29,11 @@ export interface MaterialCustomerDetail {
   unit: string;
 }
 
-export const AnalisisKebutuhanMaterialView: React.FC = () => {
+interface AnalisisKebutuhanMaterialViewProps {
+  embedded?: boolean;
+}
+
+export const AnalisisKebutuhanMaterialView: React.FC<AnalisisKebutuhanMaterialViewProps> = ({ embedded = false }) => {
   const { 
     stocks, 
     surveys, 
@@ -626,7 +630,38 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {embedded && (
+        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <p className="text-xs text-slate-500">
+            Perbandingan proyeksi kebutuhan Survey (Potensi Daftung), Daftung, dan Reservasi WO terhadap stok riil gudang.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleOpenExportModal}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+              title="Export data material ke Microsoft Excel (.xls)"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Export Excel
+            </button>
+            <button
+              onClick={handleOpenExportModal}
+              className="px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+              title="Export data ke CSV"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-500" /> CSV
+            </button>
+            <button
+              onClick={handlePrint}
+              className="px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+            >
+              <Printer className="w-3.5 h-3.5" /> Cetak
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header Banner - Mengikuti Standar Daftung & Warehouse */}
+      {!embedded && (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
         <div>
           <div className="flex items-center gap-2 mb-1">
@@ -666,6 +701,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
           </button>
         </div>
       </div>
+      )}
 
       {/* KPI Cards Ringkasan */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 print:hidden">
@@ -821,150 +857,208 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
           </div>
         </div>
 
-        {/* Tabel Analisis Kebutuhan Material Bersih & Rapi */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[11px] tracking-wider">
-              <tr className="divide-x divide-blue-200">
-                <th className="p-3 px-3.5 w-12 text-center">NO</th>
-                <th className="p-3 px-4 w-36 font-mono text-center">NOMOR MATERIAL</th>
-                <th className="p-3 px-4 min-w-[260px]">NAMA MATERIAL</th>
-                
-                {/* Blok Biru Sesuai Permintaan Client */}
-                <th className="p-3 px-4 w-36 text-right bg-blue-200/70 text-blue-950 font-bold">
-                  POTENSI DAFTUNG (SURVEY)
-                </th>
-                <th className="p-3 px-4 w-28 text-right">DAFTUNG</th>
-                <th className="p-3 px-4 w-28 text-right">RESERVASI</th>
-                
-                {/* Daftung Belum Reservasi (Daftung - Reservasi) */}
-                <th className="p-3 px-4 w-44 text-right bg-blue-200/70 text-blue-950 font-bold">
-                  <div className="flex flex-col items-end">
-                    <span>DAFTUNG BELUM RESERVASI</span>
-                    <span className="text-[9px] font-normal text-blue-800 normal-case">(Daftung - Reservasi)</span>
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {paginatedRows.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400 font-medium">
+              <Package className="w-8 h-8 mx-auto text-slate-300 mb-2" />
+              Tidak ada material yang cocok dengan kriteria pencarian.
+            </div>
+          ) : (
+            paginatedRows.map((r) => {
+              const isDefisit = r.kekurangan < 0;
+              const isExpanded = expandedMaterial === r.code;
+
+              return (
+                <div key={r.code} className="p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 text-xs leading-snug">{r.name}</div>
+                      <div className="flex items-center gap-1.5 mt-1 text-[10px]">
+                        <span className="font-mono font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                          {r.code}
+                        </span>
+                        <span className="text-slate-400">{r.category} · {r.unit}</span>
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold shrink-0 ${
+                      isDefisit
+                        ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    }`}>
+                      {r.kekurangan > 0 ? `+${r.kekurangan}` : r.kekurangan} {r.unit}
+                    </span>
                   </div>
-                </th>
-                <th className="p-3 px-4 w-32 text-right bg-slate-100/80 text-slate-900 font-black">
-                  TOTAL KEBUTUHAN
-                </th>
-                <th className="p-3 px-4 w-32 text-right">STOK GUDANG</th>
-                <th className="p-3 px-4 w-36 text-center">SAFETY STOCK</th>
+
+                  <div className="grid grid-cols-4 gap-1 text-center text-[10px] bg-slate-50 p-2 rounded-lg border border-slate-100 font-mono">
+                    <div>
+                      <span className="text-slate-400 font-sans block text-[9.5px]">Potensi</span>
+                      <b className="text-blue-900">{r.potensiDaftung || 0}</b>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 font-sans block text-[9.5px]">Daftung</span>
+                      <b className="text-slate-700">{r.daftung || 0}</b>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 font-sans block text-[9.5px]">Butuh</span>
+                      <b className="text-slate-900">{r.totalKebutuhan}</b>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 font-sans block text-[9.5px]">Stok</span>
+                      <b className="text-emerald-700">{r.stokGudang}</b>
+                    </div>
+                  </div>
+
+                  {r.customers.length > 0 && (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedMaterial(isExpanded ? null : r.code)}
+                        className={`w-full py-1.5 px-3 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer border ${
+                          isExpanded
+                            ? 'bg-blue-600 text-white border-blue-700'
+                            : 'bg-blue-50 text-blue-700 hover:bg-blue-100 border-blue-200'
+                        }`}
+                      >
+                        <Users className="w-3 h-3" />
+                        <span>{isExpanded ? 'Tutup' : 'Lihat'} Rincian {r.customers.length} Pelanggan</span>
+                        <ChevronDown className={`w-3 h-3 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {isExpanded && (
+                        <div className="bg-slate-50 rounded-lg border border-slate-200 divide-y divide-slate-200/70 text-[10.5px]">
+                          {r.customers.map((c, cIdx) => (
+                            <div key={cIdx} className="p-2 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-800 truncate">{c.customerName}</div>
+                                <div className="text-[10px] text-slate-500">
+                                  {c.type === 'POTENSI_DAFTUNG'
+                                    ? 'Potensi Daftung (Survey)'
+                                    : c.type === 'DAFTUNG'
+                                    ? 'Daftung (Sudah Bayar)'
+                                    : 'Reservasi (WO Aktif)'}
+                                </div>
+                              </div>
+                              <span className="font-mono font-bold text-blue-800 shrink-0">
+                                {c.qty} {r.unit}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Tabel Analisis Kebutuhan Material — 5 Kolom Ringkas Tanpa Scroll Horizontal (Desktop md+) */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[34%]">Material &amp; Pelanggan</th>
+                <th className="py-3 px-3 w-[17%] text-right bg-blue-50/40 text-blue-900">Potensi &amp; Daftung</th>
+                <th className="py-3 px-3 w-[17%] text-right">Reservasi &amp; Belum</th>
+                <th className="py-3 px-3 w-[18%] text-right">Kebutuhan vs Stok</th>
+                <th className="py-3 px-4 w-[14%] text-center">Safety Stock</th>
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-100">
               {paginatedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400 font-medium">
+                  <td colSpan={5} className="py-12 text-center text-slate-400 font-medium">
                     <Package className="w-8 h-8 mx-auto text-slate-300 mb-2" />
                     Tidak ada material yang cocok dengan kriteria pencarian.
                   </td>
                 </tr>
               ) : (
-                paginatedRows.map((r, idx) => {
+                paginatedRows.map((r) => {
                   const isDefisit = r.kekurangan < 0;
                   const isExpanded = expandedMaterial === r.code;
 
                   return (
                     <React.Fragment key={r.code}>
-                      <tr 
-                        className={`hover:bg-slate-50/80 transition-colors divide-x divide-slate-200 ${
+                      <tr
+                        className={`hover:bg-slate-50/80 transition-colors ${
                           isExpanded ? 'bg-blue-50/30' : ''
                         }`}
                       >
-                        {/* NO */}
-                        <td className="p-3 px-3 text-center text-slate-500 font-mono">
-                          {(currentPageNum - 1) * pageSize + idx + 1}
-                        </td>
-
-                        {/* Nomor Material */}
-                        <td className="p-3 px-4 font-mono font-bold text-slate-800 text-[11px] bg-slate-50/50 text-center">
-                          {r.code}
-                        </td>
-
-                        {/* Nama Material & Dropdown Rincian Pelanggan */}
-                        <td className="p-3 px-4">
-                          <div className="font-bold text-slate-800 leading-snug">{r.name}</div>
-                          <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                            <span className="text-[10px] text-slate-500 font-medium">
-                              {r.category} • Satuan: <span className="font-semibold text-slate-700">{r.unit}</span>
+                        {/* 1. Material, Kode & Rincian Pelanggan */}
+                        <td className="py-3 px-4 align-middle">
+                          <div className="font-bold text-slate-900 leading-snug truncate" title={r.name}>
+                            {r.name}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            <span className="font-mono text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                              {r.code}
                             </span>
-                            {r.customers.length > 0 ? (
+                            <span className="text-[10px] text-slate-400">
+                              {r.category} · {r.unit}
+                            </span>
+                            {r.customers.length > 0 && (
                               <button
                                 type="button"
                                 onClick={() => setExpandedMaterial(isExpanded ? null : r.code)}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold transition cursor-pointer border ${
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition cursor-pointer border ${
                                   isExpanded
-                                    ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
+                                    ? 'bg-blue-600 text-white border-blue-700'
                                     : 'bg-blue-50 text-blue-700 hover:bg-blue-100 border-blue-200'
                                 }`}
-                                title="Klik untuk membuka dropdown rincian nama pelanggan"
+                                title="Klik untuk melihat rincian pelanggan"
                               >
-                                <Users className="w-3 h-3" />
-                                <span>Rincian {r.customers.length} Pelanggan</span>
-                                <ChevronDown className={`w-3 h-3 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                                <Users className="w-2.5 h-2.5" />
+                                <span>{r.customers.length} Pelanggan</span>
+                                <ChevronDown className={`w-2.5 h-2.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                               </button>
-                            ) : (
-                              <span className="text-[10px] text-slate-400 italic">Belum ada alokasi pelanggan</span>
                             )}
                           </div>
                         </td>
 
-                        {/* Potensi Daftung (Survey) - Blok Biru Elegan */}
-                        <td className="p-3 px-4 text-right font-mono font-bold text-blue-900 bg-blue-50/50">
-                          {r.potensiDaftung > 0 ? (
-                            <span>{r.potensiDaftung.toLocaleString('id-ID')} <span className="text-[10px] text-slate-400 font-normal">{r.unit}</span></span>
-                          ) : (
-                            <span className="text-slate-400 font-normal">—</span>
-                          )}
+                        {/* 2. Potensi (Survey) & Daftung */}
+                        <td className="py-3 px-3 text-right align-middle font-mono bg-blue-50/15">
+                          <div className="text-blue-900 font-bold text-[11px]">
+                            <span className="text-[9.5px] font-sans text-slate-400 font-normal">Potensi: </span>
+                            {r.potensiDaftung > 0 ? r.potensiDaftung.toLocaleString('id-ID') : '—'}
+                          </div>
+                          <div className="text-slate-700 font-semibold text-[11px] mt-0.5">
+                            <span className="text-[9.5px] font-sans text-slate-400 font-normal">Daftung: </span>
+                            {r.daftung > 0 ? r.daftung.toLocaleString('id-ID') : '—'}
+                          </div>
                         </td>
 
-                        {/* Daftung */}
-                        <td className="p-3 px-4 text-right font-mono font-semibold text-slate-700">
-                          {r.daftung > 0 ? (
-                            <span>{r.daftung.toLocaleString('id-ID')} <span className="text-[10px] text-slate-400 font-normal">{r.unit}</span></span>
-                          ) : (
-                            <span className="text-slate-400 font-normal">—</span>
-                          )}
+                        {/* 3. Reservasi & Belum Reservasi */}
+                        <td className="py-3 px-3 text-right align-middle font-mono">
+                          <div className="text-amber-800 font-semibold text-[11px]">
+                            <span className="text-[9.5px] font-sans text-slate-400 font-normal">Res: </span>
+                            {r.reservasi > 0 ? r.reservasi.toLocaleString('id-ID') : '—'}
+                          </div>
+                          <div className="text-indigo-900 font-bold text-[11px] mt-0.5">
+                            <span className="text-[9.5px] font-sans text-slate-400 font-normal">Belum: </span>
+                            {r.daftungMinusReservasi !== 0 ? r.daftungMinusReservasi.toLocaleString('id-ID') : '0'}
+                          </div>
                         </td>
 
-                        {/* Reservasi */}
-                        <td className="p-3 px-4 text-right font-mono font-semibold text-amber-800">
-                          {r.reservasi > 0 ? (
-                            <span>{r.reservasi.toLocaleString('id-ID')} <span className="text-[10px] text-slate-400 font-normal">{r.unit}</span></span>
-                          ) : (
-                            <span className="text-slate-400 font-normal">—</span>
-                          )}
+                        {/* 4. Total Kebutuhan vs Stok Gudang */}
+                        <td className="py-3 px-3 text-right align-middle font-mono">
+                          <div className="text-slate-900 font-black text-[11.5px]">
+                            <span className="text-[9.5px] font-sans text-slate-400 font-normal">Butuh: </span>
+                            {r.totalKebutuhan.toLocaleString('id-ID')}
+                          </div>
+                          <div className="text-slate-700 font-semibold text-[11px] mt-0.5">
+                            <span className="text-[9.5px] font-sans text-slate-400 font-normal">Stok: </span>
+                            {r.stokGudang.toLocaleString('id-ID')} {r.unit}
+                          </div>
                         </td>
 
-                        {/* Daftung Belum Reservasi - Blok Biru Elegan */}
-                        <td className="p-3 px-4 text-right font-mono font-bold text-indigo-950 bg-blue-50/50">
-                          {r.daftungMinusReservasi !== 0 ? (
-                            <span>{r.daftungMinusReservasi.toLocaleString('id-ID')} <span className="text-[10px] text-slate-400 font-normal">{r.unit}</span></span>
-                          ) : (
-                            <span className="text-slate-400 font-normal">0</span>
-                          )}
-                        </td>
-
-                        {/* Total Kebutuhan */}
-                        <td className="p-3 px-4 text-right font-mono font-black text-slate-900 bg-slate-50/80">
-                          {r.totalKebutuhan > 0 ? (
-                            <span>{r.totalKebutuhan.toLocaleString('id-ID')} <span className="text-[10px] text-slate-500 font-normal">{r.unit}</span></span>
-                          ) : (
-                            <span className="text-slate-400 font-normal">0</span>
-                          )}
-                        </td>
-
-                        {/* Stok Gudang */}
-                        <td className="p-3 px-4 text-right font-mono font-bold text-slate-800">
-                          {r.stokGudang.toLocaleString('id-ID')} <span className="text-[10px] text-slate-400 font-normal">{r.unit}</span>
-                        </td>
-
-                        {/* Safety Stock Badge */}
-                        <td className="p-3 px-4 text-center">
-                          <span className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[11px] font-mono font-bold ${
-                            isDefisit 
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs' 
+                        {/* 5. Safety Stock Badge */}
+                        <td className="py-3 px-4 text-center align-middle">
+                          <span className={`inline-flex items-center justify-center px-2.5 py-1 rounded-full text-[10.5px] font-mono font-bold ${
+                            isDefisit
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
                               : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                           }`}>
                             {r.kekurangan > 0 ? `+${r.kekurangan}` : r.kekurangan} {r.unit}
@@ -975,7 +1069,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
                       {/* Dropdown Rincian Nama Pelanggan Yang Membutuhkan Material Ini */}
                       {isExpanded && (
                         <tr className="bg-blue-50/30 border-b border-blue-200">
-                          <td colSpan={10} className="p-3.5 px-6">
+                          <td colSpan={5} className="p-3.5 px-6">
                             <div className="bg-white rounded-xl border border-blue-200 p-4 shadow-2xs space-y-3">
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                                 <div className="flex items-center gap-2">

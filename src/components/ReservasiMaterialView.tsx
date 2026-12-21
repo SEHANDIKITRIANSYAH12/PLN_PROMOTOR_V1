@@ -24,7 +24,6 @@ import { WorkOrderRecord, WoMaterialItem } from '@/types';
 import { calculateRabFromSurvey } from '@/data/surveyRabCalculator';
 import type { RabRowItem } from '@/data/rabMasterData';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
-import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
 import { Pagination } from '@/components/Pagination';
 
 const parseSupervisor = (s?: string) => {
@@ -1597,7 +1596,7 @@ export const ReservasiMaterialView: React.FC = () => {
                       <Eye className="w-4 h-4" />
                       <span>Rincian</span>
                     </button>
-                    <SuperAdminDeleteWoButton wo={wo} />
+                    
                   </div>
                 </div>
               );
@@ -1605,26 +1604,22 @@ export const ReservasiMaterialView: React.FC = () => {
           )}
         </div>
 
-        {/* DESKTOP TABLE VIEW (md+) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
-              <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 min-w-[155px]">NO. WO</th>
-                <th className="py-3 px-3.5 min-w-[150px]">NO. SPK</th>
-                <th className="py-3 px-3.5 min-w-[170px]">PELANGGAN</th>
-                <th className="py-3 px-3.5 min-w-[155px]">LOKASI</th>
-                <th className="py-3 px-3.5 min-w-[160px]">VENDOR</th>
-                <th className="py-3 px-3.5 min-w-[210px]">PENGAWAS LAPANGAN</th>
-                <th className="py-3 px-3 text-center min-w-[155px] bg-blue-50/50 text-blue-900">STATUS RESERVASI SAP</th>
-                <th className="py-3 px-3 text-center min-w-[155px] bg-indigo-50/50 text-indigo-900">STATUS RESERVASI NON-SAP</th>
-                <th className="py-3 px-2.5 text-center min-w-[125px] w-32">AKSI</th>
+        {/* DESKTOP TABLE VIEW (md+) — 5 Kolom Ringkas Tanpa Scroll Horizontal */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase text-[10.5px] font-bold tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[27%]">Work Order &amp; Pelanggan</th>
+                <th className="py-3 px-3 w-[23%]">Vendor &amp; Pengawas</th>
+                <th className="py-3 px-3 w-[18%] text-center bg-blue-50/40 text-blue-900">Reservasi SAP</th>
+                <th className="py-3 px-3 w-[18%] text-center bg-indigo-50/40 text-indigo-900">Reservasi Non-SAP</th>
+                <th className="py-3 px-4 w-[14%] text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredWos.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <Boxes className="w-10 h-10 mx-auto mb-2 opacity-40 text-blue-500" />
                     Tidak ada data Work Order pada kategori reservasi ini
                   </td>
@@ -1636,17 +1631,18 @@ export const ReservasiMaterialView: React.FC = () => {
                   const isTiang = isTiangWo(wo);
                   const isAllMaterialReserved = isWoAllMaterialTaken(wo);
 
-                  // Pengawas 1 & Pengawas 2
                   const p1 = wo.supervisor1 || wo.supervisor || 'Hasian Sitorus (TC Lola Konstruksi)';
                   const p2 = wo.supervisor2 || (wo.category === 'WO Paket 2' ? 'Winnetou Chandra Sadli (Officer Kinerja Konstruksi)' : 'Daud Febrizer (TL Teknik ULP Rangkasbitung)');
+                  const s1 = parseSupervisor(p1);
+                  const s2 = parseSupervisor(p2);
 
                   return (
-                    <tr key={wo.id} className="hover:bg-slate-50/70 transition-colors divide-x divide-slate-200">
-                      {/* 1. NO. WO */}
-                      <td className="py-3 px-3.5 font-mono font-bold text-blue-700 align-top">
-                        <div className="flex flex-col gap-1 items-start">
-                          <span className="text-xs font-bold text-blue-700">{wo.id}</span>
-                          <span className={`text-[9.5px] px-2 py-0.5 rounded-md font-bold tracking-tight whitespace-nowrap border ${
+                    <tr key={wo.id} className="hover:bg-slate-50/70 transition-colors">
+                      {/* 1. WO, PAKET, PELANGGAN & LOKASI */}
+                      <td className="py-3 px-4 align-top">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-xs font-bold text-blue-700">{wo.id}</span>
+                          <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold border ${
                             isTiang
                               ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                               : wo.category === 'WO Paket 1'
@@ -1655,98 +1651,40 @@ export const ReservasiMaterialView: React.FC = () => {
                               ? 'bg-purple-50 text-purple-800 border-purple-200'
                               : 'bg-amber-50 text-amber-800 border-amber-200'
                           }`}>
-                            {isTiang ? 'WO Tiang (Pabrikan)' : wo.category === 'WO Paket 1' ? 'Paket 1 (TM)' : wo.category === 'WO Paket 2' ? 'Paket 2 (TR)' : 'Tiang Beton'}
+                            {isTiang ? 'WO Tiang' : wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
                           </span>
                         </div>
-                      </td>
-
-                      {/* 2. NO. SPK (Kolom Sendiri) */}
-                      <td className="py-3 px-3.5 align-top">
-                        {wo.spkNumber ? (
-                          <div className="font-mono text-[11px] font-semibold text-slate-700 bg-slate-50 p-1.5 rounded-lg border border-slate-200/80 leading-relaxed">
-                            {wo.spkNumber}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 text-[11px] italic font-sans">—</span>
-                        )}
-                      </td>
-
-                      {/* 3. PELANGGAN */}
-                      <td className="py-3 px-3.5 align-top">
-                        <div className="font-semibold text-slate-900 leading-snug text-[11.5px]">{wo.customerName}</div>
-                      </td>
-
-                      {/* 3b. LOKASI */}
-                      <td className="py-3 px-3.5 align-top">
-                        {wo.location ? (
-                          <div className="text-[10px] text-slate-500 flex items-start gap-1 leading-snug" title={wo.location}>
-                            <span className="shrink-0 mt-0.5">📍</span>
-                            <span className="line-clamp-3">{wo.location}</span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-300 italic text-[10px]">—</span>
-                        )}
-                      </td>
-
-                      {/* 4. VENDOR (Kolom Sendiri) */}
-                      <td className="py-3 px-3.5 align-top">
-                        <div className="text-xs font-bold text-slate-800 flex items-start gap-1.5 leading-snug">
-                          <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
-                          <span>{wo.vendor}</span>
+                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
+                          {wo.customerName}
                         </div>
-                        {wo.narahubung && (
-                          <div className="text-[10px] text-slate-500 mt-1">
-                            Kontak: <span className="text-slate-700 font-medium">{wo.narahubung}</span>
+                        {wo.location && (
+                          <div className="text-[10.5px] text-slate-400 truncate mt-0.5" title={wo.location}>
+                            {wo.location}
+                          </div>
+                        )}
+                        {wo.spkNumber && (
+                          <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5" title={wo.spkNumber}>
+                            SPK: {wo.spkNumber}
                           </div>
                         )}
                       </td>
 
-                      {/* 5. PENGAWAS LAPANGAN (P1 & P2 Badge) */}
-                      <td className="py-3 px-3.5 align-top">
-                        {(() => {
-                          const s1 = parseSupervisor(p1);
-                          const s2 = parseSupervisor(p2);
-
-                          return (
-                            <div className="flex flex-col gap-1.5 py-0.5">
-                              {/* P1 */}
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200 shrink-0">
-                                  P1
-                                </span>
-                                <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                  <span className="font-bold text-slate-800 text-[11px] truncate" title={p1}>
-                                    {s1.name}
-                                  </span>
-                                  {s1.role && (
-                                    <span className="text-[9.5px] text-slate-500 font-medium truncate shrink-0">
-                                      ({s1.role})
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* P2 */}
-                              {p2 && (
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
-                                    P2
-                                  </span>
-                                  <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                    <span className="font-semibold text-slate-700 text-[10.5px] truncate" title={p2}>
-                                      {s2.name}
-                                    </span>
-                                    {s2.role && (
-                                      <span className="text-[9.5px] text-slate-500 font-normal truncate shrink-0">
-                                        ({s2.role})
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
+                      {/* 2. VENDOR & PENGAWAS */}
+                      <td className="py-3 px-3 align-top">
+                        <div className="text-xs font-bold text-slate-800 flex items-center gap-1 truncate" title={wo.vendor}>
+                          <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                          <span className="truncate">{wo.vendor}</span>
+                        </div>
+                        <div className="flex items-center gap-1 mt-1 text-[10.5px] text-slate-600 min-w-0">
+                          <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                          <span className="truncate" title={p1}>{s1.name}</span>
+                        </div>
+                        {p2 && (
+                          <div className="flex items-center gap-1 mt-0.5 text-[10px] text-slate-500 min-w-0">
+                            <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 shrink-0">P2</span>
+                            <span className="truncate" title={p2}>{s2.name}</span>
+                          </div>
+                        )}
                       </td>
 
                       {/* 6A. STATUS RESERVASI SAP (Gudang PLN) */}
@@ -1932,7 +1870,7 @@ export const ReservasiMaterialView: React.FC = () => {
                             <Eye className="w-4 h-4 text-slate-600" />
                           </button>
 
-                          <SuperAdminDeleteWoButton wo={wo} />
+                          
                         </div>
                       </td>
                     </tr>

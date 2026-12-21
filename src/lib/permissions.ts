@@ -135,7 +135,7 @@ export const PAGE_PERMISSIONS: Record<string, Role[]> = {
   'verifikasi-pengawas': ['Super Admin', 'Pengawas', 'Admin WO', 'Vendor'],
   'vendor-ambil': ['Super Admin', 'Vendor', 'Pengawas', 'Admin WO', 'Admin Gudang'],
   'sweeping-material': ['Super Admin', 'Vendor', 'Pengawas', 'Admin Gudang', 'Admin WO'],
-  'stok-gudang': ['Super Admin', 'Admin Gudang', 'Admin WO', 'Vendor'],
+  'stok-gudang': ['Super Admin', 'Admin Gudang', 'Admin WO', 'Admin Daftung', 'Pengawas', 'Vendor'],
   'mutasi-material': ['Super Admin', 'Admin Gudang', 'Admin WO', 'Pengawas'],
   'analisis-material': ['Super Admin', 'Admin Daftung', 'Admin Gudang', 'Admin WO', 'Pengawas'],
   kontrak: ['Super Admin', 'Admin Daftung', 'Admin WO'],
@@ -143,6 +143,7 @@ export const PAGE_PERMISSIONS: Record<string, Role[]> = {
   pengawas: ['Super Admin', 'Admin Daftung', 'Admin WO'],
   khs: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval', 'Pengawas', 'Vendor'],
   std: ['Super Admin', 'Admin Survey', 'Admin Daftung', 'Admin WO', 'Pengawas'],
+  'penyulang-ulp': ['Super Admin', 'Admin Survey', 'Admin Daftung', 'Admin WO', 'Pengawas'],
   audit: ['Super Admin', 'Admin Daftung', 'Admin WO', 'Approval'],
   pengaturan: ['Super Admin'],
 };

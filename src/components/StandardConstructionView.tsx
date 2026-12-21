@@ -1,8 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Layers, Download, Search, Plus, Save, Trash2, X, Columns, Zap } from 'lucide-react';
+import { Layers, Download, Search, Plus, Save, Trash2, X, Columns } from 'lucide-react';
 import { usePromotorStore } from '@/store/usePromotorStore';
-import { MasterPenyulangUlpView } from '@/components/MasterPenyulangUlpView';
 import {
   POWER_LIMITER_1_PHASA,
   POWER_LIMITER_3_PHASA_LANGSUNG,
@@ -132,7 +131,7 @@ const INITIAL_JTR_MATRIX: MatrixRow[] = [
   { rowNum: 432, code: 'STAY SET TR', tiang: '9/200', conductorLength: 0, materials: { staySetTr: 1 } },
 ];
 
-export type MainTab = 'JTM' | 'JTR' | 'PENYULANG_ULP' | 'PEMBATAS_DAYA';
+export type MainTab = 'JTM' | 'JTR' | 'PEMBATAS_DAYA';
 
 export const StandardConstructionView: React.FC = () => {
   const {
@@ -354,8 +353,7 @@ export const StandardConstructionView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header Bar (untuk tab BOM JTM/JTR) */}
-      {activeTab !== 'PENYULANG_ULP' && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-extrabold uppercase tracking-wider bg-blue-100 text-blue-800 px-2 py-0.5 rounded-md">
@@ -389,9 +387,8 @@ export const StandardConstructionView: React.FC = () => {
             </button>
           </div>
         </div>
-      )}
 
-      {/* 3 TAB UTAMA: JTM, JTR & MASTER PENYULANG/ULP */}
+      {/* TAB UTAMA: JTM, JTR & PEMBATAS DAYA */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -417,17 +414,6 @@ export const StandardConstructionView: React.FC = () => {
             JTR (Jaringan Tegangan Rendah)
           </button>
           <button
-            onClick={() => handleTabChange('PENYULANG_ULP')}
-            className={`px-5 py-2.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
-              activeTab === 'PENYULANG_ULP'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <Zap className="w-4 h-4" />
-            Master Penyulang &amp; ULP
-          </button>
-          <button
             onClick={() => handleTabChange('PEMBATAS_DAYA')}
             className={`px-5 py-2.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
               activeTab === 'PEMBATAS_DAYA'
@@ -441,9 +427,7 @@ export const StandardConstructionView: React.FC = () => {
         </div>
       </div>
 
-      {activeTab === 'PENYULANG_ULP' ? (
-        <MasterPenyulangUlpView />
-      ) : activeTab === 'PEMBATAS_DAYA' ? (
+      {activeTab === 'PEMBATAS_DAYA' ? (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
           {[
             {
@@ -559,10 +543,97 @@ export const StandardConstructionView: React.FC = () => {
         </div>
 
         {/* ======================================================== */}
-        {/* TABEL MATRIKS MASTER STANDAR BOM JTM / JTR               */}
+        {/* MOBILE CARD EDITOR STANDAR BOM JTM / JTR (< md)          */}
+        {/* ======================================================== */}
+        <div className="md:hidden divide-y divide-slate-100 bg-white">
+          {filteredMatrix.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400">
+              Tidak ada data konstruksi yang sesuai.
+            </div>
+          ) : (
+            filteredMatrix.map((row) => {
+              const activeMats = currentMaterials.filter((m) => (row.materials[m.key] || 0) > 0);
+              return (
+                <div key={row.rowNum} className="p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                        #{row.rowNum}
+                      </span>
+                      <span className="font-bold text-slate-900 text-xs truncate">{row.code || 'Tanpa Kode'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRow(row.rowNum, row.code)}
+                      className="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer shrink-0"
+                      title="Hapus baris konstruksi"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <label className="text-[10px] text-slate-400 font-semibold block mb-0.5">Tiang</label>
+                      <select
+                        value={row.tiang || (activeTab === 'JTM' ? '12/200' : '9/200')}
+                        onChange={(e) => handleMatrixTiangChange(row.rowNum, e.target.value)}
+                        className="w-full px-2 py-1.5 font-bold text-slate-900 text-xs rounded-lg border border-slate-200 bg-slate-50/70"
+                      >
+                        {(activeTab === 'JTR'
+                          ? (constructionRules?.jtr?.tiangList || ['9/200', '9/350'])
+                          : (constructionRules?.jtm?.tiangList || ['12/200', '12/350', '12/350 (GARDU)'])
+                        ).map((t) => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-400 font-semibold block mb-0.5">
+                        {activeTab === 'JTM' ? 'Konduktor (m)' : 'JTR 70 (m)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="5"
+                        placeholder="-"
+                        value={row.conductorLength !== undefined && row.conductorLength > 0 ? row.conductorLength : ''}
+                        onChange={(e) => handleMatrixLengthChange(row.rowNum, e.target.value)}
+                        className="w-full px-2 py-1.5 font-mono font-bold text-slate-900 text-xs rounded-lg border border-slate-200 bg-slate-50/70"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1.5">
+                    <div className="text-[10px] font-bold text-slate-500 uppercase">
+                      Komponen Material ({activeMats.length} item)
+                    </div>
+                    {activeMats.length === 0 ? (
+                      <div className="text-[10.5px] text-slate-400 italic">Belum ada material terisi</div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-1">
+                        {activeMats.map((m) => (
+                          <div key={m.key} className="flex items-center justify-between gap-2 text-[10.5px]">
+                            <span className="text-slate-700 truncate">{m.label}</span>
+                            <span className="font-mono font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-slate-200 shrink-0">
+                              {row.materials[m.key]}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* ======================================================== */}
+        {/* TABEL MATRIKS MASTER STANDAR BOM JTM / JTR (Desktop md+) */}
         {/* Desain Bersih & Elegan: Header Biru Solid & Baris Putih  */}
         {/* ======================================================== */}
-        <div className="overflow-x-auto max-h-[75vh] bg-white">
+        <div className="hidden md:block overflow-x-auto max-h-[75vh] bg-white">
           <table className="w-full text-left text-xs border-collapse bg-white">
             <thead className="sticky top-0 z-20 bg-blue-600 text-white text-[11px] font-bold uppercase tracking-wider">
               <tr>

@@ -108,6 +108,11 @@ export const WorkOrderView: React.FC = () => {
   }, [vendorOptions, contracts]);
 
   const [selectedDocWo, setSelectedDocWo] = useState<WorkOrderRecord | null>(null);
+  const [detailWoId, setDetailWoId] = useState<string | null>(null);
+  const detailWo = useMemo(
+    () => (detailWoId ? workOrders.find((w) => w.id === detailWoId) ?? null : null),
+    [workOrders, detailWoId]
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [woPage, setWoPage] = useState(1);
@@ -713,8 +718,8 @@ export const WorkOrderView: React.FC = () => {
       </div>
 
       {/* Filter and Search Toolbar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs">
-        <div className="relative flex-1 max-w-md">
+      <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 text-xs">
+        <div className="relative w-full sm:flex-1 sm:max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -728,16 +733,16 @@ export const WorkOrderView: React.FC = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <Filter className="w-3.5 h-3.5 text-slate-400" />
-          <span className="text-slate-500 font-semibold text-[11px]">Filter:</span>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="text-slate-500 font-semibold text-[11px] shrink-0">Filter:</span>
           <select
             value={categoryFilter}
             onChange={(e) => {
               setCategoryFilter(e.target.value);
               setWoPage(1);
             }}
-            className="p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
+            className="flex-1 sm:flex-none min-w-0 p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
           >
             <option value="ALL">📋 Semua Work Order ({visibleWorkOrders.length})</option>
             <option value="PENDING">⏳ Menunggu Persetujuan Asman ({visibleWorkOrders.filter(w => w.status === 'Menunggu Persetujuan Asman' || w.approvalStatus === 'PENDING').length})</option>
@@ -750,28 +755,142 @@ export const WorkOrderView: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabel Work Order */}
+      {/* Tabel Ringkas Work Order (Mobile Cards + Desktop 5 Kolom) */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse min-w-[1100px]">
-            <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-700 uppercase font-bold text-[11px] tracking-wider">
-              <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 whitespace-nowrap">NO. WO</th>
-                <th className="py-3 px-3.5 whitespace-nowrap">DAFTUNG</th>
-                <th className="py-3 px-4 min-w-[170px]">PELANGGAN</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">PAKET</th>
-                <th className="py-3 px-3.5 min-w-[150px]">VENDOR</th>
-                <th className="py-3 px-3.5 min-w-[150px]">PENGAWAS</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap min-w-[110px]">PROGRESS MATERIAL</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap min-w-[110px]">PROGRESS JASA</th>
-                <th className="py-3 px-3.5 text-center whitespace-nowrap">STATUS</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">AKSI</th>
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredWorkOrders.length === 0 ? (
+            <div className="py-10 text-center text-slate-400 text-xs">
+              Tidak ada data Work Order yang sesuai dengan pencarian atau filter.
+            </div>
+          ) : (
+            paginatedWorkOrders.map((w) => {
+              const isDraft = w.status === 'Draf' || w.approvalStatus === 'DRAFT';
+              const isPending = w.status === 'Menunggu Persetujuan Asman';
+              const isRejected = w.status === 'Dikembalikan' || w.approvalStatus === 'REJECTED';
+              const isCompleted = isWoSelesaiOpsiA(w);
+              const progMat = w.progressMaterial !== undefined ? w.progressMaterial : 0;
+              const progJas = w.progressJasa !== undefined ? w.progressJasa : (isCompleted ? 100 : w.progress || 0);
+              const s1 = parseSupervisor(w.supervisor1 || w.supervisor);
+
+              return (
+                <div
+                  key={w.id}
+                  onClick={() => setDetailWoId(w.id)}
+                  className="p-4 space-y-2.5 active:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono font-bold text-slate-900 text-xs">{w.id}</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                          {w.category === 'WO Paket 1' ? 'Paket 1' : w.category === 'WO Paket 2' ? 'Paket 2' : 'WO Tiang'}
+                        </span>
+                      </div>
+                      <div className="font-bold text-slate-800 text-xs mt-1">{w.customerName}</div>
+                      <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">
+                        {w.vendor} • P1: {s1.name}
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
+                      isCompleted
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : isRejected
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : isPending
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-blue-50 text-blue-700 border-blue-200'
+                    }`}>
+                      {isCompleted ? 'Selesai' : isPending ? 'Tunggu Asman' : w.status}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-[10.5px]">
+                    <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                      <div className="flex justify-between mb-1">
+                        <span className="text-slate-500">Material</span>
+                        <b className="text-slate-800">{progMat}%</b>
+                      </div>
+                      <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-amber-500" style={{ width: `${progMat}%` }} />
+                      </div>
+                    </div>
+                    <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                      <div className="flex justify-between mb-1">
+                        <span className="text-slate-500">Jasa</span>
+                        <b className="text-slate-800">{progJas}%</b>
+                      </div>
+                      <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-blue-500" style={{ width: `${progJas}%` }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => setDetailWoId(w.id)}
+                      className="w-full py-2 px-3 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Detail</span>
+                    </button>
+
+                    {isDraft && canManageWo ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm(`Ajukan Work Order ${w.id} ke Asman Konstruksi?`)) {
+                            submitWoToAsman(w.id);
+                          }
+                        }}
+                        className="w-full py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>Ajukan</span>
+                      </button>
+                    ) : isRejected && canManageWo ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenRevision(w)}
+                        className="w-full py-2 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Revisi</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDocWo(w)}
+                        className="w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>{isPending || isDraft ? 'Draf' : 'Dokumen'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[27%]">Work Order &amp; Pelanggan</th>
+                <th className="py-3 px-3 w-[24%]">Vendor &amp; Pengawas</th>
+                <th className="py-3 px-3 w-[17%]">Progres</th>
+                <th className="py-3 px-3 w-[15%] text-center">Status</th>
+                <th className="py-3 px-4 w-[17%] text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-100">
               {filteredWorkOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
+                  <td colSpan={5} className="py-12 text-center text-slate-400 text-xs">
                     Tidak ada data Work Order yang sesuai dengan pencarian atau filter.
                   </td>
                 </tr>
@@ -781,390 +900,262 @@ export const WorkOrderView: React.FC = () => {
                   const isPending = w.status === 'Menunggu Persetujuan Asman';
                   const isRejected = w.status === 'Dikembalikan' || w.approvalStatus === 'REJECTED';
                   const isCompleted = isWoSelesaiOpsiA(w);
+                  const isSelected = detailWoId === w.id;
 
                   const mats = w.materials || [];
-                  const hasRemainingToTake = mats.some((m) => {
-                    if (m.isHold) return true;
-                    const req = m.qtyReserved !== undefined ? m.qtyReserved : (m.qtyAllocated ?? m.qtyReksis ?? 0);
-                    return req > 0 && (m.qtyTaken || 0) < req;
-                  });
                   const isAllMatVerified = mats.length > 0 && mats.every((m) => {
                     if (m.isHold || !m.isVerified) return false;
                     const req = m.qtyReserved !== undefined ? m.qtyReserved : (m.qtyAllocated ?? m.qtyReksis ?? 0);
                     return req > 0 ? (m.qtyTaken || 0) >= req : true;
                   });
 
-                  // Progres material resmi: hanya bertambah jika sudah diverifikasi pengawas
-                  const progMat = isAllMatVerified 
-                    ? 100 
+                  const progMat = isAllMatVerified
+                    ? 100
                     : (w.progressMaterial !== undefined ? w.progressMaterial : 0);
                   const progJas = w.progressJasa !== undefined ? w.progressJasa : (isCompleted ? 100 : w.progress || 0);
 
+                  const s1 = parseSupervisor(w.supervisor1 || w.supervisor);
+                  const s2 = w.supervisor2 ? parseSupervisor(w.supervisor2) : null;
+
                   return (
-                    <tr 
-                      key={w.id} 
-                      className={`hover:bg-blue-50/30 transition-colors divide-x divide-slate-200 ${
-                        isRejected ? 'bg-rose-50/30' : isDraft ? 'bg-indigo-50/20' : isPending ? 'bg-amber-50/30' : ''
+                    <tr
+                      key={w.id}
+                      onClick={() => setDetailWoId(w.id)}
+                      className={`transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-blue-50/70'
+                          : isRejected
+                          ? 'bg-rose-50/30 hover:bg-rose-50/60'
+                          : isDraft
+                          ? 'bg-indigo-50/20 hover:bg-indigo-50/40'
+                          : isPending
+                          ? 'bg-amber-50/25 hover:bg-amber-50/50'
+                          : 'hover:bg-slate-50/80'
                       }`}
                     >
-                      {/* 1. NO. WO */}
-                      <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                        <span className="font-bold font-mono text-slate-900 text-xs">
-                          {w.id}
-                        </span>
-                      </td>
-
-                      {/* 2. DAFTUNG */}
-                      <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                        <span className="font-semibold text-slate-700 text-xs bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                          {w.daftungId || '-'}
-                        </span>
-                      </td>
-
-                      {/* 3. PELANGGAN */}
-                      <td className="py-3.5 px-4 align-middle">
-                        <div className="font-bold text-slate-900 text-xs line-clamp-2 leading-snug">
+                      {/* 1. WORK ORDER, PAKET & PELANGGAN */}
+                      <td className="py-3 px-4 align-middle">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold font-mono text-slate-900 text-xs">
+                            {w.id}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border ${
+                              w.category === 'WO Paket 1'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : w.category === 'WO Paket 2'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : w.category === 'WO Tiang'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-slate-100 text-slate-800 border-slate-300'
+                            }`}
+                          >
+                            {w.category === 'WO Paket 1' ? 'Paket 1' : w.category === 'WO Paket 2' ? 'Paket 2' : w.category === 'WO Tiang' ? 'WO Tiang' : w.category}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-800 text-xs mt-0.5 truncate" title={w.customerName}>
                           {w.customerName}
                         </div>
-                      </td>
-
-                      {/* 4. PAKET */}
-                      <td className="py-3.5 px-3 align-middle text-center whitespace-nowrap">
-                        <span className={`inline-block px-2.5 py-1 rounded text-[10px] font-bold ${
-                          w.category === 'WO Paket 1'
-                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                            : w.category === 'WO Paket 2'
-                            ? 'bg-blue-50 text-blue-800 border border-blue-200'
-                            : w.category === 'WO Tiang'
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-800 border border-slate-300'
-                        }`}>
-                          {w.category === 'WO Paket 1' ? 'Paket 1 (JTM)' : w.category === 'WO Paket 2' ? 'Paket 2 (JTR)' : w.category === 'WO Tiang' ? 'WO Tiang (TB)' : w.category}
-                        </span>
-                      </td>
-
-                      {/* 5. VENDOR */}
-                      <td className="py-3.5 px-3.5 align-middle">
-                        <div className="font-semibold text-slate-800 text-xs leading-snug">
-                          {w.vendor}
-                        </div>
-                        {w.spkNumber && (
-                          <div className="text-[10px] font-mono text-slate-400 mt-0.5 line-clamp-1" title={w.spkNumber}>
-                            SPK: {w.spkNumber}
-                          </div>
-                        )}
-                        {w.narahubung && (
-                          <div className="text-[10px] text-emerald-700 font-semibold mt-0.5 flex items-center gap-1">
-                            <span className="text-slate-400 font-normal">PIC:</span> {w.narahubung}
-                          </div>
-                        )}
-                        {w.phone && (
-                          <div className="text-[10px] text-slate-500 font-mono mt-0.5 flex items-center gap-1">
-                            <span className="text-slate-400">Tel:</span> {w.phone}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* 6. PENGAWAS */}
-                      <td className="py-3.5 px-3.5 align-middle text-xs">
-                        {(() => {
-                          const s1 = parseSupervisor(w.supervisor1 || w.supervisor);
-                          const s2raw = w.supervisor2;
-                          const s2 = parseSupervisor(s2raw);
-                          return (
-                            <div className="flex flex-col gap-1.5 py-0.5">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200 shrink-0">P1</span>
-                                <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                  <span className="font-bold text-slate-800 text-[11px] truncate">{s1.name}</span>
-                                  {s1.role && <span className="text-[9.5px] text-slate-500 font-medium truncate shrink-0">({s1.role})</span>}
-                                </div>
-                              </div>
-                              {s2raw && (
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0">P2</span>
-                                  <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                    <span className="font-semibold text-slate-700 text-[10.5px] truncate">{s2.name}</span>
-                                    {s2.role && <span className="text-[9.5px] text-slate-500 font-normal truncate shrink-0">({s2.role})</span>}
-                                  </div>
-                                </div>
-                              )}
-                              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                                {(currentRole === 'Super Admin' || currentRole === 'Admin WO') && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setReassignModalWo(w);
-                                      setReassignType('Pengawas 1');
-                                      setReassignNewSupervisor(supervisors[0] ? `${supervisors[0].name} (${supervisors[0].role})` : '');
-                                      setReassignReason('');
-                                    }}
-                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200 transition cursor-pointer"
-                                    title="Alihkan pengawas jika berhalangan"
-                                  >
-                                    <UserCheck className="w-2.5 h-2.5" />
-                                    <span>Alihkan</span>
-                                  </button>
-                                )}
-                                {w.supervisorHistory && w.supervisorHistory.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setReassignModalWo(w);
-                                      setReassignType('Pengawas 1');
-                                      setReassignNewSupervisor(supervisors[0] ? `${supervisors[0].name} (${supervisors[0].role})` : '');
-                                      setReassignReason('');
-                                    }}
-                                    className="inline-flex items-center gap-0.5 text-[9px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 px-1 py-0.5 rounded border border-amber-200 transition cursor-pointer"
-                                    title="Lihat riwayat pengalihan pengawas"
-                                  >
-                                    <Clock className="w-2.5 h-2.5" />
-                                    <span>{w.supervisorHistory.length}x Dialihkan</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </td>
-
-                      {/* 7. PROGRESS MATERIAL */}
-                      <td className="py-3.5 px-3 align-middle text-center">
-                        <div className="inline-flex flex-col items-center gap-1 w-20">
-                          <span className="text-[11px] font-bold text-slate-800 tabular-nums">
-                            {progMat}%
-                          </span>
-                          <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                            <div 
-                              className={`h-1.5 rounded-full transition-all duration-300 ${
-                                progMat === 100 ? 'bg-emerald-500' : progMat > 0 ? 'bg-amber-500' : 'bg-slate-300'
-                              }`}
-                              style={{ width: `${progMat}%` }}
-                            />
-                          </div>
-                          {w.status === 'Verifikasi SJ' && progMat < 100 && (
-                            <span className="text-[8.5px] font-bold text-amber-700 bg-amber-50 px-1 py-0.5 rounded border border-amber-200 whitespace-nowrap">
-                              Menunggu Verif SJ
-                            </span>
+                        <div className="flex items-center gap-1.5 mt-0.5 text-[10.5px] text-slate-400">
+                          <span className="font-mono text-slate-500">{w.daftungId || '-'}</span>
+                          {w.ulp && (
+                            <>
+                              <span>•</span>
+                              <span className="truncate">{w.ulp}</span>
+                            </>
                           )}
                         </div>
                       </td>
 
-                      {/* 8. PROGRESS JASA */}
-                      <td className="py-3.5 px-3 align-middle text-center">
-                        <div className="inline-flex flex-col items-center gap-1 w-20">
-                          <span className="text-[11px] font-bold text-slate-800 tabular-nums">
-                            {progJas}%
+                      {/* 2. VENDOR & PENGAWAS */}
+                      <td className="py-3 px-3 align-middle">
+                        <div className="font-semibold text-slate-800 text-xs truncate" title={w.vendor}>
+                          {w.vendor}
+                        </div>
+                        <div className="flex items-center gap-1 mt-1 text-[10.5px] text-slate-600 min-w-0">
+                          <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                            P1
                           </span>
-                          <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                            <div 
-                              className={`h-1.5 rounded-full transition-all duration-300 ${
-                                progJas === 100 ? 'bg-emerald-500' : progJas > 0 ? 'bg-blue-500' : 'bg-slate-300'
-                              }`}
-                              style={{ width: `${progJas}%` }}
-                            />
+                          <span className="truncate" title={w.supervisor1 || w.supervisor}>
+                            {s1.name}
+                          </span>
+                          {s2 && (
+                            <span
+                              className="text-[9.5px] text-slate-400 shrink-0"
+                              title={`Pengawas 2: ${s2.name}${s2.role ? ` (${s2.role})` : ''}`}
+                            >
+                              + P2
+                            </span>
+                          )}
+                        </div>
+                        {w.supervisorHistory && w.supervisorHistory.length > 0 && (
+                          <div className="mt-0.5">
+                            <span className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-amber-700">
+                              <Clock className="w-2.5 h-2.5" />
+                              {w.supervisorHistory.length}x Dialihkan
+                            </span>
+                          </div>
+                        )}
+                      </td>
+
+                      {/* 3. PROGRES MATERIAL & JASA (RINGKAS) */}
+                      <td className="py-3 px-3 align-middle">
+                        <div className="space-y-1.5">
+                          <div>
+                            <div className="flex items-center justify-between text-[10px] mb-0.5">
+                              <span className="text-slate-500 font-medium">Material</span>
+                              <span className="font-bold text-slate-700 tabular-nums">{progMat}%</span>
+                            </div>
+                            <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className={`h-1.5 rounded-full transition-all duration-300 ${
+                                  progMat === 100 ? 'bg-emerald-500' : progMat > 0 ? 'bg-amber-500' : 'bg-slate-300'
+                                }`}
+                                style={{ width: `${progMat}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between text-[10px] mb-0.5">
+                              <span className="text-slate-500 font-medium">Jasa</span>
+                              <span className="font-bold text-slate-700 tabular-nums">{progJas}%</span>
+                            </div>
+                            <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className={`h-1.5 rounded-full transition-all duration-300 ${
+                                  progJas === 100 ? 'bg-emerald-500' : progJas > 0 ? 'bg-blue-500' : 'bg-slate-300'
+                                }`}
+                                style={{ width: `${progJas}%` }}
+                              />
+                            </div>
                           </div>
                         </div>
                       </td>
 
-                      {/* 9. STATUS */}
-                      <td className="py-3.5 px-3.5 align-middle text-center whitespace-nowrap">
+                      {/* 4. STATUS */}
+                      <td className="py-3 px-3 align-middle text-center">
                         {isRejected ? (
-                          <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-                              <AlertTriangle className="w-3 h-3 text-rose-600 animate-pulse" />
+                          <div className="flex flex-col items-center gap-0.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                              <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />
                               <span>Dikembalikan</span>
                             </span>
                             {w.rejectionReason && (
-                              <div className="text-[9.5px] text-rose-600 max-w-[120px] truncate" title={w.rejectionReason}>
+                              <span className="text-[9.5px] text-rose-600 max-w-full truncate" title={w.rejectionReason}>
                                 {w.rejectionReason}
-                              </div>
+                              </span>
                             )}
                           </div>
                         ) : isDraft ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-indigo-50 text-indigo-900 border border-indigo-300">
-                            <FileText className="w-3 h-3 text-indigo-600" />
-                            <span>Draf Konsep</span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-900 border border-indigo-200">
+                            <FileText className="w-3 h-3 text-indigo-600 shrink-0" />
+                            <span>Draf</span>
                           </span>
                         ) : isPending ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300">
-                            <Clock className="w-3 h-3 text-amber-700 animate-pulse" />
-                            <span>Menunggu Asman</span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                            <Clock className="w-3 h-3 text-amber-700 shrink-0" />
+                            <span>Tunggu Asman</span>
                           </span>
                         ) : isCompleted ? (
                           <span
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300"
-                            title={`Selesai & Closeout oleh ${w.progressLockedBy || 'Pengawas'}${w.progressLockedAt ? ` • ${new Date(w.progressLockedAt).toLocaleString('id-ID')}` : ''}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            title={`Selesai & Closeout oleh ${w.progressLockedBy || 'Pengawas'}`}
                           >
-                            <Check className="w-3 h-3 text-emerald-600" />
-                            <span>Selesai ({w.progress}%)</span>
+                            <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span>Selesai</span>
                           </span>
                         ) : w.status === 'Closeout' || w.progressJasaLocked ? (
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold border ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                               w.returStatus === 'RETUR_DITOLAK'
-                                ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
                                 : w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
-                                ? 'bg-orange-50 text-orange-800 border-orange-300'
+                                ? 'bg-orange-50 text-orange-800 border-orange-200'
                                 : w.vendorRealizationSubmitted && !w.pengawasRealizationVerified
-                                ? 'bg-purple-50 text-purple-800 border-purple-300'
-                                : 'bg-amber-50 text-amber-900 border-amber-300'
+                                ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                : 'bg-amber-50 text-amber-900 border-amber-200'
                             }`}
-                            title="WO telah Closeout — sedang menyelesaikan tahapan Realisasi / Retur TUG-10"
                           >
-                            <Lock className="w-3 h-3" />
+                            <Lock className="w-3 h-3 shrink-0" />
                             <span>
                               {w.returStatus === 'RETUR_DITOLAK'
-                                ? 'Closeout • Revisi Retur'
+                                ? 'Revisi Retur'
                                 : w.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG'
-                                ? 'Closeout • Verif Gudang'
+                                ? 'Verif Gudang'
                                 : w.vendorRealizationSubmitted && !w.pengawasRealizationVerified
-                                ? 'Closeout • Verif TUG-10'
-                                : 'Closeout • Tunggu TUG-10'}
+                                ? 'Verif TUG-10'
+                                : 'Closeout'}
                             </span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
                             <span>
                               {w.status === 'Selesai'
                                 ? (w.progress || 0) >= 100
-                                  ? 'Menunggu Closeout'
+                                  ? 'Tunggu Closeout'
                                   : 'Konstruksi'
                                 : (w.progress || 0) >= 100 && w.sjVerificationStatus === 'SESUAI' && w.progressStatus === 'DISETUJUI'
-                                ? 'Menunggu Closeout'
+                                ? 'Tunggu Closeout'
                                 : w.status}
                             </span>
                           </span>
                         )}
                       </td>
 
-                      {/* 10. AKSI */}
-                      <td className="py-3.5 px-3 text-center align-middle whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {/* 1. JIKA STATUS DRAF: ADMIN WO PUNYA AKSI 'AJUKAN KE ASMAN' */}
-                          {isDraft ? (
-                            <>
-                              {canManageWo && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (confirm(`Ajukan Work Order ${w.id} (${w.category}) ke Asman Konstruksi untuk diverifikasi dan disetujui?`)) {
-                                      submitWoToAsman(w.id);
-                                    }
-                                  }}
-                                  className="px-3 py-1.5 flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition cursor-pointer shadow-xs font-bold text-xs"
-                                  title="Kirim/Ajukan Work Order ke Meja Asman Konstruksi"
-                                >
-                                  <Send className="w-3.5 h-3.5" />
-                                  <span>Ajukan ke Asman</span>
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDocWo(w)}
-                                className="w-8 h-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg transition cursor-pointer shadow-2xs"
-                                title="Lihat Draf Dokumen Work Order"
-                              >
-                                <Printer className="w-4 h-4 text-slate-600" />
-                              </button>
-
-                              {canManageWo && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus Draf Work Order ${w.id}?`)) {
-                                      deleteWorkOrder(w.id);
-                                    }
-                                  }}
-                                  className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                  title="Hapus Draf WO"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </>
-                          ) : isRejected ? (
-                            <>
-                              {canManageWo && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenRevision(w)}
-                                  className="w-8 h-8 flex items-center justify-center bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition cursor-pointer shadow-2xs animate-pulse"
-                                  title="Perbaiki Data & Ajukan Ulang ke Asman Konstruksi"
-                                >
-                                  <RotateCcw className="w-4 h-4" />
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDocWo(w)}
-                                className="w-8 h-8 flex items-center justify-center bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                title="Lihat Draf Dokumen Work Order"
-                              >
-                                <Printer className="w-4 h-4 text-blue-600" />
-                              </button>
-
-                              {canManageWo && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus Work Order ${w.id}?`)) {
-                                      deleteWorkOrder(w.id);
-                                    }
-                                  }}
-                                  className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                  title="Hapus WO"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </>
-                          ) : isPending ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDocWo(w)}
-                                className="px-2.5 py-1.5 flex items-center gap-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg transition cursor-pointer shadow-2xs font-semibold text-xs"
-                                title="Lihat Draf Dokumen Work Order (Menunggu Approval Asman)"
-                              >
-                                <Printer className="w-3.5 h-3.5 text-amber-700" />
-                                <span>Draf WO</span>
-                              </button>
-
-                              {canManageWo && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus pengajuan Work Order ${w.id}?`)) {
-                                      deleteWorkOrder(w.id);
-                                    }
-                                  }}
-                                  className="w-8 h-8 flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg transition cursor-pointer shadow-2xs"
-                                  title="Batalkan Pengajuan WO"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </>
+                      {/* 5. AKSI RINGKAS + DETAIL */}
+                      <td
+                        className="py-3 px-4 text-right align-middle"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isDraft && canManageWo ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Ajukan Work Order ${w.id} (${w.category}) ke Asman Konstruksi untuk diverifikasi dan disetujui?`)) {
+                                  submitWoToAsman(w.id);
+                                }
+                              }}
+                              className="px-2.5 py-1.5 inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition cursor-pointer shadow-xs font-bold text-[11px] whitespace-nowrap"
+                              title="Ajukan Work Order ke Asman Konstruksi"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>Ajukan</span>
+                            </button>
+                          ) : isRejected && canManageWo ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenRevision(w)}
+                              className="px-2.5 py-1.5 inline-flex items-center gap-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition cursor-pointer shadow-xs font-bold text-[11px] whitespace-nowrap"
+                              title="Perbaiki Data & Ajukan Ulang ke Asman"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Revisi</span>
+                            </button>
                           ) : (
-                            <>
-                              {/* JIKA SUDAH DISETUJUI ASMAN: Tombol Normal */}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDocWo(w)}
-                                className="px-2.5 py-1.5 flex items-center gap-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg transition cursor-pointer shadow-2xs font-bold text-xs"
-                                title="Cetak Dokumen Resmi Work Order & RAB"
-                              >
-                                <Printer className="w-4 h-4 text-blue-600" />
-                                <span>Dokumen WO</span>
-                              </button>
-
-                              {/* Super Admin boleh hapus paksa WO resmi kapan saja (mengembalikan stok & menghapus transaksi terkait) */}
-                              <SuperAdminDeleteWoButton wo={w} />
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDocWo(w)}
+                              className={`px-2.5 py-1.5 inline-flex items-center gap-1 rounded-lg transition cursor-pointer shadow-2xs font-bold text-[11px] border whitespace-nowrap ${
+                                isPending || isDraft
+                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                  : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+                              }`}
+                              title={isPending || isDraft ? 'Lihat Draf Dokumen Work Order' : 'Cetak Dokumen Resmi Work Order & RAB'}
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>{isPending || isDraft ? 'Draf' : 'Dokumen'}</span>
+                            </button>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => setDetailWoId(w.id)}
+                            className="p-1.5 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition border border-slate-200 cursor-pointer"
+                            title="Buka Detail & Aksi Lainnya"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -1184,6 +1175,296 @@ export const WorkOrderView: React.FC = () => {
           pageSizeOptions={[5, 10, 25, 50]}
         />
       </div>
+
+      {/* PANEL DETAIL WORK ORDER (SLIDE-OVER DRAWER) */}
+      {detailWo && (() => {
+        const w = detailWo;
+        const isDraft = w.status === 'Draf' || w.approvalStatus === 'DRAFT';
+        const isPending = w.status === 'Menunggu Persetujuan Asman';
+        const isRejected = w.status === 'Dikembalikan' || w.approvalStatus === 'REJECTED';
+        const isCompleted = isWoSelesaiOpsiA(w);
+
+        const mats = w.materials || [];
+        const isAllMatVerified = mats.length > 0 && mats.every((m) => {
+          if (m.isHold || !m.isVerified) return false;
+          const req = m.qtyReserved !== undefined ? m.qtyReserved : (m.qtyAllocated ?? m.qtyReksis ?? 0);
+          return req > 0 ? (m.qtyTaken || 0) >= req : true;
+        });
+        const progMat = isAllMatVerified ? 100 : (w.progressMaterial !== undefined ? w.progressMaterial : 0);
+        const progJas = w.progressJasa !== undefined ? w.progressJasa : (isCompleted ? 100 : w.progress || 0);
+        const s1 = parseSupervisor(w.supervisor1 || w.supervisor);
+        const s2 = w.supervisor2 ? parseSupervisor(w.supervisor2) : null;
+
+        return (
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px] flex justify-end"
+            onClick={() => setDetailWoId(null)}
+          >
+            <div
+              className="bg-white w-full max-w-md h-full shadow-2xl border-l border-slate-200 flex flex-col animate-in slide-in-from-right duration-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header Drawer */}
+              <div className="p-5 border-b border-slate-100 flex items-start justify-between gap-3 bg-slate-50/70">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                    <span className="font-mono text-[11px] font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
+                      {w.id}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        w.category === 'WO Paket 1'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : w.category === 'WO Paket 2'
+                          ? 'bg-blue-50 text-blue-800 border-blue-200'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}
+                    >
+                      {w.category}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                      {w.status}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-extrabold text-slate-900 leading-snug break-words">
+                    {w.customerName}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                    Daftung: {w.daftungId || '-'} {w.idpel ? `• IDPEL ${w.idpel}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailWoId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition cursor-pointer shrink-0"
+                  title="Tutup panel detail"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body Drawer */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                {isRejected && w.rejectionReason && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 space-y-1">
+                    <div className="font-bold text-[11px] flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                      <span>Catatan Pengembalian Asman</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed">{w.rejectionReason}</p>
+                  </div>
+                )}
+
+                {/* Progres Material & Jasa */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                    Ringkasan Progres Pelaksanaan
+                  </div>
+                  <div className="space-y-2.5">
+                    <div>
+                      <div className="flex items-center justify-between text-[11px] mb-1">
+                        <span className="font-semibold text-slate-700">Progres Material ({mats.length} item)</span>
+                        <span className="font-bold text-slate-900 tabular-nums">{progMat}%</span>
+                      </div>
+                      <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                        <div
+                          className={`h-2 rounded-full ${progMat === 100 ? 'bg-emerald-500' : progMat > 0 ? 'bg-amber-500' : 'bg-slate-300'}`}
+                          style={{ width: `${progMat}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between text-[11px] mb-1">
+                        <span className="font-semibold text-slate-700">Progres Jasa ({(w.jasaItems || []).length} item)</span>
+                        <span className="font-bold text-slate-900 tabular-nums">{progJas}%</span>
+                      </div>
+                      <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                        <div
+                          className={`h-2 rounded-full ${progJas === 100 ? 'bg-emerald-500' : progJas > 0 ? 'bg-blue-500' : 'bg-slate-300'}`}
+                          style={{ width: `${progJas}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70 text-[11px]">
+                    <div>
+                      <span className="text-slate-400 block text-[10px]">Status Reservasi</span>
+                      <span className="font-semibold text-slate-700">{w.reservationStatus || 'Belum Reservasi'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[10px]">No. Reservasi / SJ</span>
+                      <span className="font-mono font-semibold text-slate-700 truncate block">
+                        {w.suratJalanNumber || w.reservationNumber || '—'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Vendor & Kontrak */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                    <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Vendor &amp; Kontrak SPK</span>
+                  </div>
+                  <div className="font-bold text-slate-900">{w.vendor}</div>
+                  {w.spkNumber && (
+                    <div className="text-[11px] font-mono text-slate-600 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                      SPK: {w.spkNumber}
+                    </div>
+                  )}
+                  {(w.narahubung || w.phone) && (
+                    <div className="flex items-center gap-3 text-[11px] text-slate-600 pt-1">
+                      {w.narahubung && <span>PIC: <b>{w.narahubung}</b></span>}
+                      {w.phone && (
+                        <span className="inline-flex items-center gap-1 font-mono">
+                          <Phone className="w-3 h-3 text-slate-400" />
+                          {w.phone}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Pengawas Lapangan */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                      <UserCheck className="w-3.5 h-3.5 text-blue-500" />
+                      <span>Pengawas Lapangan</span>
+                    </div>
+                    {(currentRole === 'Super Admin' || currentRole === 'Admin WO') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReassignModalWo(w);
+                          setReassignType('Pengawas 1');
+                          setReassignNewSupervisor(supervisors[0] ? `${supervisors[0].name} (${supervisors[0].role})` : '');
+                          setReassignReason('');
+                        }}
+                        className="inline-flex items-center gap-1 text-[10.5px] font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded-lg border border-blue-200 transition cursor-pointer"
+                      >
+                        <UserCheck className="w-3 h-3" />
+                        <span>Alihkan</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200">
+                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200 shrink-0">P1</span>
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-800 text-[11.5px] truncate">{s1.name}</div>
+                        {s1.role && <div className="text-[10px] text-slate-500 truncate">{s1.role}</div>}
+                      </div>
+                    </div>
+                    {s2 && (
+                      <div className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200">
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0">P2</span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 text-[11.5px] truncate">{s2.name}</div>
+                          {s2.role && <div className="text-[10px] text-slate-500 truncate">{s2.role}</div>}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {w.supervisorHistory && w.supervisorHistory.length > 0 && (
+                    <div className="text-[10.5px] text-amber-700 font-semibold flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      <span>Riwayat pengalihan: {w.supervisorHistory.length} kali</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Info Teknis & Lokasi */}
+                {(w.location || w.daya || w.ulp || w.penyulang) && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                      Data Teknis &amp; Lokasi
+                    </div>
+                    {w.location && <p className="text-slate-700 leading-relaxed">{w.location}</p>}
+                    <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-200/70 text-[11px]">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Daya &amp; Tarif</span>
+                        <span className="font-semibold text-slate-700">
+                          {w.daya ? `${formatDaya(w.daya)} VA` : '—'} {w.tarif ? `(${w.tarif})` : ''}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">ULP / Penyulang</span>
+                        <span className="font-semibold text-slate-700 truncate block">
+                          {w.ulp || '—'}{w.penyulang ? ` • ${w.penyulang}` : ''}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Aksi Drawer */}
+              <div className="p-4 border-t border-slate-200 bg-slate-50/80 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDocWo(w)}
+                  className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{isDraft || isPending ? 'Lihat Draf Dokumen WO' : 'Cetak / Lihat Dokumen WO & RAB'}</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  {isDraft && canManageWo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm(`Ajukan Work Order ${w.id} (${w.category}) ke Asman Konstruksi untuk diverifikasi dan disetujui?`)) {
+                          submitWoToAsman(w.id);
+                        }
+                      }}
+                      className="flex-1 py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[11px] font-bold transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Ajukan ke Asman</span>
+                    </button>
+                  )}
+
+                  {isRejected && canManageWo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailWoId(null);
+                        handleOpenRevision(w);
+                      }}
+                      className="flex-1 py-2 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[11px] font-bold transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Perbaiki &amp; Ajukan Ulang</span>
+                    </button>
+                  )}
+
+                  {(isDraft || isRejected || isPending) && canManageWo ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus Work Order ${w.id}?`)) {
+                          deleteWorkOrder(w.id);
+                          setDetailWoId(null);
+                        }
+                      }}
+                      className="py-2 px-3 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{isPending ? 'Batalkan' : 'Hapus'}</span>
+                    </button>
+                  ) : (
+                    <div className="ml-auto">
+                      <SuperAdminDeleteWoButton wo={w} />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL 1: APPLY WORK ORDER BARU (EXCEL INPUT MATRIX) */}
       {isApplyModalOpen && (

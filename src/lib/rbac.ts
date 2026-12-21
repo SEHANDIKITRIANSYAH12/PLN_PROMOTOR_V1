@@ -12,13 +12,14 @@ export const APP_MODULES = [
   { id: 'stok-gudang', label: 'Stok Gudang' },
   { id: 'mutasi-material', label: 'Mutasi Material' },
   { id: 'analisis-material', label: 'Analisis Material' },
-  { id: 'kontrak', label: 'Master Kontrak' },
+  { id: 'kontrak', label: 'Kontrak Jasa & Vendor' },
   { id: 'master-material', label: 'Kontrak Pengadaan Material' },
-  { id: 'pengawas', label: 'Master Pengawas' },
-  { id: 'khs', label: 'Master KHS' },
+  { id: 'khs', label: 'Daftar Harga Satuan (KHS)' },
+  { id: 'pengawas', label: 'Data Pengawas' },
   { id: 'std', label: 'Standar Konstruksi' },
-  { id: 'audit', label: 'Audit Log' },
-  { id: 'pengaturan', label: 'Pengaturan User' },
+  { id: 'penyulang-ulp', label: 'Penyulang & ULP' },
+  { id: 'audit', label: 'Audit Log Aktivitas' },
+  { id: 'pengaturan', label: 'Pengaturan & User' },
 ] as const;
 
 export type AppModuleId = (typeof APP_MODULES)[number]['id'];
@@ -43,8 +44,8 @@ export const SLICE_MODULES: Record<string, AppModuleId[]> = {
   customKhsPrices: ['khs'],
   khsCatalogOverrides: ['khs'],
   materialCodeMap: ['mutasi-material'],
-  penyulangs: ['survey', 'std'],
-  ulps: ['survey', 'std'],
+  penyulangs: ['survey', 'std', 'penyulang-ulp'],
+  ulps: ['survey', 'std', 'penyulang-ulp'],
 };
 
 export const SLICE_READ_MODULES: Record<string, AppModuleId[]> = {

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { usePromotorStore, deriveVendorOptions } from '@/store/usePromotorStore';
+import { usePromotorStore } from '@/store/usePromotorStore';
 import { MaterialContractRecord, MaterialContractItem } from '@/types';
 import {
   Boxes,
@@ -12,7 +12,6 @@ import {
   Building2,
   FileText,
   FileCheck2,
-  Edit3,
   Trash2,
   X,
   Clock,
@@ -21,6 +20,7 @@ import {
   Info
 } from 'lucide-react';
 import { Pagination } from '@/components/Pagination';
+import { EditActionButton, DeleteActionButton } from '@/components/ActionIconButtons';
 
 export const MasterMaterialView: React.FC = () => {
   const {
@@ -28,20 +28,8 @@ export const MasterMaterialView: React.FC = () => {
     addMaterialContract,
     updateMaterialContract,
     deleteMaterialContract,
-    vendors,
     showToast,
   } = usePromotorStore();
-
-  // Saran nama rekanan: seed master + vendor yang sudah pernah tercatat pada
-  // kontrak material di layar ini.
-  const vendorOptions = useMemo(
-    () =>
-      deriveVendorOptions(
-        vendors,
-        materialContracts.map((mc) => ({ vendorName: mc.namaVendor }))
-      ),
-    [vendors, materialContracts]
-  );
 
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'AKTIF' | 'SELESAI' | 'KEDALUWARSA'>('ALL');
@@ -159,7 +147,7 @@ export const MasterMaterialView: React.FC = () => {
       judulPengadaan: 'Pengadaan Material Konstruksi Distribusi UP3 Banten Selatan',
       nilaiRabNodin: 1200000000,
       nomorSpk: `00${materialContracts.length + 55}.PJ/DAN.02.01/UP3-BTS/2026`,
-      namaVendor: vendors[0]?.name || 'PT. TRAFOINDO PRIMA PERKASA',
+      namaVendor: materialContracts[0]?.namaVendor || 'PT. TRAFOINDO PRIMA PERKASA',
       nilaiSpk: 1140000000,
       validFrom: '01 Feb 2026',
       validTo: '31 Des 2026',
@@ -420,7 +408,7 @@ export const MasterMaterialView: React.FC = () => {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-            className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 font-medium cursor-pointer text-xs"
+            className="flex-1 md:flex-none px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 font-medium cursor-pointer text-xs"
           >
             <option value="ALL">Semua Status Kontrak</option>
             <option value="AKTIF">Aktif</option>
@@ -430,108 +418,142 @@ export const MasterMaterialView: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabel Utama Kontrak Material */}
+      {/* Tabel Utama Kontrak Material — Mobile Cards (< md) + Desktop 5 Kolom (md+) */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#f8fafc] text-slate-500 uppercase font-semibold tracking-wider border-b border-slate-200 text-[10.5px]">
-              <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 text-center w-12">NO</th>
-                <th className="py-3 px-4 min-w-[170px]">NOTA DINAS</th>
-                <th className="py-3 px-4 min-w-[130px] text-right">NILAI RAB NODIN</th>
-                <th className="py-3 px-4 min-w-[180px]">NOMOR SPK</th>
-                <th className="py-3 px-4 min-w-[180px]">NAMA VENDOR</th>
-                <th className="py-3 px-4 min-w-[130px] text-right">NILAI SPK</th>
-                <th className="py-3 px-4 min-w-[150px]">MASA BERLAKU</th>
-                <th className="py-3 px-4 text-center min-w-[140px]">RINCIAN MATERIAL</th>
-                <th className="py-3 px-4 text-center w-24">STATUS</th>
-                <th className="py-3 px-4 text-center w-24">AKSI</th>
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredContracts.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400">
+              <Boxes className="w-8 h-8 mx-auto mb-2 opacity-40 text-blue-500" />
+              Tidak ada data kontrak material yang sesuai dengan kriteria filter.
+            </div>
+          ) : (
+            paginatedContracts.map((c) => {
+              const itemsCount = (c.rincianMaterial || []).length;
+              return (
+                <div key={c.id} className="p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-blue-700 text-xs truncate">{c.nomorSpk}</div>
+                      {c.judulPengadaan && (
+                        <div className="text-xs font-bold text-slate-900 mt-0.5 leading-snug">{c.judulPengadaan}</div>
+                      )}
+                      <div className="text-[10.5px] font-semibold text-slate-700 mt-0.5 truncate">{c.namaVendor}</div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${
+                      c.status === 'AKTIF'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : c.status === 'SELESAI'
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}>
+                      {c.status}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-100 text-[10.5px]">
+                    <div>
+                      <span className="text-slate-400 block text-[10px]">Nilai SPK</span>
+                      <b className="text-emerald-700 font-mono">{formatRp(c.nilaiSpk)}</b>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-400 block text-[10px]">RAB Nodin</span>
+                      <b className="text-slate-700 font-mono">{formatRp(c.nilaiRabNodin)}</b>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedContractForDetail(c)}
+                      className="flex-1 py-2 px-3 rounded-lg text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Boxes className="w-3.5 h-3.5" />
+                      <span>Rincian ({itemsCount} Item)</span>
+                    </button>
+                    <EditActionButton size="md" onClick={() => handleOpenEdit(c)} title="Edit Kontrak Material" />
+                    <DeleteActionButton
+                      size="md"
+                      onClick={() => {
+                        if (confirm(`Apakah Anda yakin ingin menghapus Kontrak Material SPK ${c.nomorSpk}?`)) {
+                          deleteMaterialContract(c.id);
+                        }
+                      }}
+                      title="Hapus Kontrak Material"
+                    />
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-[#f8fafc] text-slate-500 uppercase font-bold tracking-wider border-b border-slate-200 text-[10.5px]">
+              <tr>
+                <th className="py-3 px-4 w-[28%]">Nota Dinas &amp; SPK</th>
+                <th className="py-3 px-3 w-[23%]">Vendor &amp; Masa Berlaku</th>
+                <th className="py-3 px-3 w-[20%] text-right">Nilai RAB &amp; SPK</th>
+                <th className="py-3 px-3 w-[12%] text-center">Status</th>
+                <th className="py-3 px-4 w-[17%] text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-800">
               {filteredContracts.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <Boxes className="w-8 h-8 mx-auto mb-2 opacity-40 text-blue-500" />
                     Tidak ada data kontrak material yang sesuai dengan kriteria filter.
                   </td>
                 </tr>
               ) : (
-                paginatedContracts.map((c, idx) => {
-                  const rowNumber = (currentPageNum - 1) * pageSize + idx + 1;
+                paginatedContracts.map((c) => {
                   const itemsCount = (c.rincianMaterial || []).length;
                   return (
-                    <tr key={c.id} className="hover:bg-slate-50/70 transition-colors divide-x divide-slate-200">
-                      {/* NO */}
-                      <td className="py-3.5 px-3.5 text-center font-mono text-slate-400 font-semibold text-xs">
-                        {rowNumber}
-                      </td>
-
-                      {/* NOTA DINAS */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-mono font-bold text-slate-900 text-xs">{c.notaDinas}</div>
-                        {c.tanggalNotaDinas && (
-                          <div className="text-[10.5px] text-slate-400 mt-0.5 flex items-center gap-1">
-                            <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-                            <span>Tgl: {c.tanggalNotaDinas}</span>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* NILAI RAB NODIN */}
-                      <td className="py-3.5 px-4 text-right font-mono font-bold text-purple-700 whitespace-nowrap" title={formatRp(c.nilaiRabNodin)}>
-                        <div>{formatRp(c.nilaiRabNodin)}</div>
-                        <div className="text-[10px] text-slate-400 font-normal mt-0.5">Pagu HPS</div>
-                      </td>
-
-                      {/* NOMOR SPK */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-mono font-bold text-blue-700 text-xs">{c.nomorSpk}</div>
+                    <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
+                      {/* 1. NOTA DINAS, SPK & JUDUL */}
+                      <td className="py-3 px-4 align-middle">
+                        <div className="font-mono font-bold text-blue-700 text-xs truncate" title={c.nomorSpk}>
+                          {c.nomorSpk}
+                        </div>
                         {c.judulPengadaan && (
-                          <div className="text-[11px] text-slate-600 line-clamp-1 font-medium mt-0.5" title={c.judulPengadaan}>
+                          <div className="text-xs font-semibold text-slate-800 truncate mt-0.5" title={c.judulPengadaan}>
                             {c.judulPengadaan}
                           </div>
                         )}
+                        <div className="text-[10px] font-mono text-slate-400 mt-0.5 truncate" title={c.notaDinas}>
+                          Nodin: {c.notaDinas}{c.tanggalNotaDinas ? ` (${c.tanggalNotaDinas})` : ''}
+                        </div>
                       </td>
 
-                      {/* NAMA VENDOR */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                      {/* 2. VENDOR & MASA BERLAKU */}
+                      <td className="py-3 px-3 align-middle">
+                        <div className="font-bold text-slate-900 text-xs flex items-center gap-1 truncate" title={c.namaVendor}>
                           <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>{c.namaVendor}</span>
+                          <span className="truncate">{c.namaVendor}</span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 mt-1 flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span className="truncate">{c.validFrom} – {c.validTo}</span>
                         </div>
                       </td>
 
-                      {/* NILAI SPK */}
-                      <td className="py-3.5 px-4 text-right font-mono font-bold text-emerald-700 whitespace-nowrap" title={formatRp(c.nilaiSpk)}>
-                        <div>{formatRp(c.nilaiSpk)}</div>
-                        <div className="text-[10px] text-slate-400 font-normal mt-0.5">Disepakati</div>
-                      </td>
-
-                      {/* MASA BERLAKU */}
-                      <td className="py-3.5 px-4 text-slate-700 text-xs whitespace-nowrap">
-                        <div className="flex items-center gap-1 font-medium">
-                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>{c.validFrom} – {c.validTo}</span>
+                      {/* 3. NILAI RAB & SPK */}
+                      <td className="py-3 px-3 text-right align-middle font-mono">
+                        <div className="font-bold text-emerald-700 text-xs" title={`Nilai SPK: ${formatRp(c.nilaiSpk)}`}>
+                          {formatRp(c.nilaiSpk)}
+                        </div>
+                        <div className="text-[10px] text-purple-700 mt-0.5" title={`RAB Nodin: ${formatRp(c.nilaiRabNodin)}`}>
+                          <span className="font-sans text-slate-400">HPS: </span>
+                          {formatRp(c.nilaiRabNodin)}
                         </div>
                       </td>
 
-                      {/* RINCIAN MATERIAL */}
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedContractForDetail(c)}
-                          className="px-2.5 py-1 rounded-lg text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition flex items-center gap-1.5 mx-auto cursor-pointer shadow-2xs"
-                          title="Klik untuk melihat tabel rincian material"
-                        >
-                          <Boxes className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Lihat ({itemsCount}) Material</span>
-                        </button>
-                      </td>
-
-                      {/* STATUS */}
-                      <td className="py-3.5 px-4 text-center">
-                        <span className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
+                      {/* 4. STATUS */}
+                      <td className="py-3 px-3 text-center align-middle">
+                        <span className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           c.status === 'AKTIF'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : c.status === 'SELESAI'
@@ -542,29 +564,28 @@ export const MasterMaterialView: React.FC = () => {
                         </span>
                       </td>
 
-                      {/* AKSI */}
-                      <td className="py-3.5 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1">
+                      {/* 5. AKSI */}
+                      <td className="py-3 px-4 text-right align-middle">
+                        <div className="inline-flex items-center justify-end gap-1">
                           <button
                             type="button"
-                            onClick={() => handleOpenEdit(c)}
-                            className="p-1.5 rounded-md text-amber-700 hover:bg-amber-100 transition-colors cursor-pointer"
-                            title="Edit Kontrak Material"
+                            onClick={() => setSelectedContractForDetail(c)}
+                            className="px-2 py-1.5 rounded-lg text-[10.5px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition inline-flex items-center gap-1 cursor-pointer"
+                            title="Lihat rincian material kontrak"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
+                            <Boxes className="w-3 h-3 text-blue-600" />
+                            <span>{itemsCount} Item</span>
                           </button>
-                          <button
-                            type="button"
+                          <EditActionButton size="sm" onClick={() => handleOpenEdit(c)} title="Edit Kontrak Material" />
+                          <DeleteActionButton
+                            size="sm"
                             onClick={() => {
                               if (confirm(`Apakah Anda yakin ingin menghapus Kontrak Material SPK ${c.nomorSpk}?`)) {
                                 deleteMaterialContract(c.id);
                               }
                             }}
-                            className="p-1.5 rounded-md text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
                             title="Hapus Kontrak Material"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          />
                         </div>
                       </td>
                     </tr>
@@ -820,7 +841,7 @@ export const MasterMaterialView: React.FC = () => {
 
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Nama Rekanan Vendor <span className="text-rose-500">*</span>
+                      Pabrikan / Supplier Material <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
@@ -828,19 +849,26 @@ export const MasterMaterialView: React.FC = () => {
                       list="vendor-material-list"
                       value={contractForm.namaVendor}
                       onChange={(e) => setContractForm({ ...contractForm, namaVendor: e.target.value })}
-                      placeholder="Pilih atau ketik vendor pabrikan..."
+                      placeholder="Pilih atau ketik nama pabrikan / supplier material..."
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 bg-white focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                     />
                     <datalist id="vendor-material-list">
-                      <option value="PT. TRAFOINDO PRIMA PERKASA" />
-                      <option value="PT. WIJAYA KARYA BETON Tbk" />
-                      <option value="PT. SUPREME CABLE MANUFACTURING & COMMERCE Tbk" />
-                      <option value="PT. SCHNEIDER INDONESIA" />
-                      <option value="PT. SUTRADO KABEL MANDIRI" />
-                      {vendorOptions.map((v) => (
-                        <option key={v.id} value={v.name} />
+                      {Array.from(
+                        new Set([
+                          'PT. TRAFOINDO PRIMA PERKASA',
+                          'PT. WIJAYA KARYA BETON Tbk',
+                          'PT. SUPREME CABLE MANUFACTURING & COMMERCE Tbk',
+                          'PT. SCHNEIDER INDONESIA',
+                          'PT. SUTRADO KABEL MANDIRI',
+                          ...materialContracts.map((mc) => mc.namaVendor).filter(Boolean),
+                        ])
+                      ).map((supplierName) => (
+                        <option key={supplierName} value={supplierName} />
                       ))}
                     </datalist>
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      Pabrikan/supplier pemasok material ke Gudang PLN (terpisah dari Vendor Jasa Konstruksi).
+                    </span>
                   </div>
                 </div>
 

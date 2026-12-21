@@ -37,7 +37,6 @@ import { calculateTiangRabFromSurvey } from '@/data/surveyRabCalculator';
 import { ModalRekapProgresJasa } from '@/components/ModalRekapProgresJasa';
 import { SweepingWoModal } from '@/components/SweepingWoModal';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
-import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
 import { Pagination } from '@/components/Pagination';
 import { uploadImageToServer, UploadCategory } from '@/lib/uploadClient';
 import {
@@ -1376,7 +1375,7 @@ export const VendorPengambilanView: React.FC = () => {
 
                     {currentRole === 'Super Admin' && (
                       <div className="flex items-center justify-end gap-1.5">
-                        <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                        
                       </div>
                     )}
                   </div>
@@ -1386,29 +1385,22 @@ export const VendorPengambilanView: React.FC = () => {
           )}
         </div>
 
-        {/* DESKTOP TABLE VIEW (md+) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase font-semibold text-[10.5px] tracking-wider whitespace-nowrap">
-              <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 min-w-[140px]">NO. WORK ORDER</th>
-                <th className="py-3 px-3.5 min-w-[170px]">NOMOR SPK</th>
-                <th className="py-3 px-3.5 min-w-[170px]">PELANGGAN</th>
-                <th className="py-3 px-3.5 min-w-[160px]">IDPEL & MATERIAL</th>
-                <th className="py-3 px-3.5 min-w-[170px]">VENDOR PELAKSANA</th>
-                <th className="py-3 px-3.5 min-w-[170px]">PENGAWAS LAPANGAN</th>
-                <th className="py-3 px-3 text-center min-w-[130px]">STATUS RESERVASI</th>
-                <th className="py-3 px-3 text-center min-w-[145px] bg-blue-50/50 text-blue-900">TUG-9 (SJ SAP)</th>
-                <th className="py-3 px-3 text-center min-w-[145px] bg-indigo-50/50 text-indigo-900">TUG-9 (SJ NON-SAP)</th>
-                <th className="py-3 px-3 text-center min-w-[140px]">PROGRES JASA</th>
-                <th className="py-3 px-3 text-center min-w-[155px] bg-emerald-50/40 text-emerald-950">TUG-10 (RETUR GUDANG)</th>
-                <th className="py-3 px-3.5 text-center min-w-[190px] w-64">AKSI VENDOR</th>
+        {/* DESKTOP TABLE VIEW (md+) — 5 Kolom Ringkas Tanpa Scroll Horizontal */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[24%]">Work Order &amp; Pelanggan</th>
+                <th className="py-3 px-3 w-[19%]">Vendor &amp; Pengawas</th>
+                <th className="py-3 px-3 w-[21%] text-center">Reservasi &amp; TUG-9 (SJ)</th>
+                <th className="py-3 px-3 w-[18%] text-center">Progres &amp; TUG-10</th>
+                <th className="py-3 px-4 w-[18%] text-right">Aksi Vendor</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredWos.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <Package className="w-8 h-8 mx-auto mb-2 opacity-40 text-blue-500" />
                     Tidak ada Work Order yang sesuai dengan filter.
                   </td>
@@ -1417,10 +1409,8 @@ export const VendorPengambilanView: React.FC = () => {
                 paginatedWos.map((wo) => {
                   const mats = wo.materials || [];
                   const hasSj = Boolean(wo.suratJalanNumber);
-                  const isReceiptConfirmed = Boolean(wo.vendorReceiptConfirmed);
                   const isRealizationSubmitted = Boolean(wo.vendorRealizationSubmitted);
 
-                  // Definisi isReserved yang lengkap & konsisten:
                   const isReserved = Boolean(
                     wo.reservationNumber ||
                     wo.reservationStatus === 'Siap Ambil' ||
@@ -1432,10 +1422,7 @@ export const VendorPengambilanView: React.FC = () => {
                     mats.some((m) => m.isTaken)
                   );
 
-                  // Status WO di-hold oleh Pengawas (menahan pengambilan material berikutnya)
                   const isHold = wo.reservationStatus === 'Hold' || Boolean(wo.isHold);
-
-                  // Rincian status item material:
                   const heldItems = mats.filter((m) => m.isHold);
                   const takenItems = mats.filter((m) => (m.qtyTaken || 0) > 0);
                   const itemsWithRemaining = mats.filter((m) => {
@@ -1453,460 +1440,210 @@ export const VendorPengambilanView: React.FC = () => {
                     return (m.qtyTaken || 0) >= fullReq;
                   });
 
+                  const s1 = parseSupervisor(wo.supervisor1 || wo.supervisor);
+                  const allSj = wo.suratJalanList || (wo.suratJalanNumber ? [{
+                    suratJalanNumber: wo.suratJalanNumber,
+                    suratJalanDate: wo.suratJalanDate || '',
+                    reservationNumber: wo.reservationNumber,
+                    giNumber: wo.giNumber,
+                    photos: wo.suratJalanPhotos || (wo.suratJalanPhoto ? [wo.suratJalanPhoto] : []),
+                    status: wo.sjVerificationStatus || 'BELUM_DIPERIKSA',
+                  }] : []);
+                  const sapSjList = allSj.filter((s) => getSjChannel(wo, s) === 'SAP');
+                  const nonSapSjList = allSj.filter((s) => getSjChannel(wo, s) === 'NON_SAP');
+
                   return (
-                    <tr key={wo.id} className="hover:bg-slate-50/70 transition-colors divide-x divide-slate-200">
-                      {/* 1. No WO */}
-                      <td className="py-3.5 px-3.5 font-mono">
-                        <div className="font-bold text-blue-700 text-xs">{wo.noWorkOrder || wo.id}</div>
-                        <div className="mt-1">
-                          <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-semibold inline-block ${
+                    <tr key={wo.id} className="hover:bg-slate-50/70 transition-colors">
+                      {/* 1. WO, Paket, Pelanggan, SPK & Material */}
+                      <td className="py-3 px-4 align-top">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-bold text-blue-700 text-xs">{wo.noWorkOrder || wo.id}</span>
+                          <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold ${
                             wo.category === 'WO Paket 1' ? 'bg-blue-100 text-blue-800' :
                             wo.category === 'WO Paket 2' ? 'bg-purple-100 text-purple-800' : 'bg-amber-100 text-amber-800'
                           }`}>
                             {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
                           </span>
                         </div>
-                      </td>
-
-                      {/* 2. Nomor SPK */}
-                      <td className="py-3.5 px-3.5 font-mono">
-                        {wo.spkNumber ? (
-                          <div className="text-[11px] text-slate-700 font-semibold leading-relaxed">
-                            {wo.spkNumber}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 text-[11px] italic">—</span>
-                        )}
-                      </td>
-
-                      {/* 3. Pelanggan */}
-                      <td className="py-3.5 px-3.5">
-                        <div className="font-semibold text-slate-900 leading-snug text-[11.5px]">{wo.customerName}</div>
-                      </td>
-
-                      {/* 3b. IDPEL & Material */}
-                      <td className="py-3.5 px-3.5">
-                        <div className="text-[10.5px] text-slate-600 font-mono">
-                          IDPEL: <span className="font-semibold text-slate-800">{wo.idpel || '-'}</span>
+                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
+                          {wo.customerName}
                         </div>
-                        <div className="mt-1">
-                          <span className="inline-flex items-center gap-1 text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
-                            📦 {mats.length} Jenis Material
-                          </span>
+                        <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500">
+                          <span className="font-mono truncate">{wo.spkNumber || `IDPEL ${wo.idpel || '-'}`}</span>
+                          <span>•</span>
+                          <span className="shrink-0 font-semibold text-slate-600">{mats.length} Material</span>
                         </div>
                       </td>
 
-                      {/* 4. Vendor Pelaksana */}
-                      <td className="py-3.5 px-3.5">
-                        <div className="flex items-center gap-1.5 font-medium text-slate-800 text-[11px]">
+                      {/* 2. Vendor & Pengawas */}
+                      <td className="py-3 px-3 align-top">
+                        <div className="flex items-center gap-1 font-semibold text-slate-800 text-xs truncate" title={wo.vendor}>
                           <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="leading-snug">{wo.vendor || '-'}</span>
+                          <span className="truncate">{wo.vendor || '-'}</span>
+                        </div>
+                        <div className="flex items-center gap-1 mt-1 text-[10.5px] text-slate-600 min-w-0">
+                          <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                          <span className="truncate" title={wo.supervisor1 || wo.supervisor}>{s1.name}</span>
                         </div>
                       </td>
 
-                      {/* 5. Pengawas Lapangan */}
-                      <td className="py-3.5 px-3.5">
-                        {(() => {
-                          const s1 = parseSupervisor(wo.supervisor1 || wo.supervisor);
-                          const s2raw = wo.supervisor2;
-                          const s2 = parseSupervisor(s2raw);
-                          return (
-                            <div className="flex flex-col gap-1.5 py-0.5">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200 shrink-0">P1</span>
-                                <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                  <span className="font-bold text-slate-800 text-[11px] truncate">{s1.name}</span>
-                                  {s1.role && <span className="text-[9.5px] text-slate-500 font-medium truncate shrink-0">({s1.role})</span>}
-                                </div>
-                              </div>
-                              {s2raw && (
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0">P2</span>
-                                  <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                    <span className="font-semibold text-slate-700 text-[10.5px] truncate">{s2.name}</span>
-                                    {s2.role && <span className="text-[9.5px] text-slate-500 font-normal truncate shrink-0">({s2.role})</span>}
-                                  </div>
-                                </div>
+                      {/* 3. Reservasi & Surat Jalan TUG-9 (SAP + Non-SAP) */}
+                      <td className="py-3 px-3 text-center align-top">
+                        <div className="flex flex-col items-center gap-1.5">
+                          {isHold ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-300 inline-flex items-center gap-1">
+                              <ShieldAlert className="w-3 h-3 text-rose-600" />
+                              Hold Gudang
+                            </span>
+                          ) : isReserved ? (
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
+                              isAllCompleted
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : hasTakenAny && hasUnheldPending
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : hasHeld
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-blue-50 text-blue-800 border-blue-200'
+                            }`}>
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              <span>
+                                {isAllCompleted
+                                  ? 'Lengkap Diambil'
+                                  : hasTakenAny && hasUnheldPending
+                                  ? 'Siap Ambil Sisa'
+                                  : hasHeld
+                                  ? 'Ambil Sebagian'
+                                  : 'Siap Ambil'}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200 inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              Tunggu Pengawas
+                            </span>
+                          )}
+
+                          {/* SJ Badges (SAP / Non-SAP) */}
+                          {(sapSjList.length > 0 || nonSapSjList.length > 0) && (
+                            <div className="flex flex-wrap items-center justify-center gap-1">
+                              {sapSjList[0] && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const targetIdx = allSj.findIndex((s) => s.suratJalanNumber === sapSjList[0].suratJalanNumber);
+                                    setSelectedSjIndex(targetIdx >= 0 ? targetIdx : 0);
+                                    setViewSjMode('SINGLE');
+                                    setViewSjPhotoWo(wo);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 cursor-pointer inline-flex items-center gap-1"
+                                  title={`SJ SAP: ${sapSjList[0].suratJalanNumber}`}
+                                >
+                                  <FileCheck2 className="w-2.5 h-2.5" />
+                                  <span>SAP{sapSjList.length > 1 ? ` (${sapSjList.length}x)` : ''}</span>
+                                </button>
+                              )}
+                              {nonSapSjList[0] && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const targetIdx = allSj.findIndex((s) => s.suratJalanNumber === nonSapSjList[0].suratJalanNumber);
+                                    setSelectedSjIndex(targetIdx >= 0 ? targetIdx : 0);
+                                    setViewSjMode('SINGLE');
+                                    setViewSjPhotoWo(wo);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 cursor-pointer inline-flex items-center gap-1"
+                                  title={`SJ Non-SAP: ${nonSapSjList[0].suratJalanNumber}`}
+                                >
+                                  <FileCheck2 className="w-2.5 h-2.5" />
+                                  <span>Non-SAP{nonSapSjList.length > 1 ? ` (${nonSapSjList.length}x)` : ''}</span>
+                                </button>
                               )}
                             </div>
-                          );
-                        })()}
+                          )}
+                        </div>
                       </td>
 
-                      {/* Status Reservasi Material */}
-                      <td className="py-3.5 px-3 text-center whitespace-nowrap align-top">
-                        {isHold ? (
-                          <div className="inline-flex flex-col items-center">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-300 flex items-center gap-1 shadow-2xs">
-                              <ShieldAlert className="w-3 h-3 text-rose-600" />
-                              <span>Hold Gudang</span>
-                            </span>
-                            {wo.holdReason && (
-                              <span className="text-[9.5px] text-rose-600 max-w-[130px] truncate mt-0.5" title={wo.holdReason}>
-                                {wo.holdReason}
-                              </span>
-                            )}
-                          </div>
-                        ) : isReserved ? (
-                          <div className="inline-flex flex-col items-center gap-1">
-                            {isAllCompleted ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>Lengkap Diambil ({takenItems.length} Item)</span>
-                              </span>
-                            ) : hasTakenAny && hasUnheldPending ? (
-                              /* Kasus: Sisa material sudah di-unhold oleh pengawas -> Siap ambil Tahap 2 */
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white shadow-xs flex items-center gap-1 animate-pulse">
-                                <Bell className="w-3 h-3 animate-bounce" />
-                                <span>Siap Ambil Sisa</span>
-                              </span>
-                            ) : hasTakenAny && hasHeld ? (
-                              /* Kasus: Tahap 1 sudah diambil, dan sisa material masih ditahan pengawas */
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-300 flex items-center gap-1 shadow-2xs">
-                                <CheckCircle2 className="w-3 h-3 text-blue-600" />
-                                <span>Tahap 1 Diambil</span>
-                              </span>
-                            ) : hasHeld ? (
-                              /* Belum ada yang diambil, dan sebagian material di-hold */
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 flex items-center gap-1 shadow-2xs">
-                                <AlertTriangle className="w-3 h-3 text-amber-600" />
-                                <span>Siap Ambil Sebagian</span>
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>Siap Ambil Gudang</span>
-                              </span>
-                            )}
-
-                            {/* Sub-keterangan penjelas ringkas */}
-                            {hasHeld && (
-                              <span className="text-[9px] text-rose-600 font-bold max-w-[130px] truncate" title={`${heldItems.length} material ditahan pengawas`}>
-                                ⛔ {heldItems.length} Item Ditahan
-                              </span>
-                            )}
-                            {hasTakenAny && hasUnheldPending && (
-                              <span className="text-[9px] text-emerald-700 font-semibold">
-                                Sisa {itemsWithRemaining.length} Item
-                              </span>
-                            )}
-
-                            {/* Nomor Reservasi Kompak */}
-                            {(wo.reservationNumber || wo.reservationNumberNonStock) && (
-                              <div className="flex flex-col gap-0.5 w-full max-w-[140px] mt-0.5">
-                                {wo.reservationNumber && (
-                                  <div
-                                    className="flex items-center justify-between text-[9px] font-mono font-bold bg-blue-50/80 text-blue-900 border border-blue-200 px-1.5 py-0.5 rounded cursor-help"
-                                    title={`No. Reservasi SAP (Gudang): ${wo.reservationNumber}`}
-                                  >
-                                    <span className="text-blue-600 font-sans font-bold text-[8.5px]">SAP</span>
-                                    <span className="truncate ml-1">{wo.reservationNumber.replace(/^RES-SAP\//, '.../')}</span>
-                                  </div>
-                                )}
-                                {wo.reservationNumberNonStock && (
-                                  <div
-                                    className="flex items-center justify-between text-[9px] font-mono font-bold bg-indigo-50/80 text-indigo-900 border border-indigo-200 px-1.5 py-0.5 rounded cursor-help"
-                                    title={`No. Reservasi Non-SAP (Pabrikan): ${wo.reservationNumberNonStock}`}
-                                  >
-                                    <span className="text-indigo-600 font-sans font-bold text-[8.5px]">Non-SAP</span>
-                                    <span className="truncate ml-1">{wo.reservationNumberNonStock.replace(/^RES-NONSAP\//, '.../')}</span>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 flex items-center justify-center gap-1">
-                            <Clock className="w-3 h-3 text-slate-400" />
-                            <span>Menunggu Pengawas</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* 1. SURAT JALAN SAP (Gudang PLN) */}
-                      <td className="py-3.5 px-3 text-center whitespace-nowrap align-top bg-blue-50/20">
-                        {(() => {
-                          const allSj = wo.suratJalanList || (wo.suratJalanNumber ? [{
-                            suratJalanNumber: wo.suratJalanNumber,
-                            suratJalanDate: wo.suratJalanDate || '',
-                            reservationNumber: wo.reservationNumber,
-                            giNumber: wo.giNumber,
-                            photos: wo.suratJalanPhotos || (wo.suratJalanPhoto ? [wo.suratJalanPhoto] : []),
-                            status: wo.sjVerificationStatus || 'BELUM_DIPERIKSA',
-                          }] : []);
-
-                          // Cari SJ yang berasal dari jalur SAP
-                          const sapSjList = allSj.filter((s) => getSjChannel(wo, s) === 'SAP');
-
-                          const activeSapSj = sapSjList[0];
-                          const hasSapSj = Boolean(activeSapSj && activeSapSj.suratJalanNumber);
-
-                          if (hasSapSj && activeSapSj) {
-                            return (
-                              <div className="inline-flex flex-col items-center gap-1 max-w-[145px]">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const targetIdx = allSj.findIndex((s) => s.suratJalanNumber === activeSapSj.suratJalanNumber);
-                                    setSelectedSjIndex(targetIdx >= 0 ? targetIdx : 0);
-                                    setViewSjMode('SINGLE');
-                                    setViewSjPhotoWo(wo);
-                                  }}
-                                  className="w-full px-2 py-0.5 rounded text-[10.5px] font-mono font-bold bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 flex items-center justify-between gap-1 cursor-pointer transition shadow-2xs"
-                                  title="Klik untuk melihat dokumen Surat Jalan SAP & Bukti Penerimaan"
-                                >
-                                  <div className="flex items-center gap-1 truncate">
-                                    <FileCheck2 className="w-3 h-3 text-blue-600 shrink-0" />
-                                    <span className="truncate">{activeSapSj.suratJalanNumber}</span>
-                                  </div>
-                                  {sapSjList.length > 1 && (
-                                    <span className="text-[9px] px-1 py-0.2 rounded bg-blue-200 text-blue-800 font-bold shrink-0 font-sans">
-                                      {sapSjList.length}x
-                                    </span>
-                                  )}
-                                </button>
-
-                                <div className="flex items-center gap-1 justify-center flex-wrap">
-                                  {activeSapSj.giNumber && (
-                                    <span className="text-[9px] font-mono font-bold text-slate-600 bg-slate-100 border border-slate-200 px-1 py-0.2 rounded" title={`No. Goods Issue (GI): ${activeSapSj.giNumber}`}>
-                                      GI:{activeSapSj.giNumber}
-                                    </span>
-                                  )}
-                                  {(() => {
-                                    const sapSesuai = sapSjList.every((s) => s.status === 'SESUAI') || (sapSjList.length === 1 && !sapSjList[0].status && wo.sjVerificationStatus === 'SESUAI');
-                                    const sapSelisih = sapSjList.some((s) => s.status === 'ADA_SELISIH');
-                                    return (
-                                      <span className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${
-                                        sapSesuai ? 'bg-emerald-100 text-emerald-800' :
-                                        sapSelisih ? 'bg-amber-100 text-amber-800' :
-                                        'bg-slate-100 text-slate-600'
-                                      }`}>
-                                        {sapSesuai ? '✓ Disahkan' :
-                                         sapSelisih ? '⚠️ Selisih' : '⏳ Verif'}
-                                      </span>
-                                    );
-                                  })()}
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          return <span className="text-slate-400 text-[10.5px] italic">Belum Upload SJ</span>;
-                        })()}
-                      </td>
-
-                      {/* 2. SURAT JALAN NON-SAP (Pabrikan / Tiang) */}
-                      <td className="py-3.5 px-3 text-center whitespace-nowrap align-top bg-indigo-50/20">
-                        {(() => {
-                          const allSj = wo.suratJalanList || (wo.suratJalanNumber ? [{
-                            suratJalanNumber: wo.suratJalanNumber,
-                            suratJalanDate: wo.suratJalanDate || '',
-                            reservationNumber: wo.reservationNumber,
-                            giNumber: wo.giNumber,
-                            photos: wo.suratJalanPhotos || (wo.suratJalanPhoto ? [wo.suratJalanPhoto] : []),
-                            status: wo.sjVerificationStatus || 'BELUM_DIPERIKSA',
-                          }] : []);
-
-                          // Cari SJ yang berasal dari jalur Non-SAP
-                          const nonSapSjList = allSj.filter((s) => getSjChannel(wo, s) === 'NON_SAP');
-
-                          const activeNonSapSj = nonSapSjList[0];
-                          const hasNonSapSj = Boolean(activeNonSapSj && activeNonSapSj.suratJalanNumber);
-
-                          if (hasNonSapSj && activeNonSapSj) {
-                            return (
-                              <div className="inline-flex flex-col items-center gap-1 max-w-[145px]">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const targetIdx = allSj.findIndex((s) => s.suratJalanNumber === activeNonSapSj.suratJalanNumber);
-                                    setSelectedSjIndex(targetIdx >= 0 ? targetIdx : 0);
-                                    setViewSjMode('SINGLE');
-                                    setViewSjPhotoWo(wo);
-                                  }}
-                                  className="w-full px-2 py-0.5 rounded text-[10.5px] font-mono font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 flex items-center justify-between gap-1 cursor-pointer transition shadow-2xs"
-                                  title="Klik untuk melihat dokumen Surat Jalan Non-SAP & Bukti Penerimaan"
-                                >
-                                  <div className="flex items-center gap-1 truncate">
-                                    <FileCheck2 className="w-3 h-3 text-indigo-600 shrink-0" />
-                                    <span className="truncate">{activeNonSapSj.suratJalanNumber}</span>
-                                  </div>
-                                  {nonSapSjList.length > 1 && (
-                                    <span className="text-[9px] px-1 py-0.2 rounded bg-indigo-200 text-indigo-800 font-bold shrink-0 font-sans">
-                                      {nonSapSjList.length}x
-                                    </span>
-                                  )}
-                                </button>
-
-                                <div className="flex items-center gap-1 justify-center flex-wrap">
-                                  {activeNonSapSj.giNumber && (
-                                    <span className="text-[9px] font-mono font-bold text-slate-600 bg-slate-100 border border-slate-200 px-1 py-0.2 rounded" title={`No. Goods Issue (GI): ${activeNonSapSj.giNumber}`}>
-                                      GI:{activeNonSapSj.giNumber}
-                                    </span>
-                                  )}
-                                  {(() => {
-                                    const nonSapSesuai = nonSapSjList.every((s) => s.status === 'SESUAI') || (nonSapSjList.length === 1 && !nonSapSjList[0].status && wo.sjVerificationStatus === 'SESUAI');
-                                    const nonSapSelisih = nonSapSjList.some((s) => s.status === 'ADA_SELISIH');
-                                    return (
-                                      <span className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${
-                                        nonSapSesuai ? 'bg-emerald-100 text-emerald-800' :
-                                        nonSapSelisih ? 'bg-amber-100 text-amber-800' :
-                                        'bg-slate-100 text-slate-600'
-                                      }`}>
-                                        {nonSapSesuai ? '✓ Disahkan' :
-                                         nonSapSelisih ? '⚠️ Selisih' : '⏳ Verif'}
-                                      </span>
-                                    );
-                                  })()}
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          return <span className="text-slate-400 text-[10.5px] italic">Belum Upload SJ</span>;
-                        })()}
-                      </td>
-
-                      {/* Progres Jasa Konstruksi Lapangan */}
-                      <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                        {(() => {
-                          const currentProg = wo.progressJasa !== undefined ? wo.progressJasa : calculateJasaProgress(wo.jasaItems || []);
-                          const pendingProg = Array.isArray(wo.pendingJasaItems) && wo.pendingJasaItems.length > 0 ? calculateJasaProgress(wo.pendingJasaItems) : null;
-                          const isPending = wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS';
-                          const isApproved = wo.progressStatus === 'DISETUJUI';
-                          const isRejected = wo.progressStatus === 'DITOLAK';
-
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => setRekapWo(wo)}
-                              className="group inline-flex flex-col items-center gap-1 p-1 rounded-xl hover:bg-blue-50/70 border border-transparent hover:border-blue-200 transition cursor-pointer"
-                              title="Klik untuk melihat rekap detail bagian-bagian kelompok jasa (Read-only)"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <span className={`text-[12px] font-black font-mono group-hover:underline ${currentProg === 100 ? 'text-emerald-700' : currentProg > 0 ? 'text-blue-700' : 'text-slate-500'}`}>
-                                  {currentProg}%
-                                </span>
-                                <div className="w-14 bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full transition-all duration-300 ${currentProg === 100 ? 'bg-emerald-500' : currentProg >= 50 ? 'bg-blue-500' : currentProg > 0 ? 'bg-amber-400' : 'bg-slate-300'}`}
-                                    style={{ width: `${currentProg}%` }}
-                                  />
-                                </div>
-                              </div>
-
-                              {isPending ? (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-300 flex items-center gap-1 animate-pulse" title="Vendor telah mengajukan progres. Menunggu persetujuan pengawas.">
-                                  <Clock className="w-3 h-3 text-amber-600" />
-                                  <span>Verif Pengawas ({pendingProg}%)</span>
-                                </span>
-                              ) : isRejected ? (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-50 text-rose-800 border border-rose-300 flex items-center gap-1" title={wo.progressRejectedReason || 'Ditolak oleh pengawas'}>
-                                  <AlertTriangle className="w-3 h-3 text-rose-600" />
-                                  <span>Ditolak Pengawas</span>
-                                </span>
-                              ) : isApproved ? (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                  <span>Terverifikasi ✓</span>
-                                </span>
-                              ) : (
-                                <span className="text-[9px] text-slate-400 group-hover:text-blue-600">Lihat Rekap 🔍</span>
-                              )}
-                            </button>
-                          );
-                        })()}
-                      </td>
-
-                      {/* Status Retur Sisa Gudang (TUG-10) */}
-                      <td className="py-3.5 px-3 text-center whitespace-nowrap align-top bg-emerald-50/15">
-                        {(() => {
-                          const returnedList = (wo.materials || []).filter((m) => (m.qtyReturned || 0) > 0);
-                          if (isRealizationSubmitted) {
-                            if (returnedList.length > 0) {
-                              const st = wo.returStatus;
-                              return (
-                                <div className="inline-flex flex-col items-center gap-1 max-w-[155px]">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenRealization(wo)}
-                                    className="w-full px-2 py-0.5 rounded text-[10.5px] font-mono font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 flex items-center justify-center gap-1 cursor-pointer transition shadow-2xs"
-                                    title="Klik untuk lihat detail Slip Retur TUG-10"
-                                  >
-                                    <RotateCcw className="w-3 h-3 text-amber-600 shrink-0" />
-                                    <span className="truncate">{wo.slipReturNumber || `TUG-10 (${returnedList.length} Item)`}</span>
-                                  </button>
-                                  <span className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${
-                                    st === 'RETUR_DISETUJUI'
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : st === 'RETUR_DITOLAK'
-                                      ? 'bg-rose-100 text-rose-800'
-                                      : st === 'MENUNGGU_VERIFIKASI_PENGAWAS'
-                                      ? 'bg-purple-100 text-purple-800'
-                                      : 'bg-amber-100 text-amber-800'
-                                  }`}>
-                                    {st === 'RETUR_DISETUJUI'
-                                      ? `✓ Diterima Gudang (${returnedList.length} Item)`
-                                      : st === 'RETUR_DITOLAK'
-                                      ? '✕ Ditolak Gudang'
-                                      : st === 'MENUNGGU_VERIFIKASI_PENGAWAS'
-                                      ? `⏳ Verif Pengawas (${returnedList.length} Item)`
-                                      : `⏳ Verif Gudang (${returnedList.length} Item)`}
-                                  </span>
-                                </div>
-                              );
-                            }
+                      {/* 4. Progres Jasa & Status Retur TUG-10 */}
+                      <td className="py-3 px-3 text-center align-top">
+                        <div className="flex flex-col items-center gap-1.5">
+                          {(() => {
+                            const currentProg = wo.progressJasa !== undefined ? wo.progressJasa : calculateJasaProgress(wo.jasaItems || []);
+                            const isPending = wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS';
+                            const isRejected = wo.progressStatus === 'DITOLAK';
                             return (
                               <button
                                 type="button"
-                                onClick={() => handleOpenRealization(wo)}
-                                className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 inline-flex items-center gap-1 cursor-pointer transition"
-                                title="Seluruh material TUG-9 habis terpasang 100%."
+                                onClick={() => setRekapWo(wo)}
+                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg hover:bg-blue-50 transition cursor-pointer"
+                                title="Klik untuk melihat rekap detail jasa"
                               >
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>{wo.pengawasRealizationVerified ? 'Nihil Retur ✓' : 'Nihil Retur (Verif Pengawas)'}</span>
+                                <span className={`text-[11px] font-black font-mono ${currentProg === 100 ? 'text-emerald-700' : currentProg > 0 ? 'text-blue-700' : 'text-slate-500'}`}>
+                                  {currentProg}%
+                                </span>
+                                <div className="w-12 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${currentProg === 100 ? 'bg-emerald-500' : currentProg >= 50 ? 'bg-blue-500' : currentProg > 0 ? 'bg-amber-400' : 'bg-slate-300'}`}
+                                    style={{ width: `${currentProg}%` }}
+                                  />
+                                </div>
+                                {isPending && <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" title="Menunggu Verifikasi Pengawas" />}
+                                {isRejected && <span className="w-2 h-2 rounded-full bg-rose-500" title="Progres Ditolak Pengawas" />}
                               </button>
                             );
-                          }
-                          if (hasTakenAny) {
-                            if (wo.sjVerificationStatus !== 'SESUAI') {
-                              return (
-                                <span
-                                  className="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full text-[9.5px] font-semibold inline-block"
-                                  title="Pengawas harus mengesahkan Surat Jalan (TUG-9) terlebih dahulu sebelum input TUG-10"
-                                >
-                                  Menunggu Verif SJ
-                                </span>
-                              );
-                            }
-                            const gate = getTug10JasaGateStatus(wo);
-                            if (!gate.ready) {
+                          })()}
+
+                          {/* Status TUG-10 Ringkas */}
+                          {(() => {
+                            const returnedList = (wo.materials || []).filter((m) => (m.qtyReturned || 0) > 0);
+                            if (isRealizationSubmitted) {
+                              const st = wo.returStatus;
                               return (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenRealization(wo)}
-                                  className="px-2 py-0.5 rounded-full text-[9.5px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-300 inline-flex items-center gap-1 cursor-pointer transition"
-                                  title={gate.reason || 'TUG-10 hanya dapat diisi setelah Pengawas melakukan Closeout'}
+                                  className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border cursor-pointer inline-flex items-center gap-1 ${
+                                    st === 'RETUR_DISETUJUI' || returnedList.length === 0
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : st === 'RETUR_DITOLAK'
+                                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  }`}
+                                  title="Klik untuk lihat detail TUG-10"
                                 >
-                                  <Lock className="w-3 h-3 text-amber-600 shrink-0" />
-                                  <span>{gate.badgeLabel}</span>
+                                  <RotateCcw className="w-2.5 h-2.5" />
+                                  <span>
+                                    {returnedList.length === 0
+                                      ? 'Nihil Retur'
+                                      : st === 'RETUR_DISETUJUI'
+                                      ? 'TUG-10 Sah'
+                                      : st === 'RETUR_DITOLAK'
+                                      ? 'Retur Ditolak'
+                                      : 'Verif Retur'}
+                                  </span>
                                 </button>
                               );
                             }
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenRealization(wo)}
-                                className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 cursor-pointer transition shadow-2xs animate-pulse"
-                                title="WO telah Closeout — laporkan realisasi material terpasang atau buat Slip Pengembalian TUG-10 ke Gudang"
-                              >
-                                <RotateCcw className="w-3 h-3 shrink-0" />
-                                <span>+ Input TUG-10 / Retur</span>
-                              </button>
-                            );
-                          }
-                          return <span className="text-slate-400 text-[10.5px] italic">Menunggu TUG-9</span>;
-                        })()}
+                            if (hasTakenAny && wo.sjVerificationStatus === 'SESUAI') {
+                              const gate = getTug10JasaGateStatus(wo);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRealization(wo)}
+                                  className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border cursor-pointer inline-flex items-center gap-1 ${
+                                    gate.ready
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                  title={gate.ready ? 'Input TUG-10 / Retur Material' : gate.reason}
+                                >
+                                  {gate.ready ? <RotateCcw className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
+                                  <span>{gate.ready ? '+ Input TUG-10' : gate.badgeLabel}</span>
+                                </button>
+                              );
+                            }
+                            return <span className="text-[9.5px] text-slate-400">TUG-10: —</span>;
+                          })()}
+                        </div>
                       </td>
 
                       {/* Aksi Vendor: Clean & UI Friendly Layout */}
@@ -2134,7 +1871,7 @@ export const VendorPengambilanView: React.FC = () => {
                               </span>
                             )}
 
-                            <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                            
                           </div>
                         </div>
                       </td>

@@ -9,7 +9,6 @@ import {
   Clock,
   FileText,
   ChevronRight,
-  Trash2,
   X,
   Package,
   Wrench,
@@ -19,9 +18,10 @@ import {
   Building2,
   UserCheck
 } from 'lucide-react';
-import { DaftungRecord, SurveyRecord, WorkOrderRecord } from '@/types';
+import { DaftungRecord, WorkOrderRecord } from '@/types';
 import { Pagination } from '@/components/Pagination';
-import { RabDocumentModal } from '@/components/RabDocumentModal';
+import { WoSummaryDrawer } from '@/components/WoSummaryDrawer';
+import { DeleteActionButton } from '@/components/ActionIconButtons';
 import { formatDaya } from '@/data/surveyRabCalculator';
 import { isWoSelesaiOpsiA } from '@/lib/jasaToMaterialMapper';
 
@@ -229,13 +229,8 @@ export const DaftungView: React.FC = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Modal Dokumen WO / RAB
-  const [selectedDocModal, setSelectedDocModal] = useState<{
-    survey: SurveyRecord | null;
-    wo?: WorkOrderRecord;
-    paket: 'paket1' | 'paket2';
-    mode: 'rab' | 'wo';
-  } | null>(null);
+  // Drawer Ringkasan WO (Read-only + Deep link ke menu Work Order)
+  const [summaryWo, setSummaryWo] = useState<WorkOrderRecord | null>(null);
 
   // Modal Detail Timeline & Progres WO
   const [progressDetailModal, setProgressDetailModal] = useState<{
@@ -372,8 +367,8 @@ export const DaftungView: React.FC = () => {
       {/* Tabel Daftung */}
       <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-xs overflow-hidden">
         {/* Toolbar Pencarian & Filter */}
-        <div className="p-4 border-b-2 border-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
+        <div className="p-3.5 sm:p-4 border-b-2 border-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="relative w-full sm:flex-1 sm:max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
@@ -387,15 +382,15 @@ export const DaftungView: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-slate-500 font-semibold text-xs">Filter Status:</span>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <span className="text-slate-500 font-semibold text-xs shrink-0">Filter:</span>
             <select
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value as typeof statusFilter);
                 setPage(1);
               }}
-              className="p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
+              className="flex-1 sm:flex-none min-w-0 p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
             >
               <option value="ALL">Semua Pelanggan Daftung ({totalDaftung})</option>
               <option value="KONSTRUKSI">⚡ On Progress Konstruksi ({countKonstruksi})</option>
@@ -404,25 +399,104 @@ export const DaftungView: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse min-w-[1250px]">
-            <thead className="bg-slate-100 border-b-2 border-slate-400 text-slate-800 uppercase font-bold text-[11px] tracking-wider">
-              <tr className="divide-x-2 divide-slate-300">
-                <th className="py-3 px-3.5 whitespace-nowrap">NO. DAFTUNG</th>
-                <th className="py-3 px-3.5 min-w-[180px]">NAMA PELANGGAN</th>
-                <th className="py-3 px-3.5 min-w-[180px]">ALAMAT & LOKASI</th>
-                <th className="py-3 px-3.5 min-w-[120px] text-center">DAYA & TARIF</th>
-                <th className="py-3 px-3 min-w-[190px]">PAKET WO TERBIT</th>
-                <th className="py-3 px-3.5 min-w-[190px]">VENDOR PELAKSANA</th>
-                <th className="py-3 px-3.5 min-w-[240px]">PENGAWAS LAPANGAN</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap min-w-[205px]">STATUS & PROGRES</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">AKSI</th>
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredDaftungs.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400">
+              Belum ada pelanggan di Daftar Tunggu (Daftung) yang sesuai dengan filter.
+            </div>
+          ) : (
+            paginatedDaftungs.map((d) => {
+              const relWos = getCustomerWorkOrders(d);
+              const matchedSurvey = getMatchedSurvey(d);
+              const dayaVal = d.daya || matchedSurvey?.dayaBaru || matchedSurvey?.daya;
+              const tarifVal = d.tarif || matchedSurvey?.tarifBaru || matchedSurvey?.tarif;
+
+              return (
+                <div key={d.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 text-xs leading-snug">{d.customerName}</div>
+                      <div className="flex items-center gap-1.5 mt-1 flex-wrap text-[10px]">
+                        <span className="font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">{d.id}</span>
+                        {dayaVal && (
+                          <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                            {formatDaya(dayaVal)} VA{tarifVal ? ` · ${tarifVal}` : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] text-slate-600 line-clamp-2">
+                    {d.location || matchedSurvey?.location || 'Wilayah Kerja UP3 Banten Selatan'}
+                  </div>
+
+                  {relWos.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {relWos.map((w) => {
+                        const stage = getWoOperationalStage(w);
+                        const totalPct = Math.round((w.progress || 0) * 100) / 100;
+                        return (
+                          <div key={w.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSummaryWo(w)}
+                                className="font-mono font-bold text-blue-700 text-[11px] underline decoration-dotted cursor-pointer"
+                              >
+                                {w.id}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setProgressDetailModal({ daftung: d, woId: w.id })}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border leading-tight shrink-0 cursor-pointer ${stage.badgeCls}`}
+                              >
+                                <span>{stage.label}</span>
+                                <span>({totalPct}%)</span>
+                              </button>
+                            </div>
+                            <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                              <div className={`h-full rounded-full ${stage.barCls}`} style={{ width: `${Math.min(100, Math.max(0, totalPct))}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage('verifikasi-pengawas')}
+                      className="w-full py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    >
+                      <span>Lihat Progres Lapangan</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[24%]">Daftung &amp; Pelanggan</th>
+                <th className="py-3 px-3 w-[19%]">Lokasi &amp; ULP</th>
+                <th className="py-3 px-3 w-[25%]">WO &amp; Pelaksana</th>
+                <th className="py-3 px-3 w-[21%]">Status &amp; Progres</th>
+                <th className="py-3 px-4 w-[11%] text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y-2 divide-slate-400 border-b-2 border-slate-300">
+            <tbody className="divide-y divide-slate-200">
               {filteredDaftungs.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     Belum ada pelanggan di Daftar Tunggu (Daftung) yang sesuai dengan filter.
                   </td>
                 </tr>
@@ -430,167 +504,89 @@ export const DaftungView: React.FC = () => {
                 paginatedDaftungs.map((d) => {
                   const relWos = getCustomerWorkOrders(d);
                   const matchedSurvey = getMatchedSurvey(d);
+                  const dayaVal = d.daya || matchedSurvey?.dayaBaru || matchedSurvey?.daya;
+                  const tarifVal = d.tarif || matchedSurvey?.tarifBaru || matchedSurvey?.tarif;
 
                   return (
-                    <tr key={d.id} className="hover:bg-blue-50/20 transition-colors divide-x-2 divide-slate-300">
-                      {/* 1. NO. DAFTUNG */}
-                      <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                        <span className="font-bold font-mono text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                          {d.id}
-                        </span>
+                    <tr key={d.id} className="hover:bg-slate-50/70 transition-colors">
+                      {/* 1. DAFTUNG, PELANGGAN & DAYA */}
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-bold text-slate-900 text-xs leading-snug truncate" title={d.customerName}>
+                          {d.customerName}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-1 flex-wrap text-[10.5px]">
+                          <span className="font-bold font-mono text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                            {d.id}
+                          </span>
+                          {dayaVal && (
+                            <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                              {formatDaya(dayaVal)} VA{tarifVal ? ` · ${tarifVal}` : ''}
+                            </span>
+                          )}
+                        </div>
                         {d.surveyId && (
-                          <div className="text-[10.5px] font-mono text-slate-500 mt-1">
+                          <div className="text-[10px] font-mono text-slate-400 mt-1">
                             {d.surveyId}
                           </div>
                         )}
                       </td>
 
-                      {/* 2. NAMA PELANGGAN */}
-                      <td className="py-3.5 px-3.5 align-middle">
-                        <div className="font-bold text-slate-900 text-xs leading-snug">
-                          {d.customerName}
-                        </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5 font-medium">
-                          {d.source || 'REKSIS'}
-                        </div>
-                      </td>
-
-                      {/* 3. ALAMAT & LOKASI */}
-                      <td className="py-3.5 px-3.5 align-middle">
-                        <div className="text-slate-800 text-xs line-clamp-2 leading-relaxed">
+                      {/* 2. LOKASI & ULP */}
+                      <td className="py-3 px-3 align-top">
+                        <div className="text-slate-700 text-xs line-clamp-2 leading-snug" title={d.location || matchedSurvey?.location}>
                           {d.location || matchedSurvey?.location || matchedSurvey?.address || 'Wilayah Kerja UP3 Banten Selatan'}
                         </div>
-                        <div className="text-[10px] text-slate-500 font-semibold mt-0.5">
+                        <div className="text-[10.5px] text-slate-400 font-medium mt-1 truncate">
                           {d.ulp || matchedSurvey?.ulp || 'UP3 Banten Selatan'}
                         </div>
                       </td>
 
-                      {/* 4. DAYA & TARIF */}
-                      <td className="py-3.5 px-3.5 align-middle text-center whitespace-nowrap">
-                        <span className="inline-block bg-blue-50 text-blue-800 px-2 py-0.5 rounded font-extrabold text-xs border border-blue-200">
-                          {d.daya || matchedSurvey?.dayaBaru || matchedSurvey?.daya ? `${formatDaya(d.daya || matchedSurvey?.dayaBaru || matchedSurvey?.daya)} VA` : '—'}
-                        </span>
-                        <div className="text-[10px] text-slate-500 font-bold mt-0.5">
-                          Tarif {d.tarif || matchedSurvey?.tarifBaru || matchedSurvey?.tarif || '-'}
-                        </div>
-                      </td>
-
-                      {/* 5. PAKET WO TERBIT */}
-                      <td className="p-0 align-top">
+                      {/* 3. WO, VENDOR & PENGAWAS RINGKAS */}
+                      <td className="py-2 px-3 align-top">
                         {relWos.length > 0 ? (
-                          <div className="divide-y divide-slate-300">
-                            {relWos.map((w) => (
-                              <div
-                                key={w.id}
-                                onClick={() => {
-                                  setSelectedDocModal({
-                                    survey: matchedSurvey ?? null,
-                                    wo: w,
-                                    paket: w.category === 'WO Paket 1' ? 'paket1' : 'paket2',
-                                    mode: 'wo',
-                                  });
-                                }}
-                                className="h-[68px] px-3 flex items-center justify-between gap-1.5 hover:bg-blue-50/80 cursor-pointer transition"
-                                title={`Klik untuk melihat dokumen resmi ${w.id}`}
-                              >
-                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 ${
-                                  w.category === 'WO Paket 1'
-                                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                    : w.category === 'WO Paket 2'
-                                    ? 'bg-blue-100 text-blue-900 border border-blue-300'
-                                    : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                                }`}>
-                                  {w.category === 'WO Paket 1' ? 'P1' : w.category === 'WO Paket 2' ? 'P2' : 'TB'}
-                                </span>
-                                <span className="font-mono font-bold text-slate-800 text-[10.5px] truncate hover:text-blue-600 underline decoration-dotted" title={w.id}>
-                                  {w.id}
-                                </span>
-                                <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
-                                  {w.progress || 0}%
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="p-3 text-slate-400 text-[11px] italic">WO sedang diproses</div>
-                        )}
-                      </td>
-
-                      {/* 6. VENDOR PELAKSANA */}
-                      <td className="p-0 align-top text-xs">
-                        {relWos.length > 0 ? (
-                          <div className="divide-y divide-slate-300">
-                            {relWos.map((w, idx) => (
-                              <div key={idx} className="h-[68px] px-3 flex items-center">
-                                <span className="font-bold text-slate-800 text-xs leading-snug">
-                                  {w.vendor}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="p-3 text-slate-400">—</div>
-                        )}
-                      </td>
-
-                      {/* 7. PENGAWAS LAPANGAN (Rapi, Terstruktur P1 & P2) */}
-                      <td className="p-0 align-top text-xs">
-                        {relWos.length > 0 ? (
-                          <div className="divide-y divide-slate-300">
-                            {relWos.map((w, idx) => {
+                          <div className="divide-y divide-slate-100">
+                            {relWos.map((w) => {
                               const s1 = parseSupervisor(w.supervisor1 || w.supervisor);
-                              const s2 = parseSupervisor(w.supervisor2);
-
                               return (
-                                <div key={idx} className="h-[68px] px-3.5 flex flex-col justify-center gap-1.5 leading-tight">
-                                  {/* Pengawas 1 */}
+                                <div key={w.id} className="py-1.5 first:pt-0.5 last:pb-0.5 space-y-0.5">
                                   <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200 shrink-0">
-                                      P1
+                                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 border ${
+                                      w.category === 'WO Paket 1'
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : w.category === 'WO Paket 2'
+                                        ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    }`}>
+                                      {w.category === 'WO Paket 1' ? 'P1' : w.category === 'WO Paket 2' ? 'P2' : 'TB'}
                                     </span>
-                                    <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                      <span className="font-bold text-slate-800 text-[11px] truncate" title={w.supervisor1 || w.supervisor}>
-                                        {s1.name}
-                                      </span>
-                                      {s1.role && (
-                                        <span className="text-[9.5px] text-slate-500 font-medium truncate shrink-0">
-                                          ({s1.role})
-                                        </span>
-                                      )}
-                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSummaryWo(w)}
+                                      className="font-mono font-bold text-slate-800 text-[11px] truncate hover:text-blue-600 underline decoration-dotted cursor-pointer text-left"
+                                      title={`Lihat ringkasan ${w.id}`}
+                                    >
+                                      {w.id}
+                                    </button>
                                   </div>
-
-                                  {/* Pengawas 2 */}
-                                  {w.supervisor2 && (
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
-                                        P2
-                                      </span>
-                                      <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                        <span className="font-semibold text-slate-700 text-[10.5px] truncate" title={w.supervisor2}>
-                                          {s2.name}
-                                        </span>
-                                        {s2.role && (
-                                          <span className="text-[9.5px] text-slate-500 font-normal truncate shrink-0">
-                                            ({s2.role})
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  )}
+                                  <div className="text-[10.5px] text-slate-600 font-medium truncate" title={w.vendor}>
+                                    {w.vendor}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 truncate" title={w.supervisor1 || w.supervisor}>
+                                    Pengawas: {s1.name}
+                                  </div>
                                 </div>
                               );
                             })}
                           </div>
                         ) : (
-                          <div className="p-3 text-slate-400">—</div>
+                          <div className="py-1 text-slate-400 text-[11px] italic">WO sedang diproses</div>
                         )}
                       </td>
 
-                      {/* 6. STATUS & PROGRES (Sejajar per-WO + Klik untuk Detail Timeline) */}
-                      <td className="p-0 align-top">
+                      {/* 4. STATUS & PROGRES */}
+                      <td className="py-2 px-3 align-top">
                         {relWos.length > 0 ? (
-                          <div className="divide-y divide-slate-300">
+                          <div className="divide-y divide-slate-100">
                             {relWos.map((w) => {
                               const stage = getWoOperationalStage(w);
                               const matPct = Math.round((w.progressMaterial || 0) * 100) / 100;
@@ -603,11 +599,11 @@ export const DaftungView: React.FC = () => {
                                   type="button"
                                   onClick={() => setProgressDetailModal({ daftung: d, woId: w.id })}
                                   title={`${stage.label} — ${stage.shortHint}. Klik untuk melihat detail timeline progres.`}
-                                  className="w-full h-[68px] px-3 flex flex-col justify-center gap-1.5 text-left hover:bg-blue-50/60 transition cursor-pointer group"
+                                  className="w-full py-1.5 first:pt-0.5 last:pb-0.5 flex flex-col gap-1 text-left hover:bg-blue-50/50 rounded-lg px-1.5 -mx-1.5 transition cursor-pointer group"
                                 >
-                                  <div className="flex items-center justify-between gap-1.5">
+                                  <div className="flex items-center justify-between gap-1">
                                     <span
-                                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border truncate ${stage.badgeCls}`}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold border truncate ${stage.badgeCls}`}
                                     >
                                       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stage.dotCls}`} />
                                       <span className="truncate">{stage.label}</span>
@@ -616,21 +612,18 @@ export const DaftungView: React.FC = () => {
                                       {totalPct}%
                                     </span>
                                   </div>
-
                                   <div className="w-full bg-slate-200/80 h-1.5 rounded-full overflow-hidden">
                                     <div
                                       className={`h-full rounded-full transition-all ${stage.barCls}`}
                                       style={{ width: `${Math.min(100, Math.max(0, totalPct))}%` }}
                                     />
                                   </div>
-
-                                  <div className="flex items-center justify-between text-[10px] text-slate-500">
+                                  <div className="flex items-center justify-between text-[9.5px] text-slate-500">
                                     <span className="font-mono">
-                                      Mat <b className="text-slate-700">{matPct}%</b> · Jasa <b className="text-slate-700">{jasaPct}%</b>
+                                      Mat <b>{matPct}%</b> · Jasa <b>{jasaPct}%</b>
                                     </span>
-                                    <span className="text-blue-600 font-semibold opacity-70 group-hover:opacity-100 flex items-center gap-0.5 transition">
-                                      <span>Detail</span>
-                                      <ChevronRight className="w-3 h-3" />
+                                    <span className="text-blue-600 font-semibold opacity-70 group-hover:opacity-100 inline-flex items-center">
+                                      Detail <ChevronRight className="w-2.5 h-2.5" />
                                     </span>
                                   </div>
                                 </button>
@@ -638,35 +631,32 @@ export const DaftungView: React.FC = () => {
                             })}
                           </div>
                         ) : (
-                          <div className="p-3 text-center text-slate-400">—</div>
+                          <div className="py-1 text-slate-400">—</div>
                         )}
                       </td>
 
-                      {/* 7. AKSI */}
-                      <td className="py-3.5 px-3 text-center align-middle whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1.5">
+                      {/* 5. AKSI */}
+                      <td className="py-3 px-4 text-right align-top">
+                        <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
                             onClick={() => setCurrentPage('verifikasi-pengawas')}
-                            className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold transition inline-flex items-center gap-0.5 cursor-pointer"
                             title="Buka Verifikasi & Progres Lapangan"
                           >
-                            <span>Verifikasi</span>
-                            <ChevronRight className="w-3.5 h-3.5" />
+                            <span>Progres</span>
+                            <ChevronRight className="w-3 h-3" />
                           </button>
 
-                          <button
-                            type="button"
+                          <DeleteActionButton
+                            size="sm"
                             onClick={() => {
                               if (window.confirm(`⚠️ PERINGATAN HAPUS:\nApakah Anda yakin ingin menghapus data Daftung untuk pelanggan:\n"${d.customerName}" (${d.id})?\n\nData yang dihapus tidak dapat dipulihkan.`)) {
                                 deleteDaftung(d.id);
                               }
                             }}
-                            className="p-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs font-bold transition cursor-pointer shadow-2xs"
                             title="Hapus Data Daftung"
-                          >
-                            <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                          </button>
+                          />
                         </div>
                       </td>
                     </tr>
@@ -687,17 +677,14 @@ export const DaftungView: React.FC = () => {
         />
       </div>
 
-      {/* MODAL DOKUMEN WO / RAB */}
-      {selectedDocModal && (
-        <RabDocumentModal
-          isOpen={!!selectedDocModal}
-          survey={selectedDocModal.survey}
-          woData={selectedDocModal.wo}
-          initialPaket={selectedDocModal.paket}
-          mode={selectedDocModal.mode}
-          onClose={() => setSelectedDocModal(null)}
-        />
-      )}
+      {/* DRAWER RINGKASAN WO (READ-ONLY + DEEP LINK KE WORK ORDER) */}
+      <WoSummaryDrawer
+        wo={summaryWo}
+        onClose={() => setSummaryWo(null)}
+        onNavigate={setCurrentPage}
+        navigateTarget="wo"
+        navigateLabel="Buka Dokumen & Kelola di Work Order"
+      />
 
       {/* MODAL DETAIL STATUS & TIMELINE PROGRES WO */}
       {progressDetailModal && (() => {

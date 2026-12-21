@@ -7,12 +7,15 @@ import {
   ArrowRight,
   X,
   Search,
-  Trash2,
   FileText,
   ShieldCheck,
   Clock,
   RotateCcw,
-  Calendar
+  Calendar,
+  Eye,
+  MapPin,
+  Zap,
+  ChevronRight
 } from 'lucide-react';
 import { SurveyRecord } from '@/types';
 import { Pagination } from '@/components/Pagination';
@@ -22,9 +25,9 @@ import { getSurveyPackages, listSurveyDocs, SurveyDocType, formatDaya, formatDay
 export const PraDaftungView: React.FC = () => {
   const { 
     surveys, 
+    daftungs,
     workOrders,
     updateSurvey,
-    deleteSurvey, 
     setSelectedDaftungIdForWo,
     setCurrentPage, 
     showToast,
@@ -40,6 +43,7 @@ export const PraDaftungView: React.FC = () => {
   const [newCustomerName, setNewCustomerName] = useState('');
   const [dayaBaruVal, setDayaBaruVal] = useState('');
   const [alamatVal, setAlamatVal] = useState('');
+  const [idpelVal, setIdpelVal] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'Sudah Bayar' | 'Belum Bayar'>('Sudah Bayar');
   const [paymentDateVal, setPaymentDateVal] = useState('');
   const [nidiVal, setNidiVal] = useState(true);
@@ -52,8 +56,16 @@ export const PraDaftungView: React.FC = () => {
   // Modal RAB Preview
   const [selectedRabDoc, setSelectedRabDoc] = useState<{ survey: SurveyRecord; paket: SurveyDocType } | null>(null);
 
-  // Search & Pagination: Verifikasi AP2T
+  // Panel Detail Pelanggan (Drawer)
+  const [detailSurveyId, setDetailSurveyId] = useState<string | null>(null);
+  const detailSurvey = useMemo(
+    () => (detailSurveyId ? surveys.find((s) => s.id === detailSurveyId) ?? null : null),
+    [surveys, detailSurveyId]
+  );
+
+  // Search, Filter & Pagination: Verifikasi AP2T
   const [searchAp2t, setSearchAp2t] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'BELUM_BAYAR' | 'SUDAH_BAYAR'>('ALL');
   const [pageAp2t, setPageAp2t] = useState(1);
   const [pageSizeAp2t, setPageSizeAp2t] = useState(10);
 
@@ -62,16 +74,67 @@ export const PraDaftungView: React.FC = () => {
   // Tabel Verifikasi AP2T (Semua Hasil Survey untuk diverifikasi status bayar)
   const listVerifikasiAp2t = useMemo(() => {
     return surveys.filter((s) => {
+      const isPaid = s.paymentStatus === 'Sudah Bayar';
+      if (statusFilter === 'SUDAH_BAYAR' && !isPaid) return false;
+      if (statusFilter === 'BELUM_BAYAR' && isPaid) return false;
       const q = searchAp2t.toLowerCase();
       return (
         s.customerName.toLowerCase().includes(q) ||
         s.id.toLowerCase().includes(q) ||
-        (s.location || '').toLowerCase().includes(q)
+        (s.location || '').toLowerCase().includes(q) ||
+        (s.ulp || '').toLowerCase().includes(q)
       );
     });
-  }, [surveys, searchAp2t]);
+  }, [surveys, searchAp2t, statusFilter]);
+
+  const countPaid = useMemo(() => surveys.filter((s) => s.paymentStatus === 'Sudah Bayar').length, [surveys]);
+  const countUnpaid = surveys.length - countPaid;
+
+  const getRelatedWos = (s: SurveyRecord) =>
+    workOrders.filter(
+      (w) =>
+        w.surveyId === s.id ||
+        w.daftungId === s.id ||
+        (w.customerName && s.customerName && w.customerName.toLowerCase().trim() === s.customerName.toLowerCase().trim())
+    );
 
   const paginatedAp2t = listVerifikasiAp2t.slice((pageAp2t - 1) * pageSizeAp2t, pageAp2t * pageSizeAp2t);
+
+  // Generator IDPEL 12 digit berurutan (fallback jika kosong pada Pasang Baru)
+  const generateNextIdpel = (ulpName?: string): string => {
+    const existingNums: bigint[] = [];
+    const collect = (raw?: string) => {
+      const digits = (raw || '').replace(/\D/g, '');
+      if (digits.length === 12) {
+        try {
+          existingNums.push(BigInt(digits));
+        } catch {
+          // Abaikan nilai non-numerik
+        }
+      }
+    };
+    surveys.forEach((s) => collect(s.idpel));
+    daftungs.forEach((d) => collect(d.idpel));
+    workOrders.forEach((w) => collect(w.idpel));
+
+    if (existingNums.length > 0) {
+      let maxNum = existingNums[0];
+      for (const n of existingNums) {
+        if (n > maxNum) maxNum = n;
+      }
+      return (maxNum + BigInt(1)).toString().padStart(12, '0');
+    }
+
+    const u = (ulpName || '').toLowerCase();
+    const prefix = u.includes('pandeglang')
+      ? '53221'
+      : u.includes('malingping')
+      ? '53231'
+      : u.includes('labuan')
+      ? '53241'
+      : '53211';
+    return `${prefix}0000001`;
+  };
 
   // Buka Modal Verifikasi
   const openVerifyModal = (s: SurveyRecord) => {
@@ -85,6 +148,7 @@ export const PraDaftungView: React.FC = () => {
     setNewCustomerName(s.isNameChanged ? s.customerName : '');
     setDayaBaruVal(formatDaya(s.dayaBaru || s.daya || ''));
     setAlamatVal(s.location || s.address || '');
+    setIdpelVal(s.idpel || '');
     setPaymentStatus(s.paymentStatus || 'Sudah Bayar');
     setPaymentDateVal(s.paymentDate || new Date().toISOString().split('T')[0]);
     setNidiVal(s.nidi !== undefined ? s.nidi : true);
@@ -111,11 +175,15 @@ export const PraDaftungView: React.FC = () => {
     const effectivePaymentDate = paymentStatus === 'Sudah Bayar'
       ? (paymentDateVal.trim() || new Date().toISOString().split('T')[0])
       : undefined;
-    
+    const cleanedIdpel = idpelVal.replace(/\D/g, '').slice(0, 12);
+    const effectiveIdpel =
+      cleanedIdpel || (paymentStatus === 'Sudah Bayar' ? generateNextIdpel(verifyingSurvey.ulp) : verifyingSurvey.idpel || '');
+
     updateSurvey(verifyingSurvey.id, {
       customerName: effectiveCustomerName,
       originalCustomerName: nameDiffers ? originalName : undefined,
       isNameChanged: nameDiffers,
+      idpel: effectiveIdpel || undefined,
       ...(isNameChanged && {
         dayaBaru: effectiveDaya,
         daya: effectiveDaya,
@@ -131,7 +199,7 @@ export const PraDaftungView: React.FC = () => {
 
     setVerifyingSurvey(null);
     if (paymentStatus === 'Sudah Bayar') {
-      showToast(`✓ Verifikasi Berhasil! Status ${effectiveCustomerName} kini "Sudah Bayar" dan siap Apply WO.`);
+      showToast(`✓ Verifikasi Berhasil! ${effectiveCustomerName} (IDPEL ${effectiveIdpel}) kini "Sudah Bayar" dan siap Apply WO.`);
     } else {
       showToast(`Data ${effectiveCustomerName} disimpan dengan status Belum Bayar.`);
     }
@@ -206,13 +274,13 @@ export const PraDaftungView: React.FC = () => {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          {/* Toolbar Pencarian */}
-          <div className="p-3.5 border-b border-slate-100 flex items-center justify-between gap-4">
-            <div className="relative flex-1 max-w-sm">
+          {/* Toolbar Pencarian & Filter */}
+          <div className="p-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Cari survey, pelanggan, lokasi..."
+                placeholder="Cari ID survey, pelanggan, lokasi, ULP..."
                 value={searchAp2t}
                 onChange={(e) => {
                   setSearchAp2t(e.target.value);
@@ -221,162 +289,281 @@ export const PraDaftungView: React.FC = () => {
                 className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
             </div>
-            <div className="text-xs text-slate-500 font-medium">
-              Total: <b>{listVerifikasiAp2t.length}</b> Data
+
+            <div className="grid grid-cols-3 sm:flex items-center gap-1.5 w-full sm:w-auto">
+              {(
+                [
+                  { id: 'ALL', label: `Semua (${surveys.length})` },
+                  { id: 'BELUM_BAYAR', label: `Belum Bayar (${countUnpaid})` },
+                  { id: 'SUDAH_BAYAR', label: `Sudah Bayar (${countPaid})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(tab.id);
+                    setPageAp2t(1);
+                  }}
+                  className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold transition cursor-pointer border text-center truncate ${
+                    statusFilter === tab.id
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Tabel Verifikasi AP2T */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 uppercase font-bold text-[11px] tracking-wider">
-                <tr className="divide-x divide-slate-200">
-                  <th className="py-3 px-3.5 whitespace-nowrap">ID SURVEY</th>
-                  <th className="py-3 px-4 min-w-[220px]">NAMA PELANGGAN</th>
-                  <th className="py-3 px-3.5 min-w-[130px] whitespace-nowrap">DAYA & TARIF BARU</th>
-                  <th className="py-3 px-3.5 min-w-[130px] whitespace-nowrap">DAYA & TARIF LAMA</th>
-                  <th className="py-3 px-3.5 min-w-[220px]">LOKASI & ULP</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">STATUS & TGL BAYAR</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">NIDI / SLO</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">DOKUMEN RAB</th>
-                  <th className="py-3 px-3.5 text-center whitespace-nowrap">AKSI</th>
+          {/* MOBILE CARD VIEW (< md) */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {paginatedAp2t.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                Tidak ada data verifikasi AP2T.
+              </div>
+            ) : (
+              paginatedAp2t.map((s) => {
+                const isPaid = s.paymentStatus === 'Sudah Bayar';
+                const relatedWos = getRelatedWos(s);
+                const isWoApplied = relatedWos.length > 0;
+                const isWoApproved = relatedWos.some(
+                  (w) => w.status === 'Konstruksi' || w.status === 'Selesai' || w.status === 'Closeout'
+                );
+
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => setDetailSurveyId(s.id)}
+                    className="p-4 space-y-2.5 active:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 text-xs leading-snug">{s.customerName}</div>
+                        <div className="text-[10.5px] font-mono text-slate-500 mt-0.5">
+                          {s.id} • {s.ulp || 'UP3 Banten Selatan'}
+                        </div>
+                      </div>
+                      {isPaid ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                          Sudah Bayar
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
+                          Belum Bayar
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-[11px] text-slate-600 line-clamp-2">{s.location || '—'}</div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                      <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                        {s.dayaBaru || s.daya ? `${formatDaya(s.dayaBaru || s.daya)} VA` : '—'} · {s.tarifBaru || s.tarif || '-'}
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${s.nidi !== false ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-400'}`}>
+                        NIDI
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${s.slo !== false ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-slate-400'}`}>
+                        SLO
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const [initialPaket = 'paket2'] = listSurveyDocs(getSurveyPackages(s));
+                          setSelectedRabDoc({ survey: s, paket: initialPaket });
+                        }}
+                        className="flex-1 py-2 px-2.5 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>RAB</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailSurveyId(s.id)}
+                        className="flex-1 py-2 px-2.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Detail</span>
+                      </button>
+
+                      {isPaid ? (
+                        isWoApplied ? (
+                          <button
+                            type="button"
+                            onClick={() => handleViewExistingWo(s)}
+                            className={`flex-1 py-2 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                              isWoApproved
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                            }`}
+                          >
+                            <span>{isWoApproved ? 'WO Terbit' : 'WO Diajukan'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleProceedToWo(s)}
+                            className="flex-1 py-2 px-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                          >
+                            <span>Apply WO</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        )
+                      ) : canVerifyAp2t ? (
+                        <button
+                          type="button"
+                          onClick={() => openVerifyModal(s)}
+                          className="flex-1 py-2 px-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Verifikasi</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Tabel Ringkas Verifikasi AP2T (Desktop md+) */}
+          <div className="hidden md:block w-full overflow-x-auto">
+            <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+              <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
+                <tr>
+                  <th className="py-3 px-4 w-[25%]">Pelanggan &amp; Survey</th>
+                  <th className="py-3 px-3 w-[23%]">Lokasi &amp; ULP</th>
+                  <th className="py-3 px-3 w-[17%]">Daya &amp; Tarif</th>
+                  <th className="py-3 px-3 w-[16%] text-center">Status AP2T</th>
+                  <th className="py-3 px-4 w-[19%] text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-slate-100">
                 {paginatedAp2t.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-slate-400">
+                    <td colSpan={5} className="py-10 text-center text-slate-400">
                       Tidak ada data verifikasi AP2T.
                     </td>
                   </tr>
                 ) : (
                   paginatedAp2t.map((s) => {
                     const isPaid = s.paymentStatus === 'Sudah Bayar';
-
-                    // Cek apakah Work Order sudah pernah diajukan untuk survey ini
-                    const relatedWos = workOrders.filter((w) => {
-                      return (
-                        w.surveyId === s.id ||
-                        w.daftungId === s.id ||
-                        (w.customerName && s.customerName && w.customerName.toLowerCase().trim() === s.customerName.toLowerCase().trim())
-                      );
-                    });
+                    const relatedWos = getRelatedWos(s);
                     const isWoApplied = relatedWos.length > 0;
-                    const isWoApproved = relatedWos.some((w) => w.status === 'Konstruksi' || w.status === 'Selesai' || w.status === 'Closeout');
+                    const isWoApproved = relatedWos.some(
+                      (w) => w.status === 'Konstruksi' || w.status === 'Selesai' || w.status === 'Closeout'
+                    );
+                    const isSelected = detailSurveyId === s.id;
 
                     return (
-                      <tr key={s.id} className="hover:bg-slate-50/80 transition-colors divide-x divide-slate-200">
-                        <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                          <span className="font-mono font-bold text-slate-900 text-xs">
-                            {s.id}
-                          </span>
-                          <div className="text-[10px] text-slate-400 mt-0.5">
-                            {s.createdAt || 'Baru'}
-                          </div>
-                        </td>
-
-                        <td className="py-3.5 px-4 align-middle">
-                          <div className="font-bold text-slate-900 text-xs leading-snug break-words">
+                      <tr
+                        key={s.id}
+                        onClick={() => setDetailSurveyId(s.id)}
+                        className={`transition-colors cursor-pointer ${
+                          isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        {/* 1. Pelanggan & ID Survey */}
+                        <td className="py-3 px-4 align-middle">
+                          <div className="font-bold text-slate-900 text-xs leading-snug truncate" title={s.customerName}>
                             {s.customerName}
                           </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                            <span className="font-mono font-semibold text-slate-600">{s.id}</span>
+                            <span className="text-slate-300">•</span>
+                            <span className="text-[10.5px] text-slate-400 truncate">{s.createdAt || 'Baru'}</span>
+                          </div>
                           {s.isNameChanged && s.originalCustomerName && (
-                            <div className="text-[10px] text-amber-600 mt-0.5">
+                            <div className="text-[10px] text-amber-600 mt-0.5 truncate" title={`Semula: ${s.originalCustomerName}`}>
                               Semula: {s.originalCustomerName}
                             </div>
                           )}
                         </td>
 
-                        <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                          <span className="font-mono font-bold text-blue-700 text-xs block">
-                            {s.dayaBaru || s.daya ? `${formatDaya(s.dayaBaru || s.daya)} VA` : '—'}
-                          </span>
-                          <span className="text-[11px] text-slate-500 font-medium">
-                            Tarif {s.tarifBaru || s.tarif || '-'}
-                          </span>
-                        </td>
-
-                        <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                          {s.dayaLama || s.tarifLama ? (
-                            <>
-                              <span className="font-mono font-bold text-slate-700 text-xs block">
-                                {formatDaya(s.dayaLama)} VA
-                              </span>
-                              <span className="text-[11px] text-slate-500 font-medium">
-                                Tarif {s.tarifLama || '-'}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 italic">— (Pasang Baru)</span>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-3.5 align-middle text-xs">
-                          <div className="font-medium text-slate-800 leading-relaxed break-words">{s.location}</div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">{s.ulp || 'UP3 Banten Selatan'}</div>
-                        </td>
-
-                        <td className="py-3.5 px-3 text-center align-middle whitespace-nowrap">
-                          {isPaid ? (
-                            <div className="flex flex-col items-center gap-1">
-                              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1 shadow-2xs">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>Sudah Bayar</span>
-                              </span>
-                              {s.paymentDate ? (
-                                <span className="text-[10px] text-slate-600 font-semibold inline-flex items-center gap-1 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200" title="Tanggal Pelunasan AP2T">
-                                  <Calendar className="w-2.5 h-2.5 text-emerald-600" />
-                                  <span>{s.paymentDate}</span>
-                                </span>
-                              ) : (
-                                <span className="text-[9.5px] text-slate-400 italic">Tgl: —</span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-amber-600" />
-                              <span>Belum Bayar</span>
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-3 text-center align-middle whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              s.nidi !== false ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-400'
-                            }`}>
-                              NIDI
-                            </span>
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              s.slo !== false ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-slate-100 text-slate-400'
-                            }`}>
-                              SLO
-                            </span>
+                        {/* 2. Lokasi & ULP */}
+                        <td className="py-3 px-3 align-middle">
+                          <div className="font-medium text-slate-700 text-xs leading-snug line-clamp-2" title={s.location}>
+                            {s.location || '—'}
+                          </div>
+                          <div className="text-[10.5px] text-slate-400 mt-0.5 truncate">
+                            {s.ulp || 'UP3 Banten Selatan'}
                           </div>
                         </td>
 
-                        <td className="py-3.5 px-3 text-center align-middle whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const [initialPaket = 'paket2'] = listSurveyDocs(getSurveyPackages(s));
-                              setSelectedRabDoc({ survey: s, paket: initialPaket });
-                            }}
-                            className="px-2.5 py-1 text-xs text-blue-600 bg-blue-50 hover:bg-blue-100 font-semibold rounded-lg transition border border-blue-200 inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>RAB</span>
-                          </button>
+                        {/* 3. Daya & Tarif (Baru & Lama) */}
+                        <td className="py-3 px-3 align-middle">
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            <span className="font-mono font-bold text-blue-700 text-xs">
+                              {s.dayaBaru || s.daya ? `${formatDaya(s.dayaBaru || s.daya)} VA` : '—'}
+                            </span>
+                            <span className="text-[10.5px] text-slate-500 font-medium">
+                              {s.tarifBaru || s.tarif || '-'}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-400 mt-0.5 truncate">
+                            {s.dayaLama || s.tarifLama
+                              ? `Lama: ${formatDaya(s.dayaLama)} VA (${s.tarifLama || '-'})`
+                              : 'Pasang Baru'}
+                          </div>
                         </td>
 
-                        <td className="py-3.5 px-3.5 text-center align-middle whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1.5">
+                        {/* 4. Status AP2T, Tgl Bayar & NIDI/SLO */}
+                        <td className="py-3 px-3 text-center align-middle">
+                          <div className="flex flex-col items-center gap-1">
+                            {isPaid ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <span>Sudah Bayar</span>
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+                                <span>Belum Bayar</span>
+                              </span>
+                            )}
+                            <div className="flex items-center justify-center gap-1 text-[10px]">
+                              {isPaid && s.paymentDate && (
+                                <span className="text-slate-500 font-medium" title="Tanggal Pelunasan AP2T">
+                                  {s.paymentDate}
+                                </span>
+                              )}
+                              <span
+                                className={`px-1 rounded font-bold ${
+                                  s.nidi !== false ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-400'
+                                }`}
+                                title={s.nidi !== false ? 'NIDI Valid' : 'NIDI Belum Ada'}
+                              >
+                                NIDI
+                              </span>
+                              <span
+                                className={`px-1 rounded font-bold ${
+                                  s.slo !== false ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-slate-400'
+                                }`}
+                                title={s.slo !== false ? 'SLO Valid' : 'SLO Belum Ada'}
+                              >
+                                SLO
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* 5. Aksi Ringkas + Detail */}
+                        <td
+                          className="py-3 px-4 text-right align-middle"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-end gap-1.5">
                             {isPaid ? (
                               isWoApplied ? (
-                                /* JIKA WO SUDAH DI-APPLY: TAMPILKAN STATUS WO / LIHAT WO */
                                 <button
                                   type="button"
                                   onClick={() => handleViewExistingWo(s)}
-                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-2xs flex items-center gap-1.5 cursor-pointer ${
+                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition shadow-2xs inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                                     isWoApproved
                                       ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                                       : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
@@ -384,83 +571,59 @@ export const PraDaftungView: React.FC = () => {
                                   title={
                                     isWoApproved
                                       ? `Work Order telah terbit (${relatedWos.length} WO). Klik untuk melihat detail di menu WO.`
-                                      : `Work Order sudah diajukan (${relatedWos.length} WO) & Menunggu Approval Asman. Klik untuk melihat detail.`
+                                      : `Work Order sudah diajukan (${relatedWos.length} WO) & Menunggu Approval Asman.`
                                   }
                                 >
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-current" />
+                                  <CheckCircle2 className="w-3 h-3" />
                                   <span>{isWoApproved ? 'WO Terbit' : 'WO Diajukan'}</span>
-                                  <ArrowRight className="w-3 h-3 opacity-70" />
                                 </button>
                               ) : (
-                                /* JIKA SUDAH BAYAR TAPI BELUM APPLY WO */
                                 <button
                                   type="button"
                                   onClick={() => handleProceedToWo(s)}
-                                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer animate-in fade-in duration-150"
+                                  className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[11px] font-bold transition shadow-xs inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                   title="Data sudah diverifikasi & bayar. Terbitkan Work Order (WO)!"
                                 >
                                   <span>Apply WO</span>
-                                  <ArrowRight className="w-3.5 h-3.5" />
+                                  <ArrowRight className="w-3 h-3" />
                                 </button>
                               )
                             ) : canVerifyAp2t ? (
-                              /* JIKA BELUM BAYAR: TOMBOL AKSI VERIFIKASI AP2T */
                               <button
                                 type="button"
                                 onClick={() => openVerifyModal(s)}
-                                className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-semibold transition shadow-2xs flex items-center gap-1 cursor-pointer"
-                                title="Pengecekan Pembayaran dan NIDI/SLO"
+                                className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[11px] font-semibold transition shadow-2xs inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                title="Verifikasi Pembayaran AP2T dan NIDI/SLO"
                               >
                                 <ShieldCheck className="w-3.5 h-3.5" />
-                                <span>Verifikasi AP2T</span>
+                                <span>Verifikasi</span>
                               </button>
                             ) : (
-                              <span className="text-[10.5px] font-semibold text-slate-400 px-2 py-1 bg-slate-100 rounded-lg border border-slate-200">
-                                Menunggu Admin Daftung
+                              <span className="text-[10.5px] font-medium text-slate-400 px-2 py-1 bg-slate-100 rounded-lg">
+                                Menunggu
                               </span>
                             )}
 
-                            {/* Tombol Re-verifikasi jika ingin mengedit kembali status */}
-                            {isPaid && canVerifyAp2t && (
-                              <button
-                                type="button"
-                                onClick={() => openVerifyModal(s)}
-                                className="p-1.5 text-xs text-slate-500 bg-slate-100 hover:bg-slate-200 hover:text-slate-700 font-semibold rounded-lg transition border border-slate-200 cursor-pointer"
-                                title="Edit data verifikasi AP2T"
-                              >
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const [initialPaket = 'paket2'] = listSurveyDocs(getSurveyPackages(s));
+                                setSelectedRabDoc({ survey: s, paket: initialPaket });
+                              }}
+                              className="p-1.5 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition border border-blue-200 cursor-pointer"
+                              title="Lihat Dokumen RAB"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                            </button>
 
-                            {/* Tombol Kembalikan ke Survey untuk Revisi Teknis (Admin Daftung & Super Admin) */}
-                            {!isWoApplied && canVerifyAp2t && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRevisionSurvey(s);
-                                  setRevisionReasonInput('');
-                                }}
-                                className="p-1.5 text-xs text-amber-700 bg-amber-50 hover:bg-amber-100 font-semibold rounded-lg transition border border-amber-200 cursor-pointer"
-                                title="Kembalikan data ke Admin Survey (Perlu Revisi Teknis)"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                            {canVerifyAp2t && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`Apakah Anda yakin ingin menghapus data antrean survey ${s.customerName}?`)) {
-                                    deleteSurvey(s.id);
-                                  }
-                                }}
-                                className="p-1.5 text-xs text-rose-600 bg-rose-50 hover:bg-rose-100 font-semibold rounded-lg transition border border-rose-200 cursor-pointer"
-                                title="Hapus data"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDetailSurveyId(s.id)}
+                              className="p-1.5 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition border border-slate-200 cursor-pointer"
+                              title="Buka Detail & Aksi Lainnya"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -482,10 +645,264 @@ export const PraDaftungView: React.FC = () => {
         </div>
       </div>
 
+      {/* PANEL DETAIL POTENSI DAFTUNG (SLIDE-OVER DRAWER) */}
+      {detailSurvey && (() => {
+        const isPaid = detailSurvey.paymentStatus === 'Sudah Bayar';
+        const relatedWos = getRelatedWos(detailSurvey);
+        const isWoApplied = relatedWos.length > 0;
+        const isWoApproved = relatedWos.some(
+          (w) => w.status === 'Konstruksi' || w.status === 'Selesai' || w.status === 'Closeout'
+        );
+
+        return (
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px] flex justify-end"
+            onClick={() => setDetailSurveyId(null)}
+          >
+            <div
+              className="bg-white w-full max-w-md h-full shadow-2xl border-l border-slate-200 flex flex-col animate-in slide-in-from-right duration-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header Drawer */}
+              <div className="p-5 border-b border-slate-100 flex items-start justify-between gap-3 bg-slate-50/70">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="font-mono text-[11px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                      {detailSurvey.id}
+                    </span>
+                    {isPaid ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Sudah Bayar
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        Belum Bayar
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-sm font-extrabold text-slate-900 leading-snug break-words">
+                    {detailSurvey.customerName}
+                  </h3>
+                  {detailSurvey.isNameChanged && detailSurvey.originalCustomerName && (
+                    <p className="text-[11px] text-amber-600 mt-0.5">
+                      Semula: {detailSurvey.originalCustomerName}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailSurveyId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition cursor-pointer shrink-0"
+                  title="Tutup panel detail"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body Drawer */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                {/* Lokasi & Unit */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Lokasi &amp; Unit</span>
+                  </div>
+                  <p className="text-slate-800 font-medium leading-relaxed">
+                    {detailSurvey.location || '—'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-200/70 text-[11px]">
+                    <div>
+                      <span className="text-slate-400 block text-[10px]">ULP</span>
+                      <span className="font-semibold text-slate-700">{detailSurvey.ulp || 'UP3 Banten Selatan'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[10px]">Tanggal Survey</span>
+                      <span className="font-semibold text-slate-700">{detailSurvey.createdAt || '—'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Daya & Tarif */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                    <Zap className="w-3.5 h-3.5 text-blue-500" />
+                    <span>Rincian Daya &amp; Tarif</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-2.5 bg-white rounded-lg border border-blue-200/80">
+                      <span className="text-[10px] font-semibold text-blue-600 uppercase block">Daya &amp; Tarif Baru</span>
+                      <span className="font-mono font-bold text-slate-900 text-sm block mt-0.5">
+                        {detailSurvey.dayaBaru || detailSurvey.daya ? `${formatDaya(detailSurvey.dayaBaru || detailSurvey.daya)} VA` : '—'}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Tarif {detailSurvey.tarifBaru || detailSurvey.tarif || '-'}
+                      </span>
+                    </div>
+                    <div className="p-2.5 bg-white rounded-lg border border-slate-200">
+                      <span className="text-[10px] font-semibold text-slate-400 uppercase block">Daya &amp; Tarif Lama</span>
+                      {detailSurvey.dayaLama || detailSurvey.tarifLama ? (
+                        <>
+                          <span className="font-mono font-bold text-slate-700 text-sm block mt-0.5">
+                            {formatDaya(detailSurvey.dayaLama)} VA
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            Tarif {detailSurvey.tarifLama || '-'}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic block mt-1.5">Pasang Baru</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Status AP2T & Legalitas */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Verifikasi AP2T &amp; Kelengkapan</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="p-2 bg-white rounded-lg border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Tanggal Bayar AP2T</span>
+                      <span className="font-semibold text-slate-800 inline-flex items-center gap-1 mt-0.5">
+                        <Calendar className="w-3 h-3 text-emerald-600" />
+                        {isPaid && detailSurvey.paymentDate ? detailSurvey.paymentDate : 'Belum lunas'}
+                      </span>
+                    </div>
+                    <div className="p-2 bg-white rounded-lg border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Status Work Order</span>
+                      <span className="font-semibold text-slate-800 block mt-0.5">
+                        {isWoApplied
+                          ? isWoApproved
+                            ? `Terbit (${relatedWos.length} WO)`
+                            : `Diajukan (${relatedWos.length} WO)`
+                          : 'Belum Apply WO'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <span
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border ${
+                        detailSurvey.nidi !== false
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          : 'bg-slate-100 text-slate-400 border-slate-200'
+                      }`}
+                    >
+                      NIDI: {detailSurvey.nidi !== false ? 'Valid' : 'Belum'}
+                    </span>
+                    <span
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border ${
+                        detailSurvey.slo !== false
+                          ? 'bg-purple-50 text-purple-700 border-purple-200'
+                          : 'bg-slate-100 text-slate-400 border-slate-200'
+                      }`}
+                    >
+                      SLO: {detailSurvey.slo !== false ? 'Valid' : 'Belum'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Dokumen RAB */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const [initialPaket = 'paket2'] = listSurveyDocs(getSurveyPackages(detailSurvey));
+                    setSelectedRabDoc({ survey: detailSurvey, paket: initialPaket });
+                  }}
+                  className="w-full p-3 bg-blue-50 hover:bg-blue-100/80 border border-blue-200 rounded-xl flex items-center justify-between text-blue-700 font-bold transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <FileText className="w-4 h-4" />
+                    <span>Buka Dokumen RAB</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Footer Aksi Drawer */}
+              <div className="p-4 border-t border-slate-200 bg-slate-50/80 space-y-2">
+                {isPaid ? (
+                  isWoApplied ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailSurveyId(null);
+                        handleViewExistingWo(detailSurvey);
+                      }}
+                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                        isWoApproved
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                          : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{isWoApproved ? 'Lihat Work Order Terbit' : 'Lihat Work Order Diajukan'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailSurveyId(null);
+                        handleProceedToWo(detailSurvey);
+                      }}
+                      className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Apply Work Order (WO)</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  )
+                ) : canVerifyAp2t ? (
+                  <button
+                    type="button"
+                    onClick={() => openVerifyModal(detailSurvey)}
+                    className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Verifikasi Pembayaran AP2T</span>
+                  </button>
+                ) : null}
+
+                {canVerifyAp2t && (
+                  <div className="flex items-center gap-2">
+                    {isPaid && (
+                      <button
+                        type="button"
+                        onClick={() => openVerifyModal(detailSurvey)}
+                        className="flex-1 py-2 px-3 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Edit AP2T</span>
+                      </button>
+                    )}
+                    {!isWoApplied && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRevisionSurvey(detailSurvey);
+                          setRevisionReasonInput('');
+                        }}
+                        className="flex-1 py-2 px-3 text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Revisi Survey</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* MODAL VERIFIKASI AP2T */}
       {verifyingSurvey && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="p-4 px-6 border-b border-slate-100 flex items-center justify-between bg-slate-900 text-white">
               <div>
                 <h3 className="font-extrabold text-sm flex items-center gap-2">
@@ -504,7 +921,7 @@ export const PraDaftungView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleConfirmVerify} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleConfirmVerify} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto">
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 text-[11px] leading-relaxed">
                 Pencocokan data permohonan pelanggan dengan sistem billing AP2T PLN. Jika status pembayaran dipilih <b>&quot;Sudah Bayar&quot;</b>, data akan otomatis masuk ke <b>Tabel 2: Potensi Daftung (Siap Apply WO)</b>.
               </div>
@@ -637,6 +1054,25 @@ export const PraDaftungView: React.FC = () => {
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* IDPEL Pelanggan (12 Digit) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-slate-700">IDPEL Pelanggan (12 Digit):</label>
+                  <span className="text-[10px] text-slate-400">
+                    {idpelVal.trim() ? 'Terisi' : 'Otomatis 12 digit saat Sudah Bayar'}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={idpelVal}
+                  onChange={(e) => setIdpelVal(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                  placeholder="Kosongkan untuk generate otomatis 12 digit (contoh: 532110099105)"
+                  className="w-full p-2.5 border border-slate-300 rounded-xl font-mono font-bold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

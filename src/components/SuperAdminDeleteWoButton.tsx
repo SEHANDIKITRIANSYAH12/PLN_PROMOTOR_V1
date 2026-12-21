@@ -1,9 +1,9 @@
 'use client';
 
 import React from 'react';
-import { Trash2 } from 'lucide-react';
 import { WorkOrderRecord } from '@/types';
 import { usePromotorStore } from '@/store/usePromotorStore';
+import { DeleteActionButton } from '@/components/ActionIconButtons';
 
 interface Props {
   wo: WorkOrderRecord;
@@ -47,17 +47,12 @@ export const SuperAdminDeleteWoButton: React.FC<Props> = ({ wo, size = 'md', cla
     }
   };
 
-  const dim = size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
-
   return (
-    <button
-      type="button"
+    <DeleteActionButton
       onClick={handleClick}
-      className={`${dim} inline-flex items-center justify-center shrink-0 text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-lg transition cursor-pointer shadow-2xs active:scale-95 ${className}`}
+      size={size}
+      className={className}
       title="Hapus data WO (Super Admin)"
-      aria-label="Hapus data WO"
-    >
-      <Trash2 className="w-4 h-4" />
-    </button>
+    />
   );
 };

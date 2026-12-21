@@ -5,7 +5,6 @@ import {
   ClipboardCheck,
   Search,
   Printer,
-  Trash2,
   CheckCircle2,
   Clock,
   Building2,
@@ -35,8 +34,8 @@ import { SweepingWoModal } from './SweepingWoModal';
 import { SignaturePadModal } from './SignaturePadModal';
 import { exportSavedSweepingToExcel } from '@/lib/exportSweepingExcel';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
-import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
 import { Pagination } from '@/components/Pagination';
+import { DeleteActionButton } from '@/components/ActionIconButtons';
 import {
   checkWoSweepingEligibility,
   deriveSweepingGroupsFromWos,
@@ -744,19 +743,140 @@ export const SweepingMaterialView: React.FC = () => {
             </div>
           )}
 
-          {/* Tabel Daftar WO — 6 Kolom Ringkas, Akurat & Mudah Dimengerti */}
+          {/* Tabel Daftar WO — Mobile Cards (< md) + Desktop 6 Kolom (md+) */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[960px]">
-                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10.5px] font-bold tracking-wider">
-                  <tr className="divide-x divide-slate-200">
-                    {canCreateSweeping && <th className="py-3 px-2.5 text-center w-10">PILIH</th>}
-                    <th className="py-3 px-3.5 min-w-[175px]">WO &amp; NOMOR SPK</th>
-                    <th className="py-3 px-3.5 min-w-[200px]">PELANGGAN &amp; VENDOR</th>
-                    <th className="py-3 px-3 text-center min-w-[165px]">PENGAMBILAN (TUG-9)</th>
-                    <th className="py-3 px-3 text-center min-w-[165px]">PENYELESAIAN (TUG-10)</th>
-                    <th className="py-3 px-3 text-center min-w-[155px]">STATUS SWEEPING</th>
-                    <th className="py-3 px-3.5 text-center min-w-[175px]">AKSI</th>
+            {/* MOBILE CARD VIEW (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredActiveWos.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  <Boxes className="w-8 h-8 mx-auto mb-2 opacity-30 text-blue-500" />
+                  Tidak ada Work Order yang sesuai dengan filter saat ini.
+                </div>
+              ) : (
+                filteredActiveWos
+                  .slice(
+                    (Math.min(woPage, Math.max(1, Math.ceil(filteredActiveWos.length / woPageSize))) - 1) * woPageSize,
+                    Math.min(woPage, Math.max(1, Math.ceil(filteredActiveWos.length / woPageSize))) * woPageSize
+                  )
+                  .map((wo) => {
+                    const eligibility = checkWoSweepingEligibility(wo);
+                    const isEligible = eligibility.eligible;
+                    const tug9 = getWoTug9Badge(wo);
+                    const tug10 = getWoTug10Badge(wo, tug9.done);
+                    const linkedSweeping = woToSweepingMap.get(wo.id);
+
+                    return (
+                      <div key={wo.id} className="p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-2 min-w-0">
+                            {canCreateSweeping && (
+                              <input
+                                type="checkbox"
+                                disabled={!isEligible || Boolean(linkedSweeping)}
+                                checked={tabSelectedWoIds.includes(wo.id)}
+                                onChange={() =>
+                                  setTabSelectedWoIds((prev) =>
+                                    prev.includes(wo.id) ? prev.filter((id) => id !== wo.id) : [...prev, wo.id]
+                                  )
+                                }
+                                className="w-4 h-4 mt-0.5 rounded text-blue-600 cursor-pointer disabled:opacity-30 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono font-bold text-blue-700 text-xs">{wo.noWorkOrder || wo.id}</span>
+                                <span className="text-[9.5px] px-1.5 py-0.5 rounded font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+                                  {wo.category || 'Paket WO'}
+                                </span>
+                              </div>
+                              <div className="font-bold text-slate-900 text-xs mt-1 leading-snug">{wo.customerName}</div>
+                              <div className="text-[10.5px] font-semibold text-indigo-800 mt-0.5 truncate">
+                                {wo.vendor || '—'}
+                              </div>
+                            </div>
+                          </div>
+                          {linkedSweeping ? (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 shrink-0">
+                              Sudah Dibuat
+                            </span>
+                          ) : isEligible ? (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                              Siap Sweeping
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                              Belum Siap
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                          <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                            <span className="text-slate-400 block mb-0.5">TUG-9 (Ambil)</span>
+                            <span className={`inline-block font-bold px-1.5 py-0.5 rounded border text-[9.5px] ${tug9.cls}`}>{tug9.label}</span>
+                          </div>
+                          <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                            <span className="text-slate-400 block mb-0.5">TUG-10 (Retur)</span>
+                            <span className={`inline-block font-bold px-1.5 py-0.5 rounded border text-[9.5px] ${tug10.cls}`}>{tug10.label}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
+                          {!isEligible ? (
+                            <div className="w-full py-2 px-2.5 bg-slate-100 text-slate-500 border border-slate-200 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span>{getShortLockLabel(eligibility.reason)}</span>
+                            </div>
+                          ) : linkedSweeping ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPreviewSweeping(linkedSweeping)}
+                                className="flex-1 py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5 shrink-0" />
+                                <span>Lihat Sweeping ({linkedSweeping.nomorSweeping})</span>
+                              </button>
+                              {canCreateSweeping && linkedSweeping.status === 'DRAFT' && linkedSweeping.woIds.length === 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedWoForSweeping(wo)}
+                                  className="w-9 h-9 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-lg inline-flex items-center justify-center shrink-0 transition cursor-pointer"
+                                  title="Edit dokumen Sweeping"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedWoForSweeping(wo)}
+                              className="w-full py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                              <span>Buat Sweeping Material</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+
+            {/* DESKTOP TABLE VIEW (md+) */}
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase text-[10.5px] font-bold tracking-wider">
+                  <tr>
+                    {canCreateSweeping && <th className="py-3 px-2 text-center w-[5%]">✓</th>}
+                    <th className="py-3 px-3 w-[18%]">WO &amp; SPK</th>
+                    <th className="py-3 px-3 w-[21%]">Pelanggan &amp; Vendor</th>
+                    <th className="py-3 px-3 text-center w-[14%]">TUG-9</th>
+                    <th className="py-3 px-3 text-center w-[14%]">TUG-10</th>
+                    <th className="py-3 px-3 text-center w-[13%]">Status</th>
+                    <th className="py-3 px-3 text-right w-[15%]">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -966,7 +1086,6 @@ export const SweepingMaterialView: React.FC = () => {
                                   <span>Buat Sweeping</span>
                                 </button>
                               )}
-                              <SuperAdminDeleteWoButton wo={wo} size="sm" />
                             </div>
                           </td>
                         </tr>
@@ -1093,11 +1212,11 @@ export const SweepingMaterialView: React.FC = () => {
               )}
             </div>
 
-            <div className="inline-flex flex-wrap p-0.5 bg-slate-100 rounded-lg border border-slate-200 shrink-0 gap-0.5">
+            <div className="grid grid-cols-2 md:inline-flex p-1 bg-slate-100 rounded-lg border border-slate-200 shrink-0 gap-1 w-full md:w-auto">
               <button
                 type="button"
                 onClick={() => { setStatusFilter('ALL'); setArsipPage(1); }}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 md:px-3 py-1.5 rounded-md text-[11px] md:text-xs font-bold transition whitespace-nowrap text-center cursor-pointer ${
                   statusFilter === 'ALL'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1108,7 +1227,7 @@ export const SweepingMaterialView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => { setStatusFilter('DRAFT'); setArsipPage(1); }}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 md:px-3 py-1.5 rounded-md text-[11px] md:text-xs font-bold transition whitespace-nowrap text-center cursor-pointer ${
                   statusFilter === 'DRAFT'
                     ? 'bg-white text-amber-800 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1119,7 +1238,7 @@ export const SweepingMaterialView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => { setStatusFilter('DIVERIFIKASI_PENGAWAS'); setArsipPage(1); }}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 md:px-3 py-1.5 rounded-md text-[11px] md:text-xs font-bold transition whitespace-nowrap text-center cursor-pointer ${
                   statusFilter === 'DIVERIFIKASI_PENGAWAS'
                     ? 'bg-white text-blue-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1130,7 +1249,7 @@ export const SweepingMaterialView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => { setStatusFilter('DISETUJUI_GUDANG'); setArsipPage(1); }}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 md:px-3 py-1.5 rounded-md text-[11px] md:text-xs font-bold transition whitespace-nowrap text-center cursor-pointer ${
                   statusFilter === 'DISETUJUI_GUDANG'
                     ? 'bg-white text-emerald-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1141,18 +1260,192 @@ export const SweepingMaterialView: React.FC = () => {
             </div>
           </div>
 
-          {/* Tabel Dokumen Sweeping — 6 Kolom Jelas + Tombol Berlabel Teks */}
+          {/* Tabel Dokumen Sweeping — Mobile Cards (< md) + Desktop 6 Kolom (md+) */}
           <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[960px]">
-                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10.5px] font-bold tracking-wider">
-                  <tr className="divide-x divide-slate-200">
-                    <th className="py-3 px-3.5 min-w-[155px]">NO. SWEEPING &amp; TGL</th>
-                    <th className="py-3 px-3.5 min-w-[220px]">PEKERJAAN &amp; NO. SPK</th>
-                    <th className="py-3 px-3.5 min-w-[195px]">VENDOR &amp; CAKUPAN WO</th>
-                    <th className="py-3 px-3 text-center min-w-[135px]">KELENGKAPAN GI</th>
-                    <th className="py-3 px-3 text-center min-w-[160px]">STATUS PENGESAHAN</th>
-                    <th className="py-3 px-3.5 text-center min-w-[200px]">AKSI</th>
+            {/* MOBILE CARD VIEW (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredSweepings.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  <ClipboardCheck className="w-8 h-8 mx-auto mb-2 opacity-30 text-blue-500" />
+                  Belum ada dokumen Sweeping Material yang sesuai filter.
+                </div>
+              ) : (
+                filteredSweepings
+                  .slice(
+                    (Math.min(arsipPage, Math.max(1, Math.ceil(filteredSweepings.length / arsipPageSize))) - 1) * arsipPageSize,
+                    Math.min(arsipPage, Math.max(1, Math.ceil(filteredSweepings.length / arsipPageSize))) * arsipPageSize
+                  )
+                  .map((swp) => {
+                    const liveItems = resolveSweepingItemsWithLiveGi(
+                      swp.items,
+                      swp.woIds || [],
+                      workOrders,
+                      vendorPickupTransactions
+                    );
+                    const missingPickupGi = liveItems.some(
+                      (it) => (it.volPengambilan || 0) > 0 && (!it.noTug9 || it.noTug9 === '—')
+                    );
+                    const missingReturGi = liveItems.some(
+                      (it) => (it.volDikembalikan || 0) > 0 && (!it.noTug10 || it.noTug10 === '—')
+                    );
+                    const isGiComplete = !missingPickupGi && !missingReturGi;
+                    const jenisCount = groupSavedSweepingItems(liveItems).length;
+                    const canVerifyPengawas =
+                      swp.status === 'DRAFT' && (currentRole === 'Pengawas' || currentRole === 'Super Admin');
+                    const canApproveGudang =
+                      swp.status === 'DIVERIFIKASI_PENGAWAS' && (currentRole === 'Admin Gudang' || currentRole === 'Super Admin');
+
+                    return (
+                      <div key={swp.id} className="p-3.5 space-y-2.5">
+                        {/* Header: No. Sweeping + Status */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono font-bold text-blue-700 text-xs truncate">{swp.nomorSweeping}</div>
+                            <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1">
+                              <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>{swp.tanggal || new Date(swp.createdAt).toLocaleDateString('id-ID')}</span>
+                            </div>
+                          </div>
+                          {swp.status === 'DISETUJUI_GUDANG' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 shrink-0">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                              <span>Disetujui ✓</span>
+                            </span>
+                          ) : swp.status === 'DIVERIFIKASI_PENGAWAS' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200 shrink-0">
+                              <ShieldCheck className="w-3 h-3 text-blue-600 shrink-0" />
+                              <span>Menunggu Gudang</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                              <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+                              <span>Menunggu Pengawas</span>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Pekerjaan & Vendor */}
+                        <div className="space-y-1">
+                          <div className="font-bold text-slate-900 text-xs leading-snug">{swp.namaPekerjaan}</div>
+                          <div className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            <span className="truncate">{swp.pelaksana}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {swp.woIds.map((id) => (
+                              <span key={id} className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                                {id}
+                              </span>
+                            ))}
+                            <span className="text-[10px] text-slate-500 font-semibold">• {jenisCount} Material</span>
+                            {isGiComplete ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <span>GI Lengkap</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                                <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+                                <span>
+                                  {missingPickupGi && missingReturGi
+                                    ? 'Kurang GI Ambil & Retur'
+                                    : missingPickupGi
+                                    ? 'Kurang GI Ambil'
+                                    : 'Kurang GI Retur'}
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Footer Aksi Compact & Simetris */}
+                        <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
+                          {canVerifyPengawas && (
+                            <button
+                              type="button"
+                              onClick={() => setSigActionTarget({ swp, mode: 'PENGAWAS' })}
+                              className="flex-1 py-2 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 transition cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Verifikasi</span>
+                            </button>
+                          )}
+
+                          {canApproveGudang && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!isGiComplete) {
+                                  showToast(
+                                    '⛔ Nomor Good Issue (GI) belum lengkap! Lengkapi Nomor GI TUG-9/TUG-10 di menu Mutasi Material terlebih dahulu sebelum menyetujui final.'
+                                  );
+                                  return;
+                                }
+                                setSigActionTarget({ swp, mode: 'GUDANG' });
+                              }}
+                              className={`flex-1 py-2 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition cursor-pointer ${
+                                isGiComplete
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
+                              }`}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Setujui</span>
+                            </button>
+                          )}
+
+                          {(canVerifyPengawas || canApproveGudang) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectSwpTarget(swp);
+                                setRejectSwpReason('');
+                              }}
+                              className="flex-1 py-2 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 transition cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Revisi</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setPreviewSweeping({ ...swp, items: liveItems })}
+                            className="flex-1 py-2 px-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5 shrink-0" />
+                            <span>Cetak</span>
+                          </button>
+
+                          {(swp.status !== 'DISETUJUI_GUDANG' || currentRole === 'Super Admin') && (
+                            <DeleteActionButton
+                              size="md"
+                              onClick={() => {
+                                if (confirm(`Hapus dokumen sweeping ${swp.nomorSweeping}?`)) {
+                                  deleteSweeping(swp.id);
+                                }
+                              }}
+                              title="Hapus Dokumen Sweeping"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+
+            {/* DESKTOP TABLE VIEW (md+) */}
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase text-[10.5px] font-bold tracking-wider">
+                  <tr>
+                    <th className="py-3 px-3.5 w-[18%]">No. Sweeping</th>
+                    <th className="py-3 px-3 w-[22%]">Pekerjaan &amp; SPK</th>
+                    <th className="py-3 px-3 w-[19%]">Vendor &amp; WO</th>
+                    <th className="py-3 px-2.5 text-center w-[11%]">GI</th>
+                    <th className="py-3 px-2.5 text-center w-[13%]">Status</th>
+                    <th className="py-3 px-3.5 text-right w-[17%]">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1191,24 +1484,30 @@ export const SweepingMaterialView: React.FC = () => {
                         swp.status === 'DIVERIFIKASI_PENGAWAS' && (currentRole === 'Admin Gudang' || currentRole === 'Super Admin');
 
                       return (
-                        <tr key={swp.id} className="hover:bg-slate-50/70 transition-colors divide-x divide-slate-200">
+                        <tr key={swp.id} className="hover:bg-slate-50/70 transition-colors">
                           {/* 1. NO. SWEEPING & TANGGAL */}
                           <td className="py-3 px-3.5 align-middle">
-                            <span className="font-mono font-bold text-blue-700 text-xs block">
+                            <span
+                              className="font-mono font-bold text-blue-700 text-[11px] block truncate"
+                              title={swp.nomorSweeping}
+                            >
                               {swp.nomorSweeping}
                             </span>
-                            <div className="text-[10.5px] text-slate-500 mt-1 flex items-center gap-1">
+                            <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-1">
                               <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
                               <span>{swp.tanggal || new Date(swp.createdAt).toLocaleDateString('id-ID')}</span>
                             </div>
                           </td>
 
                           {/* 2. PEKERJAAN & NO. SPK */}
-                          <td className="py-3 px-3.5 align-middle">
+                          <td className="py-3 px-3 align-middle">
                             <div className="font-semibold text-slate-900 leading-snug text-xs line-clamp-2" title={swp.namaPekerjaan}>
                               {swp.namaPekerjaan}
                             </div>
-                            <div className="font-mono text-[10px] font-semibold text-slate-700 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 inline-block mt-1">
+                            <div
+                              className="font-mono text-[10px] font-semibold text-slate-600 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200 mt-1 truncate max-w-full"
+                              title={`SPK: ${swp.noSpk}`}
+                            >
                               SPK: {swp.noSpk}
                             </div>
                           </td>
@@ -1285,17 +1584,17 @@ export const SweepingMaterialView: React.FC = () => {
                             )}
                           </td>
 
-                          {/* 6. AKSI BERLABEL TEKS JELAS */}
-                          <td className="py-3 px-3.5 text-center align-middle">
-                            <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+                          {/* 6. AKSI BERLABEL TEKS JELAS (WRAP RAPI TANPA OVERFLOW) */}
+                          <td className="py-3 px-3.5 text-right align-middle">
+                            <div className="flex flex-wrap items-center justify-end gap-1">
                               {canVerifyPengawas && (
                                 <button
                                   type="button"
                                   onClick={() => setSigActionTarget({ swp, mode: 'PENGAWAS' })}
-                                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs transition cursor-pointer active:scale-95"
+                                  className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-bold inline-flex items-center gap-1 shadow-2xs transition cursor-pointer"
                                   title="Tanda tangan & sahkan verifikasi Pengawas"
                                 >
-                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
                                   <span>Verifikasi</span>
                                 </button>
                               )}
@@ -1312,7 +1611,7 @@ export const SweepingMaterialView: React.FC = () => {
                                     }
                                     setSigActionTarget({ swp, mode: 'GUDANG' });
                                   }}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs transition cursor-pointer active:scale-95 ${
+                                  className={`px-2 py-1 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 shadow-2xs transition cursor-pointer ${
                                     isGiComplete
                                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                       : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
@@ -1323,7 +1622,7 @@ export const SweepingMaterialView: React.FC = () => {
                                       : 'Lengkapi Nomor GI di menu Mutasi Material terlebih dahulu'
                                   }
                                 >
-                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
                                   <span>Setujui</span>
                                 </button>
                               )}
@@ -1335,10 +1634,10 @@ export const SweepingMaterialView: React.FC = () => {
                                     setRejectSwpTarget(swp);
                                     setRejectSwpReason('');
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer active:scale-95"
+                                  className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10.5px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
                                   title="Kembalikan dokumen Sweeping untuk revisi"
                                 >
-                                  <XCircle className="w-3.5 h-3.5 shrink-0" />
+                                  <XCircle className="w-3 h-3 shrink-0" />
                                   <span>Revisi</span>
                                 </button>
                               )}
@@ -1346,27 +1645,23 @@ export const SweepingMaterialView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => setPreviewSweeping({ ...swp, items: liveItems })}
-                                className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer active:scale-95"
+                                className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
                                 title="Lihat, Cetak PDF, atau Unduh Excel"
                               >
-                                <Printer className="w-3.5 h-3.5 shrink-0" />
+                                <Printer className="w-3 h-3 shrink-0" />
                                 <span>Cetak</span>
                               </button>
 
                               {(swp.status !== 'DISETUJUI_GUDANG' || currentRole === 'Super Admin') && (
-                                <button
-                                  type="button"
+                                <DeleteActionButton
+                                  size="sm"
                                   onClick={() => {
                                     if (confirm(`Hapus dokumen sweeping ${swp.nomorSweeping}?`)) {
                                       deleteSweeping(swp.id);
                                     }
                                   }}
                                   title="Hapus Dokumen Sweeping"
-                                  aria-label="Hapus Dokumen"
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-lg transition cursor-pointer active:scale-95"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                />
                               )}
                             </div>
                           </td>

@@ -29,7 +29,6 @@ import { calculateRabFromSurvey } from '@/data/rabMasterData';
 import { calculateTiangRabFromSurvey } from '@/data/surveyRabCalculator';
 import { ModalRekapProgresJasa } from '@/components/ModalRekapProgresJasa';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
-import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
 import { Pagination } from '@/components/Pagination';
 import {
   computeAutoMaterialRealizationFromJasa,
@@ -1110,7 +1109,7 @@ export const VerifikasiPengawasView: React.FC = () => {
                     )}
 
                     <div className="flex justify-end">
-                      <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                      
                     </div>
                   </div>
                 </div>
@@ -1119,26 +1118,22 @@ export const VerifikasiPengawasView: React.FC = () => {
           )}
         </div>
 
-        {/* DESKTOP TABLE VIEW (md+) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
-              <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 min-w-[170px]">NO. WO & SPK</th>
-                <th className="py-3 px-3.5 min-w-[165px]">PELANGGAN</th>
-                <th className="py-3 px-3.5 min-w-[150px]">LOKASI</th>
-                <th className="py-3 px-3.5 min-w-[160px]">VENDOR</th>
-                <th className="py-3 px-3.5 min-w-[190px]">PENGAWAS</th>
-                <th className="py-3 px-2.5 text-center min-w-[130px] w-32">PROGRES MATERIAL</th>
-                <th className="py-3 px-2.5 text-center min-w-[130px] w-32">PROGRES JASA</th>
-                <th className="py-3 px-2.5 text-center min-w-[125px] w-32">RETUR SISA GUDANG</th>
-                <th className="py-3 px-2.5 text-center min-w-[140px] w-36">AKSI PENGAWAS</th>
+        {/* DESKTOP TABLE VIEW (md+) — 5 Kolom Ringkas Tanpa Scroll Horizontal */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase text-[10.5px] font-bold tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[25%]">Work Order &amp; Pelanggan</th>
+                <th className="py-3 px-3 w-[21%]">Vendor &amp; Pengawas</th>
+                <th className="py-3 px-3 w-[20%]">Progres Fisik</th>
+                <th className="py-3 px-3 w-[16%] text-center">Retur Gudang</th>
+                <th className="py-3 px-4 w-[18%] text-right">Aksi Pengawas</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredWos.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <FileCheck2 className="w-10 h-10 mx-auto mb-2 opacity-40 text-purple-500" />
                     Tidak ada data Work Order dalam kategori pengawasan ini
                   </td>
@@ -1149,167 +1144,112 @@ export const VerifikasiPengawasView: React.FC = () => {
                   const sjVerified = wo.sjVerificationStatus === 'SESUAI';
                   const sjHasSelisih = wo.sjVerificationStatus === 'ADA_SELISIH';
 
-                  // Pengawas 1 & Pengawas 2
                   const p1 = wo.supervisor1 || wo.supervisor || 'Hasian Sitorus (TC Lola Konstruksi)';
                   const p2 = wo.supervisor2 || (wo.category === 'WO Paket 2' ? 'Winnetou Chandra Sadli (Officer Kinerja Konstruksi)' : 'Daud Febrizer (TL Teknik ULP Rangkasbitung)');
+                  const s1 = parseSupervisor(p1);
+                  const s2 = parseSupervisor(p2);
+
+                  const matProg = calculateMaterialProgress(wo);
+                  const woJasaList = getWoJasaItems(wo);
+                  const jasaProg = wo.progressJasa !== undefined ? wo.progressJasa : calculateJasaProgress(woJasaList);
+                  const pendingProg = Array.isArray(wo.pendingJasaItems) && wo.pendingJasaItems.length > 0 ? calculateJasaProgress(wo.pendingJasaItems) : null;
+                  const isPending = wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS';
+                  const isRejected = wo.progressStatus === 'DITOLAK';
 
                   return (
-                    <tr key={wo.id} className="hover:bg-slate-50/70 transition-colors divide-x divide-slate-200">
-                      {/* 1. NO. WO & SPK */}
-                      <td className="py-3 px-3.5 font-mono font-bold text-blue-700 align-top">
+                    <tr key={wo.id} className="hover:bg-slate-50/70 transition-colors">
+                      {/* 1. WO, PAKET, PELANGGAN & LOKASI */}
+                      <td className="py-3 px-4 align-top">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs">{wo.id}</span>
-                          <span className={`text-[9.5px] px-1.5 py-0.2 rounded font-bold tracking-tight whitespace-nowrap ${
+                          <span className="font-mono font-bold text-blue-700 text-xs">{wo.id}</span>
+                          <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold border ${
                             wo.category === 'WO Paket 1'
-                              ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                              ? 'bg-blue-50 text-blue-800 border-blue-200'
                               : wo.category === 'WO Paket 2'
-                              ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                              ? 'bg-purple-50 text-purple-800 border-purple-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
                           }`}>
-                            {wo.category === 'WO Paket 1' ? 'Paket 1 (TM)' : wo.category === 'WO Paket 2' ? 'Paket 2 (TR)' : 'Tiang Beton'}
+                            {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
                           </span>
                         </div>
-                        {wo.spkNumber && (
-                          <div className="text-[10px] text-slate-500 font-normal font-sans mt-1">
-                            <span className="text-slate-400 font-medium">SPK:</span>{' '}
-                            <span className="font-mono text-[9.5px] text-slate-700">{wo.spkNumber}</span>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* 2. PELANGGAN (Kolom Sendiri) */}
-                      <td className="py-3 px-3.5 align-top">
-                        <div className="font-semibold text-slate-900 leading-snug text-[11.5px]">{wo.customerName}</div>
-                      </td>
-
-                      {/* 2b. LOKASI */}
-                      <td className="py-3 px-3.5 align-top">
-                        {wo.location ? (
-                          <div className="text-[10px] text-slate-500 flex items-start gap-1 leading-snug" title={wo.location}>
-                            <span className="shrink-0 mt-0.5">📍</span>
-                            <span className="line-clamp-3">{wo.location}</span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-300 italic text-[10px]">—</span>
-                        )}
-                      </td>
-
-                      {/* 3. VENDOR */}
-                      <td className="py-3 px-3.5 align-top">
-                        <div className="text-xs font-bold text-slate-800 flex items-start gap-1.5 leading-snug">
-                          <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
-                          <span>{wo.vendor}</span>
+                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
+                          {wo.customerName}
                         </div>
-                        {wo.narahubung && (
-                          <div className="text-[10px] text-slate-500 mt-1">
-                            Kontak: <span className="text-slate-700 font-medium">{wo.narahubung}</span>
+                        {wo.location && (
+                          <div className="text-[10.5px] text-slate-400 truncate mt-0.5" title={wo.location}>
+                            {wo.location}
                           </div>
                         )}
                       </td>
 
-                      {/* 4. PENGAWAS (Pengawas 1 & 2) */}
-                      <td className="py-3 px-3.5 align-top">
-                        {(() => {
-                          const s1 = parseSupervisor(p1);
-                          const s2 = parseSupervisor(p2);
-                          return (
-                            <div className="flex flex-col gap-1.5 py-0.5">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200 shrink-0">P1</span>
-                                <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                  <span className="font-bold text-slate-800 text-[11px] truncate">{s1.name}</span>
-                                  {s1.role && <span className="text-[9.5px] text-slate-500 font-medium truncate shrink-0">({s1.role})</span>}
-                                </div>
-                              </div>
-                              {p2 && (
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0">P2</span>
-                                  <div className="min-w-0 flex items-baseline gap-1 truncate">
-                                    <span className="font-semibold text-slate-700 text-[10.5px] truncate">{s2.name}</span>
-                                    {s2.role && <span className="text-[9.5px] text-slate-500 font-normal truncate shrink-0">({s2.role})</span>}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
+                      {/* 2. VENDOR & PENGAWAS */}
+                      <td className="py-3 px-3 align-top">
+                        <div className="text-xs font-bold text-slate-800 flex items-center gap-1 truncate" title={wo.vendor}>
+                          <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                          <span className="truncate">{wo.vendor}</span>
+                        </div>
+                        <div className="flex items-center gap-1 mt-1 text-[10.5px] text-slate-600 min-w-0">
+                          <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                          <span className="truncate" title={p1}>{s1.name}</span>
+                        </div>
+                        {p2 && (
+                          <div className="flex items-center gap-1 mt-0.5 text-[10px] text-slate-500 min-w-0">
+                            <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 shrink-0">P2</span>
+                            <span className="truncate" title={p2}>{s2.name}</span>
+                          </div>
+                        )}
                       </td>
 
-                      {/* 5. Progres Material */}
-                      <td className="py-3 px-2.5 text-center align-middle">
-                        {(() => {
-                          const matProg = calculateMaterialProgress(wo);
-                          return (
-                            <div className="flex flex-col items-center gap-1 w-24 mx-auto">
-                              <span className={`text-[13px] font-black tabular-nums ${matProg === 100 ? 'text-emerald-600' : matProg > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
+                      {/* 3. PROGRES MATERIAL & JASA */}
+                      <td className="py-3 px-3 align-middle">
+                        <div className="space-y-1.5">
+                          <div>
+                            <div className="flex items-center justify-between text-[10px] mb-0.5">
+                              <span className="text-slate-500 font-medium">Material</span>
+                              <span className={`font-bold tabular-nums ${matProg === 100 ? 'text-emerald-600' : matProg > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
                                 {matProg}%
                               </span>
-                              <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full transition-all duration-300 ${matProg === 100 ? 'bg-emerald-500' : matProg > 0 ? 'bg-amber-400' : 'bg-slate-300'}`}
-                                  style={{ width: `${matProg}%` }}
-                                />
-                              </div>
-                              <span className={`text-[9px] font-semibold ${matProg === 100 ? 'text-emerald-600' : matProg > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
-                                {matProg === 100 ? '✓ Selesai' : matProg > 0 ? 'Sebagian' : wo.status === 'Verifikasi SJ' ? 'Menunggu Verif' : 'Belum Diambil'}
+                            </div>
+                            <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${matProg === 100 ? 'bg-emerald-500' : matProg > 0 ? 'bg-amber-400' : 'bg-slate-300'}`}
+                                style={{ width: `${matProg}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setRekapWo(wo)}
+                            title="Klik untuk melihat rincian capaian per kelompok jasa"
+                            className="w-full text-left group cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between text-[10px] mb-0.5">
+                              <span className="text-slate-500 font-medium group-hover:text-blue-600 inline-flex items-center gap-1">
+                                Jasa <Eye className="w-2.5 h-2.5 opacity-60" />
+                              </span>
+                              <span className={`font-bold tabular-nums ${jasaProg === 100 ? 'text-emerald-600' : jasaProg > 0 ? 'text-blue-600' : 'text-slate-400'}`}>
+                                {jasaProg}%
                               </span>
                             </div>
-                          );
-                        })()}
-                      </td>
-
-                      {/* 6. Progres Jasa Konstruksi */}
-                      <td className="py-3 px-2.5 text-center align-middle">
-                        {(() => {
-                          const woJasaList = getWoJasaItems(wo);
-                          const jasaProg = wo.progressJasa !== undefined ? wo.progressJasa : calculateJasaProgress(woJasaList);
-                          const completedJasaItems = woJasaList.filter((j) => (j.progresPersen || 0) >= 100).length;
-                          const pendingProg = Array.isArray(wo.pendingJasaItems) && wo.pendingJasaItems.length > 0 ? calculateJasaProgress(wo.pendingJasaItems) : null;
-                          const isPending = wo.progressStatus === 'MENUNGGU_VERIFIKASI_PROGRESS';
-                          const isApproved = wo.progressStatus === 'DISETUJUI';
-                          const isRejected = wo.progressStatus === 'DITOLAK';
-
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => setRekapWo(wo)}
-                              title="Klik untuk melihat rincian capaian per kelompok & sub-bab jasa (read-only)"
-                              className="group flex flex-col items-center gap-1 w-28 mx-auto p-1.5 -m-1.5 rounded-xl hover:bg-slate-100 hover:shadow-xs transition text-center cursor-pointer"
-                            >
-                              <div className="flex items-center gap-1">
-                                <span className={`text-[13px] font-black tabular-nums transition group-hover:scale-105 ${jasaProg === 100 ? 'text-emerald-600' : jasaProg > 0 ? 'text-blue-600' : 'text-slate-400'}`}>
-                                  {jasaProg}%
-                                </span>
-                                <Eye className="w-3 h-3 text-slate-400 group-hover:text-blue-600 transition" />
-                              </div>
-                              <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full transition-all duration-300 ${jasaProg === 100 ? 'bg-emerald-500' : jasaProg >= 50 ? 'bg-blue-500' : jasaProg > 0 ? 'bg-amber-400' : 'bg-slate-300'}`}
-                                  style={{ width: `${jasaProg}%` }}
-                                />
-                              </div>
-                              <span className="text-[9px] text-slate-500 font-medium tabular-nums group-hover:text-blue-600">
-                                {completedJasaItems}/{woJasaList.length} Selesai
+                            <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${jasaProg === 100 ? 'bg-emerald-500' : jasaProg >= 50 ? 'bg-blue-500' : jasaProg > 0 ? 'bg-amber-400' : 'bg-slate-300'}`}
+                                style={{ width: `${jasaProg}%` }}
+                              />
+                            </div>
+                            {isPending && (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-300 animate-pulse">
+                                Vendor Lapor {pendingProg}%
                               </span>
-
-                              {isPending && (
-                                <span className="px-1.5 py-0.2 rounded-full text-[8.5px] font-bold bg-amber-100 text-amber-800 border border-amber-300 animate-pulse mt-0.5" title="Vendor mengajukan progres baru">
-                                  🟡 Vendor Lapor {pendingProg}%
-                                </span>
-                              )}
-                              {isApproved && (
-                                <span className="px-1.5 py-0.2 rounded-full text-[8.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 mt-0.5">
-                                  ✓ Terverifikasi
-                                </span>
-                              )}
-                              {isRejected && (
-                                <span className="px-1.5 py-0.2 rounded-full text-[8.5px] font-bold bg-rose-100 text-rose-800 border border-rose-200 mt-0.5">
-                                  ✗ Ditolak
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })()}
+                            )}
+                            {isRejected && (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                Progres Ditolak
+                              </span>
+                            )}
+                          </button>
+                        </div>
                       </td>
 
                       {/* 6. Retur Sisa Gudang */}
@@ -1496,7 +1436,7 @@ export const VerifikasiPengawasView: React.FC = () => {
                             </button>
                           )}
 
-                          <SuperAdminDeleteWoButton wo={wo} size="sm" />
+                          
                         </div>
                       </td>
                     </tr>

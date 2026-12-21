@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { usePromotorStore } from '@/store/usePromotorStore';
 import { FileSpreadsheet, Trash2, Search } from 'lucide-react';
 import { Pagination } from '@/components/Pagination';
+import { DeleteActionButton } from '@/components/ActionIconButtons';
 
 export const AuditView: React.FC = () => {
   const { audits, clearAudits, deleteAudit, currentRole, showToast } = usePromotorStore();
@@ -60,8 +61,8 @@ export const AuditView: React.FC = () => {
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Search bar */}
-        <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-sm">
+        <div className="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="relative w-full sm:flex-1 sm:max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
@@ -79,7 +80,50 @@ export const AuditView: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredAudits.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400">
+              Tidak ada catatan aktivitas yang ditemukan.
+            </div>
+          ) : (
+            paginatedAudits.map(({ record: a, origIdx }) => (
+              <div key={origIdx} className="p-3.5 space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 text-xs">{a.user}</div>
+                    <div className="text-[10px] font-mono text-slate-400 mt-0.5">{a.time}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                      {a.source}
+                    </span>
+                    {isSuperAdmin && (
+                      <DeleteActionButton
+                        size="sm"
+                        onClick={() => {
+                          if (confirm(`Hapus catatan log aktivitas "${a.object || a.source}" ini?`)) {
+                            deleteAudit(origIdx);
+                          }
+                        }}
+                        title="Hapus baris log ini (Super Admin)"
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="text-xs text-slate-700 leading-snug">{a.activity}</div>
+                {a.object && (
+                  <div className="inline-block font-mono text-[10.5px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                    {a.object}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[11px] tracking-wider">
               <tr className="divide-x divide-blue-200">
@@ -108,19 +152,15 @@ export const AuditView: React.FC = () => {
                     <td className="p-3 px-4 text-slate-500">{a.source}</td>
                     {isSuperAdmin && (
                       <td className="p-2 px-3 text-center">
-                        <button
-                          type="button"
+                        <DeleteActionButton
+                          size="sm"
                           onClick={() => {
                             if (confirm(`Hapus catatan log aktivitas "${a.object || a.source}" ini?`)) {
                               deleteAudit(origIdx);
                             }
                           }}
-                          className="w-7 h-7 inline-flex items-center justify-center text-rose-500 hover:text-rose-700 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 rounded-lg transition cursor-pointer"
                           title="Hapus baris log ini (Super Admin)"
-                          aria-label="Hapus baris log"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        />
                       </td>
                     )}
                   </tr>

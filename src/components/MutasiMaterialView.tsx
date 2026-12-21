@@ -28,7 +28,6 @@ import {
 import { usePromotorStore } from '@/store/usePromotorStore';
 import { filterWorkOrdersForUser } from '@/lib/permissions';
 import { WorkOrderRecord } from '@/types';
-import { SuperAdminDeleteWoButton } from '@/components/SuperAdminDeleteWoButton';
 import { Pagination } from '@/components/Pagination';
 
 export const MutasiMaterialView: React.FC = () => {
@@ -788,28 +787,132 @@ export const MutasiMaterialView: React.FC = () => {
             </div>
           </div>
 
-          {/* Tabel Barang Keluar */}
+          {/* Tabel Barang Keluar — Mobile Cards (< md) + Desktop 5 Kolom (md+) */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[1100px]">
-                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
-                  <tr className="divide-x divide-slate-200">
-                    <th className="py-3 px-3.5 min-w-[150px]">NO. WO & SPK</th>
-                    <th className="py-3 px-3.5 min-w-[160px]">PELANGGAN & LOKASI</th>
-                    <th className="py-3 px-3.5 min-w-[160px]">VENDOR</th>
-                    <th className="py-3 px-3.5 min-w-[150px]">NO. RESERVASI ERP</th>
-                    <th className="py-3 px-3.5 min-w-[150px]">SURAT JALAN (SJ)</th>
-                    <th className="py-3 px-3.5 min-w-[220px]">MATERIAL KELUAR</th>
-                    <th className="py-3 px-3.5 min-w-[160px] bg-blue-50/50">NOMOR GOOD ISSUE (GI)</th>
-                    <th className="py-3 px-3 text-center min-w-[120px] w-32">STATUS POSTING</th>
-                    <th className="py-3 px-3 min-w-[150px]">KETERANGAN</th>
-                    <th className="py-3 px-3 text-center min-w-[110px] w-28">AKSI</th>
+            {/* MOBILE CARD VIEW: BARANG KELUAR (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredKeluarRows.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  <PackageMinus className="w-8 h-8 mx-auto mb-2 opacity-30 text-blue-500" />
+                  Tidak ada data pengambilan material yang sesuai filter.
+                </div>
+              ) : (
+                paginatedKeluarRows.map((wo) => {
+                  const giSummary = getWoGiSummary(wo);
+                  const isGiComplete = giSummary.state === 'COMPLETE';
+                  const isGiPartial = giSummary.state === 'PARTIAL';
+                  const mats = wo.materials || [];
+                  const takenMats = mats.filter((m) => (m.qtyTaken || 0) > 0);
+                  const displayMats = takenMats.length > 0 ? takenMats : mats.slice(0, 3);
+
+                  return (
+                    <div key={wo.id} className={`p-3.5 space-y-2.5 ${!isGiComplete ? 'bg-amber-50/15' : ''}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-bold text-blue-700 text-xs">{wo.id}</span>
+                            <span className="text-[9.5px] px-1.5 py-0.5 rounded font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                              {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
+                            </span>
+                          </div>
+                          <div className="font-bold text-slate-900 text-xs mt-1 leading-snug">{wo.customerName}</div>
+                          <div className="text-[10.5px] font-semibold text-slate-600 mt-0.5 truncate">{wo.vendor || '—'}</div>
+                        </div>
+                        {isGiComplete ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                            <span>Terposting</span>
+                          </span>
+                        ) : isGiPartial ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                            <Clock className="w-3 h-3 text-amber-700" />
+                            <span>Sebagian ({giSummary.filledCount}/{giSummary.totalCount})</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                            <Clock className="w-3 h-3 text-slate-400" />
+                            <span>Belum GI</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="bg-slate-50 p-2 rounded-lg border border-slate-100 space-y-1 text-[10.5px]">
+                        {wo.suratJalanNumber && (
+                          <div className="font-mono font-bold text-blue-700 truncate">SJ: {wo.suratJalanNumber}</div>
+                        )}
+                        {displayMats.slice(0, 2).map((m, idx) => (
+                          <div key={idx} className="flex items-center justify-between gap-2 text-slate-700">
+                            <span className="truncate">• {m.material}</span>
+                            <span className="font-mono font-bold text-slate-900 shrink-0">{m.qtyTaken || m.qtyReserved || 0} {m.unit || 'bh'}</span>
+                          </div>
+                        ))}
+                        {displayMats.length > 2 && (
+                          <div className="text-[10px] text-blue-600 font-semibold">+ {displayMats.length - 2} material lainnya</div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => setDetailWo(wo)}
+                          className="w-full py-2 px-2.5 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          <span>Detail SJ</span>
+                        </button>
+                        {lockedWoIds.has(wo.id) && currentRole !== 'Super Admin' ? (
+                          <span className="w-full py-2 px-2.5 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1 bg-slate-100 text-slate-500 border border-slate-200">
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Terkunci</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditGi(wo)}
+                            className={`w-full py-2 px-2.5 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                              isGiComplete
+                                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : isGiPartial
+                                ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                                : 'bg-blue-600 hover:bg-blue-700 text-white'
+                            }`}
+                          >
+                            {isGiComplete ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <span>Edit No. GI</span>
+                              </>
+                            ) : (
+                              <>
+                                <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                                <span>{isGiPartial ? `Lengkapi (${giSummary.filledCount}/${giSummary.totalCount})` : 'Input No. GI'}</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* DESKTOP TABLE VIEW (md+) */}
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 uppercase text-[10.5px] font-bold tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4 w-[24%]">Work Order &amp; Pelanggan</th>
+                    <th className="py-3 px-3 w-[21%]">Vendor &amp; Dokumen SJ</th>
+                    <th className="py-3 px-3 w-[21%]">Ringkasan Material</th>
+                    <th className="py-3 px-3 w-[19%] bg-blue-50/40 text-blue-900">Status &amp; No. GI</th>
+                    <th className="py-3 px-4 w-[15%] text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredKeluarRows.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-12 text-center text-slate-400">
+                      <td colSpan={5} className="py-12 text-center text-slate-400">
                         <PackageMinus className="w-10 h-10 mx-auto mb-2 opacity-30 text-blue-500" />
                         <div className="font-semibold text-slate-600">Tidak ada data pengambilan material</div>
                         <div className="text-[11px] text-slate-400 mt-1">Coba sesuaikan kata kunci pencarian atau filter status GI.</div>
@@ -827,107 +930,67 @@ export const MutasiMaterialView: React.FC = () => {
                       return (
                         <tr
                           key={wo.id}
-                          className={`hover:bg-slate-50/80 transition-colors divide-x divide-slate-200 ${
-                            !isGiComplete ? 'bg-amber-50/20' : ''
+                          className={`hover:bg-slate-50/80 transition-colors ${
+                            !isGiComplete ? 'bg-amber-50/15' : ''
                           }`}
                         >
-                          {/* 1. NO. WO & SPK */}
-                          <td className="py-3 px-3.5 align-top">
-                            <div className="font-mono font-bold text-blue-700 text-xs">
-                              {wo.id}
+                          {/* 1. WO & PELANGGAN */}
+                          <td className="py-3 px-4 align-top">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono font-bold text-blue-700 text-xs">{wo.id}</span>
+                              <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold border ${
+                                wo.category === 'WO Paket 1'
+                                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                  : wo.category === 'WO Paket 2'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              }`}>
+                                {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
+                              </span>
                             </div>
-                            {wo.spkNumber && (
-                              <div className="font-mono text-[10px] text-slate-500 mt-1">
-                                SPK: <span className="text-slate-700 font-semibold">{wo.spkNumber}</span>
-                              </div>
-                            )}
-                            <span className={`inline-block text-[9px] px-1.5 py-0.2 rounded font-bold mt-1 border ${
-                              wo.category === 'WO Paket 1'
-                                ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                : wo.category === 'WO Paket 2'
-                                ? 'bg-purple-50 text-purple-700 border-purple-200'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            }`}>
-                              {wo.category || 'WO Konstruksi'}
-                            </span>
-                          </td>
-
-                          {/* 2. PELANGGAN */}
-                          <td className="py-3 px-3.5 align-top">
-                            <div className="font-semibold text-slate-900 leading-snug text-[11.5px]">
+                            <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
                               {wo.customerName}
                             </div>
                             {wo.location && (
-                              <div className="text-[10px] text-slate-400 mt-1 line-clamp-2" title={wo.location}>
-                                📍 {wo.location}
+                              <div className="text-[10px] text-slate-400 mt-0.5 truncate" title={wo.location}>
+                                {wo.location}
                               </div>
                             )}
                           </td>
 
-                          {/* 3. VENDOR */}
-                          <td className="py-3 px-3.5 align-top">
-                            <div className="text-xs font-bold text-slate-800 flex items-start gap-1.5 leading-snug">
-                              <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
-                              <span>{wo.vendor || '—'}</span>
+                          {/* 2. VENDOR, RESERVASI & SJ */}
+                          <td className="py-3 px-3 align-top">
+                            <div className="text-xs font-bold text-slate-800 flex items-center gap-1 truncate" title={wo.vendor}>
+                              <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                              <span className="truncate">{wo.vendor || '—'}</span>
                             </div>
-                            {wo.narahubung && (
-                              <div className="text-[10px] text-slate-500 mt-1">
-                                Kontak: <span className="text-slate-700 font-medium">{wo.narahubung}</span>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* 4. NO. RESERVASI ERP */}
-                          <td className="py-3 px-3.5 align-top">
-                            {wo.reservationNumber ? (
-                              <div>
-                                <span className="font-mono text-[10.5px] font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 block truncate" title={wo.reservationNumber}>
-                                  {wo.reservationNumber}
-                                </span>
-                                {wo.reservationDate && (
-                                  <div className="text-[9.5px] text-slate-400 mt-1 flex items-center gap-1">
-                                    <Calendar className="w-3 h-3" />
-                                    <span>{wo.reservationDate}</span>
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-slate-300 italic text-xs">—</span>
-                            )}
-                          </td>
-
-                          {/* 5. NO. SURAT JALAN (SJ) */}
-                          <td className="py-3 px-3.5 align-top">
-                            {wo.suratJalanNumber ? (
-                              <div>
+                            <div className="mt-1 space-y-0.5 text-[10px]">
+                              {wo.reservationNumber && (
+                                <div className="font-mono text-slate-500 truncate" title={`Reservasi: ${wo.reservationNumber}`}>
+                                  Res: <span className="font-semibold text-slate-700">{wo.reservationNumber}</span>
+                                </div>
+                              )}
+                              {wo.suratJalanNumber ? (
                                 <button
                                   type="button"
                                   onClick={() => setDetailWo(wo)}
-                                  className="font-mono text-[10.5px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded border border-blue-200 block truncate w-full text-left cursor-pointer"
-                                  title="Klik untuk lihat detail"
+                                  className="font-mono font-bold text-blue-700 hover:underline truncate block max-w-full text-left cursor-pointer"
+                                  title="Klik untuk lihat detail SJ"
                                 >
-                                  {wo.suratJalanNumber}
+                                  SJ: {wo.suratJalanNumber}
                                 </button>
-                                {wo.suratJalanDate && (
-                                  <div className="text-[9.5px] text-slate-400 mt-1 flex items-center gap-1">
-                                    <Calendar className="w-3 h-3" />
-                                    <span>{wo.suratJalanDate}</span>
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-amber-600 text-[10px] bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium inline-block">
-                                Belum Ada SJ
-                              </span>
-                            )}
+                              ) : (
+                                <span className="text-amber-600 font-medium">Belum Ada SJ</span>
+                              )}
+                            </div>
                           </td>
 
-                          {/* 6. MATERIAL KELUAR */}
-                          <td className="py-3 px-3.5 align-top">
-                            <div className="space-y-1">
-                              {displayMats.slice(0, 3).map((m, idx) => (
-                                <div key={idx} className="text-[10px] flex items-start justify-between gap-2 border-b border-slate-100 pb-0.5 last:border-0">
-                                  <span className="text-slate-700 truncate max-w-[140px]" title={m.material}>
+                          {/* 3. MATERIAL KELUAR */}
+                          <td className="py-3 px-3 align-top">
+                            <div className="space-y-0.5">
+                              {displayMats.slice(0, 2).map((m, idx) => (
+                                <div key={idx} className="text-[10.5px] flex items-center justify-between gap-2">
+                                  <span className="text-slate-700 truncate" title={m.material}>
                                     • {m.material}
                                   </span>
                                   <span className="font-mono font-bold text-slate-900 shrink-0">
@@ -935,109 +998,81 @@ export const MutasiMaterialView: React.FC = () => {
                                   </span>
                                 </div>
                               ))}
-                              {displayMats.length > 3 && (
+                              {displayMats.length > 2 && (
                                 <button
                                   type="button"
                                   onClick={() => setDetailWo(wo)}
-                                  className="text-[9.5px] text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                                  className="text-[10px] text-blue-600 hover:underline font-semibold cursor-pointer"
                                 >
-                                  + {displayMats.length - 3} material lainnya
+                                  + {displayMats.length - 2} material lainnya
                                 </button>
                               )}
                             </div>
                           </td>
 
-                          {/* 7. NOMOR GOOD ISSUE (GI SAP) */}
-                          <td className="py-3 px-3.5 align-top bg-blue-50/20">
-                            {giSummary.totalCount > 1 ? (
-                              <div className="space-y-1">
-                                {giSummary.entries.map((en) => (
-                                  <button
-                                    key={en.sjNumber}
-                                    type="button"
-                                    onClick={() => handleOpenEditGi(wo, en.sjNumber)}
-                                    className={`w-full text-left px-2 py-1 rounded-lg border text-[10px] flex items-center justify-between gap-1.5 transition cursor-pointer ${
-                                      en.giNumber
-                                        ? 'bg-emerald-50/80 hover:bg-emerald-100/80 border-emerald-200 text-emerald-900'
-                                        : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900'
-                                    }`}
-                                    title={`Klik untuk ${en.giNumber ? 'mengubah' : 'mengisi'} No. GI pada ${en.sjNumber}`}
-                                  >
-                                    <span className="font-semibold shrink-0">SJ #{en.idx}:</span>
-                                    <span className="font-mono font-bold truncate">
-                                      {en.giNumber ? `${en.giNumber} ✓` : '+ Input GI'}
-                                    </span>
-                                  </button>
-                                ))}
-                              </div>
-                            ) : isGiComplete ? (
+                          {/* 4. NOMOR GI & STATUS POSTING */}
+                          <td className="py-3 px-3 align-top bg-blue-50/15">
+                            <div className="space-y-1.5">
+                              {isGiComplete ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                  Terposting SAP
+                                </span>
+                              ) : isGiPartial ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                  <Clock className="w-3 h-3 text-amber-700" />
+                                  Sebagian ({giSummary.filledCount}/{giSummary.totalCount})
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                  <Clock className="w-3 h-3 text-slate-400" />
+                                  Belum Posting
+                                </span>
+                              )}
+
                               <div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditGi(wo)}
-                                  className="inline-flex items-center gap-1.5 font-mono font-black text-xs text-emerald-900 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300 shadow-2xs transition cursor-pointer"
-                                  title="Klik untuk mengubah Nomor Good Issue (GI)"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                  <span>{giSummary.entries[0]?.giNumber || wo.giNumber}</span>
-                                </button>
-                                {wo.giInputDate && (
-                                  <div className="text-[9px] text-slate-400 mt-1">
-                                    Input: {new Date(wo.giInputDate).toLocaleDateString('id-ID')}
+                                {giSummary.totalCount > 1 ? (
+                                  <div className="space-y-1">
+                                    {giSummary.entries.map((en) => (
+                                      <button
+                                        key={en.sjNumber}
+                                        type="button"
+                                        onClick={() => handleOpenEditGi(wo, en.sjNumber)}
+                                        className={`w-full text-left px-1.5 py-0.5 rounded border text-[9.5px] flex items-center justify-between gap-1 cursor-pointer ${
+                                          en.giNumber
+                                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                            : 'bg-amber-50 border-amber-300 text-amber-900'
+                                        }`}
+                                      >
+                                        <span className="font-semibold shrink-0">SJ#{en.idx}</span>
+                                        <span className="font-mono font-bold truncate">{en.giNumber || '+ GI'}</span>
+                                      </button>
+                                    ))}
                                   </div>
+                                ) : isGiComplete ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditGi(wo)}
+                                    className="font-mono font-bold text-[10.5px] text-emerald-800 hover:underline cursor-pointer truncate block max-w-full"
+                                    title="Klik untuk mengubah Nomor GI"
+                                  >
+                                    {giSummary.entries[0]?.giNumber || wo.giNumber}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditGi(wo)}
+                                    className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                                  >
+                                    + Input No. GI
+                                  </button>
                                 )}
                               </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditGi(wo)}
-                                className="inline-flex items-center gap-1.5 text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-200 transition cursor-pointer"
-                                title="Klik untuk mengisi Nomor Good Issue (GI)"
-                              >
-                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                                <span className="text-[10px] font-bold">Belum Ada No. GI</span>
-                              </button>
-                            )}
+                            </div>
                           </td>
 
-                          {/* 8. STATUS POSTING */}
-                          <td className="py-3 px-3 text-center align-middle">
-                            {isGiComplete ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-300 shadow-2xs whitespace-nowrap">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>Terposting SAP</span>
-                              </span>
-                            ) : isGiPartial ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs whitespace-nowrap">
-                                <Clock className="w-3 h-3 text-amber-700" />
-                                <span>Sebagian ({giSummary.filledCount}/{giSummary.totalCount} SJ)</span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
-                                <Clock className="w-3 h-3 text-slate-400" />
-                                <span>Belum Posting GI</span>
-                              </span>
-                            )}
-                          </td>
-
-                          {/* 9. KETERANGAN POSTING */}
-                          <td className="py-3 px-3 align-top text-slate-600">
-                            {wo.giCatatan ? (
-                              <div className="text-[10px] leading-snug line-clamp-2" title={wo.giCatatan}>
-                                {wo.giCatatan}
-                              </div>
-                            ) : (
-                              <span className="text-slate-300 italic text-[10px]">—</span>
-                            )}
-                            {wo.giInputBy && (
-                              <div className="text-[9px] text-slate-400 mt-0.5">
-                                Oleh: <span className="font-medium text-slate-600">{wo.giInputBy}</span>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* 10. AKSI */}
-                          <td className="py-3 px-3 text-center align-middle space-y-1.5">
+                          {/* 5. AKSI */}
+                          <td className="py-3 px-4 text-right align-middle space-y-1.5">
                             <button
                               type="button"
                               onClick={() => setDetailWo(wo)}
@@ -1092,7 +1127,6 @@ export const MutasiMaterialView: React.FC = () => {
                                   )}
                                 </button>
                               )}
-                              <SuperAdminDeleteWoButton wo={wo} size="sm" />
                             </div>
                           </td>
                         </tr>
@@ -1289,26 +1323,127 @@ export const MutasiMaterialView: React.FC = () => {
             </div>
           </div>
 
-          {/* Tabel Barang Masuk (Retur) */}
-          <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[980px]">
-                <thead className="bg-slate-100 border-b-2 border-slate-400 text-slate-800 uppercase text-[10.5px] font-bold tracking-wider">
-                  <tr className="divide-x-2 divide-slate-300">
-                    <th className="py-3 px-3.5 min-w-[155px]">NO. WO & SPK</th>
-                    <th className="py-3 px-3.5 min-w-[170px]">PELANGGAN & LOKASI</th>
-                    <th className="py-3 px-3.5 min-w-[145px]">VENDOR REKANAN</th>
-                    <th className="py-3 px-3.5 min-w-[165px] bg-indigo-50/60">SLIP RETUR (TUG-10)</th>
-                    <th className="py-3 px-3 text-center min-w-[135px]">MATERIAL RETUR</th>
-                    <th className="py-3 px-3 text-center min-w-[95px]">FOTO BUKTI</th>
-                    <th className="py-3 px-3.5 text-center min-w-[175px]">STATUS RETUR GUDANG</th>
-                    <th className="py-3 px-3 text-center min-w-[115px]">AKSI</th>
+          {/* Tabel Barang Masuk (Retur) — Mobile Cards (< md) + Desktop 5 Kolom (md+) */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            {/* MOBILE CARD VIEW: BARANG MASUK / RETUR (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredMasukRows.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  <PackagePlus className="w-8 h-8 mx-auto mb-2 opacity-30 text-indigo-500" />
+                  Tidak ada data retur material yang sesuai filter.
+                </div>
+              ) : (
+                paginatedMasukRows.map((wo) => {
+                  const mats = wo.materials || [];
+                  const returnedMats = mats.filter((m) => (m.qtyReturned || 0) > 0);
+                  const totalQtyReturned = returnedMats.reduce((sum, m) => sum + (Number(m.qtyReturned) || 0), 0);
+                  const isMenungguPengawas = wo.returStatus === 'MENUNGGU_VERIFIKASI_PENGAWAS';
+                  const isMenunggu = wo.returStatus === 'MENUNGGU_VERIFIKASI_GUDANG';
+                  const isDisetujui = wo.returStatus === 'RETUR_DISETUJUI';
+                  const isDitolak = wo.returStatus === 'RETUR_DITOLAK';
+
+                  return (
+                    <div key={wo.id} className={`p-3.5 space-y-2.5 ${isMenunggu ? 'bg-amber-50/20' : ''}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-indigo-700 text-xs">{wo.id}</div>
+                          <div className="font-bold text-slate-900 text-xs mt-0.5 leading-snug">{wo.customerName}</div>
+                          <div className="text-[10.5px] font-semibold text-slate-600 mt-0.5 truncate">{wo.vendor || '—'}</div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${
+                          isDisetujui
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : isMenunggu
+                            ? 'bg-amber-50 text-amber-800 border-amber-300'
+                            : isMenungguPengawas
+                            ? 'bg-purple-50 text-purple-800 border-purple-200'
+                            : isDitolak
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}>
+                          {isDisetujui ? 'Disetujui' : isMenunggu ? 'Perlu Verifikasi' : isMenungguPengawas ? 'Tunggu Pengawas' : isDitolak ? 'Ditolak' : 'Nihil'}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                        {wo.slipReturNumber && (
+                          <span className="font-mono font-bold text-indigo-900 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200">
+                            TUG-10: {wo.slipReturNumber}
+                          </span>
+                        )}
+                        {wo.returGiNumber && (
+                          <span className="font-mono font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                            GI: {wo.returGiNumber}
+                          </span>
+                        )}
+                        {returnedMats.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setReturMaterialDetailWo(wo)}
+                            className="font-bold text-indigo-700 bg-white px-1.5 py-0.5 rounded border border-indigo-200 cursor-pointer"
+                          >
+                            {returnedMats.length} Item (+{totalQtyReturned})
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReturModal(wo)}
+                          className={`flex-1 py-2 px-3 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                            isMenunggu && canVerifyRetur
+                              ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                              : isDisetujui && canVerifyRetur && !wo.returGiNumber
+                              ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                              : isDisetujui && wo.returGiNumber
+                              ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                              : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                          }`}
+                        >
+                          <span>
+                            {isMenunggu && canVerifyRetur
+                              ? 'Verifikasi & Input GI'
+                              : isDisetujui && canVerifyRetur && !wo.returGiNumber
+                              ? '+ Input GI Retur'
+                              : isDisetujui && wo.returGiNumber
+                              ? lockedWoIds.has(wo.id) && currentRole !== 'Super Admin' ? 'Detail (Final)' : 'GI Retur • Edit'
+                              : 'Lihat Detail'}
+                          </span>
+                        </button>
+                        {(wo.slipReturNumber || isDisetujui || isMenunggu) && (
+                          <button
+                            type="button"
+                            onClick={() => setPrintTug10Wo(wo)}
+                            className="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 inline-flex items-center justify-center cursor-pointer shrink-0"
+                            title="Cetak Berita Acara Retur (TUG-10)"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* DESKTOP TABLE VIEW (md+) */}
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10.5px] font-bold tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4 w-[25%]">Work Order &amp; Pelanggan</th>
+                    <th className="py-3 px-3 w-[23%] bg-indigo-50/40 text-indigo-900">Vendor &amp; Slip TUG-10</th>
+                    <th className="py-3 px-3 w-[17%] text-center">Material &amp; Bukti</th>
+                    <th className="py-3 px-3 w-[20%] text-center">Status Retur</th>
+                    <th className="py-3 px-4 w-[15%] text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y-2 divide-slate-300">
+                <tbody className="divide-y divide-slate-100">
                   {filteredMasukRows.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-12 text-center text-slate-400">
+                      <td colSpan={5} className="py-12 text-center text-slate-400">
                         <PackagePlus className="w-10 h-10 mx-auto mb-2 opacity-30 text-indigo-500" />
                         <div className="font-semibold text-slate-600">Tidak ada data retur material</div>
                         <div className="text-[11px] text-slate-400 mt-1">Vendor belum mengajukan retur sisa material atau filter tidak cocok.</div>
@@ -1337,132 +1472,79 @@ export const MutasiMaterialView: React.FC = () => {
                       return (
                         <tr
                           key={wo.id}
-                          className={`hover:bg-blue-50/25 transition-colors divide-x-2 divide-slate-300 ${
+                          className={`hover:bg-slate-50/70 transition-colors ${
                             isMenunggu ? 'bg-amber-50/20' : ''
                           }`}
                         >
-                          {/* 1. NO. WO & SPK */}
-                          <td className="py-3.5 px-3.5 align-middle">
-                            <div className="font-mono font-bold text-indigo-700 text-xs">
-                              {wo.id}
+                          {/* 1. WO & PELANGGAN */}
+                          <td className="py-3 px-4 align-middle">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono font-bold text-indigo-700 text-xs">{wo.id}</span>
+                              <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold border ${catBadgeCls}`}>
+                                {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
+                              </span>
                             </div>
-                            {wo.spkNumber && (
-                              <div className="font-mono text-[10px] text-slate-500 mt-1 truncate max-w-[180px]" title={wo.spkNumber}>
-                                SPK: <span className="text-slate-700 font-semibold">{wo.spkNumber}</span>
-                              </div>
-                            )}
-                            <span className={`inline-block text-[9.5px] px-1.5 py-0.5 rounded font-bold mt-1.5 border ${catBadgeCls}`}>
-                              {wo.category || 'WO Konstruksi'}
-                            </span>
-                          </td>
-
-                          {/* 2. PELANGGAN & LOKASI */}
-                          <td className="py-3.5 px-3.5 align-middle">
-                            <div className="font-bold text-slate-900 leading-snug text-xs">
+                            <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
                               {wo.customerName}
                             </div>
                             {wo.location && (
-                              <div className="text-[10.5px] text-slate-500 mt-1 line-clamp-2 leading-relaxed" title={wo.location}>
-                                📍 {wo.location}
+                              <div className="text-[10px] text-slate-400 mt-0.5 truncate" title={wo.location}>
+                                {wo.location}
                               </div>
                             )}
                           </td>
 
-                          {/* 3. VENDOR REKANAN */}
-                          <td className="py-3.5 px-3.5 align-middle">
-                            <div className="text-xs font-bold text-slate-800 flex items-start gap-1.5 leading-snug">
-                              <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
-                              <span>{wo.vendor || '—'}</span>
+                          {/* 2. VENDOR & SLIP TUG-10 */}
+                          <td className="py-3 px-3 align-middle bg-indigo-50/15">
+                            <div className="text-xs font-bold text-slate-800 flex items-center gap-1 truncate" title={wo.vendor}>
+                              <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                              <span className="truncate">{wo.vendor || '—'}</span>
                             </div>
-                            {wo.narahubung && (
-                              <div className="text-[10px] text-slate-500 mt-1">
-                                PIC: <span className="text-slate-700 font-medium">{wo.narahubung}</span>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* 4. SLIP RETUR (TUG-10) */}
-                          <td className="py-3.5 px-3.5 align-middle bg-indigo-50/20">
-                            {wo.slipReturNumber ? (
-                              <div className="space-y-1.5">
-                                <span
-                                  className="font-mono text-[11px] font-bold text-indigo-900 bg-white px-2 py-1 rounded-lg border border-indigo-200 block truncate shadow-2xs"
-                                  title={wo.slipReturNumber}
-                                >
-                                  {wo.slipReturNumber}
-                                </span>
-                                {wo.slipReturDate && (
-                                  <div className="text-[10px] text-slate-500 flex items-center gap-1 font-medium">
-                                    <Calendar className="w-3 h-3 text-indigo-500 shrink-0" />
-                                    <span>{wo.slipReturDate}</span>
-                                  </div>
-                                )}
-                                {wo.returGiNumber ? (
-                                  <div
-                                    className="font-mono text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded inline-block"
-                                    title={`Nomor Good Issue (GI) Retur: ${wo.returGiNumber}`}
-                                  >
-                                    GI: {wo.returGiNumber}
-                                  </div>
-                                ) : isDisetujui ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenReturModal(wo)}
-                                    className="text-[9.5px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2 py-0.5 rounded inline-block cursor-pointer transition"
-                                  >
-                                    + Input No. GI Retur
-                                  </button>
-                                ) : null}
-                              </div>
-                            ) : (
-                              <span className="text-amber-700 text-[10px] bg-amber-50 px-2 py-1 rounded-lg border border-amber-200 font-semibold inline-block">
-                                Belum Ada Slip TUG-10
-                              </span>
-                            )}
-                          </td>
-
-                          {/* 5. MATERIAL MASUK (RETUR) — Ikon Interaktif */}
-                          <td className="py-3.5 px-3 text-center align-middle">
-                            {returnedMats.length === 0 ? (
-                              <span className="text-slate-400 italic text-[10.5px]">Nihil retur</span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setReturMaterialDetailWo(wo)}
-                                title={`Klik untuk melihat rincian ${returnedMats.length} material yang diretur`}
-                                className="group inline-flex flex-col items-center justify-center px-3 py-2 rounded-xl border border-indigo-200 hover:border-indigo-400 bg-indigo-50/60 hover:bg-indigo-100/70 transition cursor-pointer shadow-2xs min-w-[112px]"
-                              >
-                                <div className="flex items-center gap-1.5 text-indigo-700">
-                                  <Boxes className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform" />
-                                  <span className="text-xs font-extrabold">{returnedMats.length} Item</span>
+                            <div className="mt-1 space-y-1">
+                              {wo.slipReturNumber ? (
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono text-[10.5px] font-bold text-indigo-900 bg-white px-1.5 py-0.5 rounded border border-indigo-200 truncate">
+                                    {wo.slipReturNumber}
+                                  </span>
+                                  {wo.returGiNumber && (
+                                    <span className="font-mono text-[9.5px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                      GI: {wo.returGiNumber}
+                                    </span>
+                                  )}
                                 </div>
-                                <span className="text-[10px] font-mono font-semibold text-slate-600 mt-0.5">
-                                  Total +{totalQtyReturned} vol
-                                </span>
-                                <span className="text-[9.5px] font-bold text-indigo-600 group-hover:underline mt-0.5">
-                                  Lihat Detail ›
-                                </span>
-                              </button>
-                            )}
+                              ) : (
+                                <span className="text-amber-700 text-[10px] font-semibold">Belum Ada Slip TUG-10</span>
+                              )}
+                            </div>
                           </td>
 
-                          {/* 6. FOTO BUKTI */}
-                          <td className="py-3.5 px-3 text-center align-middle">
-                            {photos.length > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => setViewPhoto({ url: photos[0], title: `Foto Retur WO ${wo.id} (${wo.slipReturNumber || 'TUG-10'})` })}
-                                className="group inline-flex flex-col items-center justify-center px-3 py-2 rounded-xl border border-slate-200 hover:border-indigo-400 bg-slate-50 hover:bg-indigo-50/50 transition cursor-pointer shadow-2xs"
-                                title="Klik untuk lihat bukti foto"
-                              >
-                                <Camera className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform" />
-                                <span className="text-[10px] font-bold text-indigo-700 mt-1">
-                                  {photos.length} Foto
-                                </span>
-                              </button>
-                            ) : (
-                              <span className="text-slate-300 italic text-[10px]">Tidak ada</span>
-                            )}
+                          {/* 3. MATERIAL RETUR & FOTO */}
+                          <td className="py-3 px-3 text-center align-middle">
+                            <div className="flex flex-col items-center gap-1">
+                              {returnedMats.length === 0 ? (
+                                <span className="text-slate-400 italic text-[10.5px]">Nihil retur</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setReturMaterialDetailWo(wo)}
+                                  className="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-[10.5px] font-bold cursor-pointer inline-flex items-center gap-1 transition"
+                                  title={`Lihat rincian ${returnedMats.length} material retur`}
+                                >
+                                  <Boxes className="w-3.5 h-3.5" />
+                                  <span>{returnedMats.length} Item (+{totalQtyReturned})</span>
+                                </button>
+                              )}
+                              {photos.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setViewPhoto({ url: photos[0], title: `Foto Retur WO ${wo.id} (${wo.slipReturNumber || 'TUG-10'})` })}
+                                  className="text-[10px] font-semibold text-indigo-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Camera className="w-3 h-3" />
+                                  <span>{photos.length} Foto Bukti</span>
+                                </button>
+                              )}
+                            </div>
                           </td>
 
                           {/* 7. STATUS RETUR GUDANG & KETERANGAN */}
@@ -1569,7 +1651,6 @@ export const MutasiMaterialView: React.FC = () => {
                                   <Printer className="w-3.5 h-3.5" />
                                 </button>
                               )}
-                              <SuperAdminDeleteWoButton wo={wo} size="sm" />
                             </div>
                           </td>
                         </tr>
@@ -2203,7 +2284,7 @@ export const MutasiMaterialView: React.FC = () => {
               {/* Body */}
               <div className="p-5 overflow-y-auto space-y-4 text-xs">
                 {/* 3 Kartu Ringkasan */}
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
                     <div className="text-[10px] font-bold uppercase text-indigo-700">No. Slip TUG-10</div>
                     <div className="font-mono font-bold text-indigo-950 text-xs mt-1 truncate" title={returMaterialDetailWo.slipReturNumber || '-'}>

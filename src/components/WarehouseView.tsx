@@ -9,16 +9,19 @@ import {
   CheckCircle2,
   RefreshCw,
   Search,
-  Edit3,
   Plus,
-  Trash2,
   X,
   Save,
   Package
 } from 'lucide-react';
 import { Pagination } from '@/components/Pagination';
+import { EditActionButton, DeleteActionButton } from '@/components/ActionIconButtons';
 
-export const WarehouseView: React.FC = () => {
+interface WarehouseViewProps {
+  embedded?: boolean;
+}
+
+export const WarehouseView: React.FC<WarehouseViewProps> = ({ embedded = false }) => {
   const { stocks, updateStock, addStock, deleteStock, showToast, currentRole } = usePromotorStore();
   const canEditStock = currentRole === 'Super Admin' || currentRole === 'Admin Gudang';
   const [searchTerm, setSearchTerm] = useState('');
@@ -155,44 +158,68 @@ export const WarehouseView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-slate-900">Stok Gudang & Master Material PLN</h2>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-              UP3 Banten Selatan
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Kelola Nomor Material resmi (SAP/KHS 2026), pantau ketersediaan fisik gudang, alokasi per WO, dan status persediaan.
+      {/* Header / Action Bar */}
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-slate-500">
+            Saldo stok fisik (acuan reservasi WO), saldo SAP, MRWI, alokasi WO aktif, dan sisa bebas gudang.
           </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          {canEditStock && (
+          <div className="flex items-center gap-2">
+            {canEditStock && (
+              <button
+                onClick={handleOpenCreate}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+              >
+                <Plus className="w-3.5 h-3.5" /> Tambah Material
+              </button>
+            )}
             <button
-              onClick={handleOpenCreate}
-              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+              onClick={() => showToast('Snapshot stok gudang disinkronisasi dengan master KHS & SAP')}
+              className="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs cursor-pointer transition"
             >
-              <Plus className="w-3.5 h-3.5" /> Tambah Material
+              <RefreshCw className="w-3.5 h-3.5" /> Sinkronisasi Stok
             </button>
-          )}
-          <button
-            onClick={() => showToast('Snapshot stok gudang disinkronisasi dengan master KHS & SAP')}
-            className="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs cursor-pointer transition"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Sinkronisasi Stok
-          </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900">Stok Gudang & Master Material PLN</h2>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                UP3 Banten Selatan
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Kelola Nomor Material resmi (SAP/KHS 2026), pantau ketersediaan fisik gudang, alokasi per WO, dan status persediaan.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {canEditStock && (
+              <button
+                onClick={handleOpenCreate}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+              >
+                <Plus className="w-3.5 h-3.5" /> Tambah Material
+              </button>
+            )}
+            <button
+              onClick={() => showToast('Snapshot stok gudang disinkronisasi dengan master KHS & SAP')}
+              className="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs cursor-pointer transition"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Sinkronisasi Stok
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Master Data: Stok Fisik & Saldo SAP */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Search & Filter Toolbar */}
-        <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+        <div className="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 bg-slate-50/50">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1">
-            <div className="relative flex-1 max-w-sm">
+            <div className="relative w-full sm:flex-1 sm:max-w-sm">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
@@ -206,37 +233,39 @@ export const WarehouseView: React.FC = () => {
               />
             </div>
 
-            <select
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setStockPage(1);
-              }}
-              className="py-2 px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
-            >
-              <option value="ALL">Semua Kategori ({categories.length})</option>
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+              <select
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setStockPage(1);
+                }}
+                className="w-full sm:w-auto py-2 px-2.5 sm:px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium min-w-0"
+              >
+                <option value="ALL">Semua Kategori ({categories.length})</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setStockPage(1);
-              }}
-              className="py-2 px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer"
-            >
-              <option value="ALL">Semua Status ({statuses.length})</option>
-              {statuses.map((st) => (
-                <option key={st} value={st}>
-                  {st} ({stocks.filter((s) => s.status === st).length})
-                </option>
-              ))}
-            </select>
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setStockPage(1);
+                }}
+                className="w-full sm:w-auto py-2 px-2.5 sm:px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer min-w-0"
+              >
+                <option value="ALL">Semua Status ({statuses.length})</option>
+                {statuses.map((st) => (
+                  <option key={st} value={st}>
+                    {st} ({stocks.filter((s) => s.status === st).length})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="text-xs text-slate-500 font-medium">
@@ -244,116 +273,132 @@ export const WarehouseView: React.FC = () => {
           </div>
         </div>
 
-        {/* Tabel Material Gudang */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[11px] tracking-wider">
-              <tr className="divide-x divide-blue-200">
-                <th className="py-3.5 px-3 w-12 text-center">NO</th>
-                <th className="py-3.5 px-4 w-32 font-mono text-center">NO MATERIAL</th>
-                <th className="py-3.5 px-4 min-w-[260px]">NAMA MATERIAL</th>
-                <th className="py-3.5 px-3 w-24 text-center">KATEGORI</th>
-                <th className="py-3.5 px-4 text-right min-w-[130px]">
-                  <div className="flex flex-col items-end">
-                    <span>STOK FISIK</span>
-                    <span className="text-[9px] font-bold text-blue-900 normal-case bg-blue-200/90 px-1 rounded mt-0.5">
-                      ✓ Acuan Reservasi WO
-                    </span>
+        {/* MOBILE CARD VIEW (< md) */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredStocks.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400">
+              Tidak ada data material yang sesuai filter pencarian.
+            </div>
+          ) : (
+            paginatedStocks.map((s) => (
+              <div key={s.code} className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 text-xs leading-snug">{s.name}</div>
+                    <div className="flex items-center gap-1.5 mt-1 text-[10px]">
+                      <span className="font-mono font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">{s.code}</span>
+                      <span className="px-1.5 py-0.5 rounded font-semibold bg-blue-50 text-blue-700 border border-blue-200">{s.category}</span>
+                    </div>
                   </div>
-                </th>
-                <th className="py-3.5 px-3 text-right w-24">
-                  <div className="flex flex-col items-end">
-                    <span>STOK SAP</span>
-                    <span className="text-[8.5px] font-normal text-slate-600 normal-case">(ERP PLN)</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                    s.status === 'Aman'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : s.status === 'Menipis'
+                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                  }`}>
+                    {s.status}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 text-center text-[10px] bg-slate-50 p-2 rounded-lg border border-slate-100 font-mono">
+                  <div>
+                    <span className="text-slate-400 font-sans block">Fisik</span>
+                    <b className="text-blue-900">{s.qtyFisik.toLocaleString('id-ID')}</b>
                   </div>
-                </th>
-                <th className="py-3.5 px-3 text-right w-24">
-                  <div className="flex flex-col items-end">
-                    <span>STOK MRWI</span>
-                    <span className="text-[8.5px] font-normal text-slate-600 normal-case">(Retur/Rekon)</span>
+                  <div>
+                    <span className="text-slate-400 font-sans block">Alokasi</span>
+                    <b className="text-amber-700">{s.qtyAlokasi.toLocaleString('id-ID')}</b>
                   </div>
-                </th>
-                <th className="py-3.5 px-3 text-right w-24">
-                  <div className="flex flex-col items-end">
-                    <span>TERALOKASI</span>
-                    <span className="text-[8.5px] font-normal text-slate-600 normal-case">(WO Aktif)</span>
+                  <div>
+                    <span className="text-slate-400 font-sans block">Sisa ({s.unit})</span>
+                    <b className="text-emerald-700">{s.qtySisa.toLocaleString('id-ID')}</b>
                   </div>
-                </th>
-                <th className="py-3.5 px-3 text-right w-24">
-                  <div className="flex flex-col items-end">
-                    <span>SISA BEBAS</span>
-                    <span className="text-[8.5px] font-normal text-slate-600 normal-case">(Fisik - Alokasi)</span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div className="text-[10px] font-mono text-slate-500">
+                    SAP: <b className="text-slate-700">{(s.qtySap || 0).toLocaleString('id-ID')}</b> · MRWI: <b className="text-slate-700">{(s.qtyMrwi || 0).toLocaleString('id-ID')}</b>
                   </div>
-                </th>
-                <th className="py-3.5 px-3 text-center w-20">STATUS</th>
-                <th className="py-3.5 px-4 text-center min-w-[110px]">AKSI</th>
+                  {canEditStock && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <EditActionButton size="sm" onClick={() => handleOpenEdit(s)} title="Edit Material Gudang" />
+                      <DeleteActionButton size="sm" onClick={() => handleDelete(s)} title="Hapus Material" />
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* DESKTOP TABLE VIEW (md+) */}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
+              <tr>
+                <th className="py-3 px-4 w-[35%]">Material &amp; Kategori</th>
+                <th className="py-3 px-3 w-[22%] text-right">Stok Fisik &amp; Sisa</th>
+                <th className="py-3 px-3 w-[17%] text-right">SAP &amp; MRWI</th>
+                <th className="py-3 px-3 w-[12%] text-center">Status</th>
+                <th className="py-3 px-4 w-[14%] text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-100">
               {filteredStocks.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <Package className="w-8 h-8 mx-auto text-slate-300 mb-2" />
                     Tidak ada data material yang sesuai filter pencarian.
                   </td>
                 </tr>
               ) : (
-                paginatedStocks.map((s, idx) => (
-                  <tr key={s.code} className="hover:bg-slate-50/80 transition-colors divide-x divide-slate-200">
-                    <td className="py-3 px-3 text-center text-slate-600 font-mono font-medium">
-                      {(stockPage - 1) * stockPageSize + idx + 1}
-                    </td>
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900 text-[11px]">
-                      {s.code}
-                    </td>
-                    <td className="py-3 px-4 font-semibold text-slate-900">
-                      {s.name}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                        {s.category}
-                      </span>
-                    </td>
-
-                    {/* STOK FISIK (Acuan Reservasi WO) */}
-                    <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
-                      <div>
-                        <span className="text-sm text-blue-900 font-black">{s.qtyFisik.toLocaleString('id-ID')}</span>{' '}
-                        <span className="text-[10px] text-slate-500 font-normal">{s.unit}</span>
+                paginatedStocks.map((s) => (
+                  <tr key={s.code} className="hover:bg-slate-50/80 transition-colors">
+                    {/* 1. Material, Kode & Kategori */}
+                    <td className="py-3 px-4 align-middle">
+                      <div className="font-bold text-slate-900 leading-snug truncate" title={s.name}>
+                        {s.name}
                       </div>
-                      <span className="inline-block text-[8.5px] text-blue-700 font-bold bg-blue-100/80 px-1 py-0.2 rounded mt-0.5 border border-blue-200">
-                        Dipakai WO
-                      </span>
+                      <div className="flex items-center gap-1.5 mt-1 text-[10.5px]">
+                        <span className="font-mono font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                          {s.code}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                          {s.category}
+                        </span>
+                        <span className="text-slate-400">· {s.unit}</span>
+                      </div>
                     </td>
 
-                    {/* STOK SAP */}
-                    <td className="py-3 px-3 text-right font-mono font-semibold text-slate-800">
-                      {(s.qtySap !== undefined ? s.qtySap : s.qtyFisik).toLocaleString('id-ID')}{' '}
-                      <span className="text-[10px] text-slate-500 font-normal">{s.unit}</span>
+                    {/* 2. Stok Fisik, Alokasi & Sisa Bebas */}
+                    <td className="py-3 px-3 text-right align-middle font-mono">
+                      <div className="text-sm text-blue-900 font-black">
+                        {s.qtyFisik.toLocaleString('id-ID')}{' '}
+                        <span className="text-[10px] text-slate-400 font-sans font-normal">{s.unit}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        Alokasi <b className="text-amber-700">{s.qtyAlokasi.toLocaleString('id-ID')}</b> · Sisa{' '}
+                        <b className="text-emerald-700">{s.qtySisa.toLocaleString('id-ID')}</b>
+                      </div>
                     </td>
 
-                    {/* STOK MRWI */}
-                    <td className="py-3 px-3 text-right font-mono font-semibold text-purple-700">
-                      {(s.qtyMrwi || 0).toLocaleString('id-ID')}{' '}
-                      <span className="text-[10px] text-slate-500 font-normal">{s.unit}</span>
+                    {/* 3. SAP & MRWI */}
+                    <td className="py-3 px-3 text-right align-middle font-mono text-[11px]">
+                      <div className="text-slate-700 font-semibold">
+                        <span className="text-[10px] font-sans text-slate-400 font-normal">SAP: </span>
+                        {(s.qtySap !== undefined ? s.qtySap : s.qtyFisik).toLocaleString('id-ID')}
+                      </div>
+                      <div className="text-purple-700 font-semibold mt-0.5">
+                        <span className="text-[10px] font-sans text-slate-400 font-normal">MRWI: </span>
+                        {(s.qtyMrwi || 0).toLocaleString('id-ID')}
+                      </div>
                     </td>
 
-                    {/* TERALOKASI */}
-                    <td className="py-3 px-3 text-right font-mono text-amber-700 font-semibold">
-                      {s.qtyAlokasi.toLocaleString('id-ID')}{' '}
-                      <span className="text-[10px] text-slate-500 font-normal">{s.unit}</span>
-                    </td>
-
-                    {/* SISA BEBAS */}
-                    <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700">
-                      {s.qtySisa.toLocaleString('id-ID')}{' '}
-                      <span className="text-[10px] text-slate-500 font-normal">{s.unit}</span>
-                    </td>
-
-                    {/* STATUS */}
-                    <td className="py-3 px-3 text-center">
+                    {/* 4. Status */}
+                    <td className="py-3 px-3 text-center align-middle">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           s.status === 'Aman'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : s.status === 'Menipis'
@@ -365,25 +410,12 @@ export const WarehouseView: React.FC = () => {
                       </span>
                     </td>
 
-                    {/* AKSI */}
-                    <td className="p-3 px-3 text-center">
+                    {/* 5. Aksi */}
+                    <td className="py-3 px-4 text-right align-middle">
                       {canEditStock ? (
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => handleOpenEdit(s)}
-                            title="Edit Material Gudang"
-                            className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer shadow-2xs"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-700" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            onClick={() => handleDelete(s)}
-                            title="Hapus Material"
-                            className="p-1.5 hover:bg-rose-100 text-rose-600 rounded-lg transition cursor-pointer border border-transparent hover:border-rose-200"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <EditActionButton size="sm" onClick={() => handleOpenEdit(s)} title="Edit Material Gudang" />
+                          <DeleteActionButton size="sm" onClick={() => handleDelete(s)} title="Hapus Material" />
                         </div>
                       ) : (
                         <span className="text-[10px] text-slate-400 italic">Read-only</span>

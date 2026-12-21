@@ -30,6 +30,7 @@ import { isTiangRabRow } from '@/data/surveyRabCalculator';
 import {
   computeAutoMaterialRealizationFromJasa,
   getTug10JasaGateStatus,
+  isWoSelesaiOpsiA,
 } from '@/lib/jasaToMaterialMapper';
 import { checkWoSweepingEligibility, deriveSweepingGroupsFromWos } from '@/lib/sweepingMapper';
 import {
@@ -433,10 +434,11 @@ interface PromotorState {
   forceDeleteWorkOrder: (id: string) => void;
   cleanupDuplicateSuratJalan: (woId?: string) => void;
 
-  // Master Vendors & Kontrak
-  // Vendor tidak punya layar CRUD tersendiri: identitasnya diturunkan dari
-  // Master Kontrak / WO / Kontrak Material lewat deriveVendorOptions().
+  // Master Vendors (Rekanan Jasa) & Kontrak SPK
   vendors: VendorRecord[];
+  addVendor: (vendor: Omit<VendorRecord, 'id'>) => VendorRecord;
+  updateVendor: (id: string, updates: Partial<VendorRecord>) => void;
+  deleteVendor: (id: string) => void;
 
   contracts: ContractRecord[];
   addContract: (contract: Omit<ContractRecord, 'id' | 'usedPagu' | 'createdAt'>) => void;
@@ -3367,9 +3369,23 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
         };
       });
 
+      const syncDaftungs = (daftungsList: DaftungRecord[], wosList: WorkOrderRecord[]): DaftungRecord[] =>
+        daftungsList.map((d) => {
+          const relApproved = wosList.filter(
+            (w) =>
+              w.approvalStatus === 'APPROVED' &&
+              (w.daftungId === d.id || (!!d.surveyId && (w.daftungId === d.surveyId || w.surveyId === d.surveyId)))
+          );
+          if (relApproved.length > 0 && relApproved.every((w) => isWoSelesaiOpsiA(w))) {
+            return { ...d, status: 'Selesai' as const };
+          }
+          return d;
+        });
+
       return {
         stocks: updatedStocks,
         workOrders: updatedWorkOrders,
+        daftungs: syncDaftungs(state.daftungs, updatedWorkOrders),
       };
     });
     get().addAudit(
@@ -3497,9 +3513,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
         finalHasRetur = hasRetur;
 
-        // PENTING: Jangan menimpa sjVerificationStatus (milik TUG-9 Surat Jalan)!
-        // Teruskan pengajuan retur yang telah disahkan Pengawas ke Admin Gudang (MENUNGGU_VERIFIKASI_GUDANG).
-        return {
+        const nextBase = {
           ...w,
           pengawasRealizationVerified: true,
           pengawasRealizationVerifiedAt: nowStr,
@@ -3512,9 +3526,25 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           slipReturPhotos: hasRetur ? w.slipReturPhotos : [],
           materials: updatedMats,
         };
+        if (!hasRetur && isWoSelesaiOpsiA(nextBase)) {
+          return { ...nextBase, ...applyWoStatus(nextBase, 'Selesai') };
+        }
+        return nextBase;
       });
 
-      return { workOrders: updatedWos };
+      const updatedDaftungs = state.daftungs.map((d) => {
+        const relApproved = updatedWos.filter(
+          (w) =>
+            w.approvalStatus === 'APPROVED' &&
+            (w.daftungId === d.id || (!!d.surveyId && (w.daftungId === d.surveyId || w.surveyId === d.surveyId)))
+        );
+        if (relApproved.length > 0 && relApproved.every((w) => isWoSelesaiOpsiA(w))) {
+          return { ...d, status: 'Selesai' as const };
+        }
+        return d;
+      });
+
+      return { workOrders: updatedWos, daftungs: updatedDaftungs };
     });
     get().addAudit(`Pengawas ${verifierName} mengesahkan realisasi material & retur WO ${woId}`, woId, 'Menu Pengawas');
     get().showToast(
@@ -4187,8 +4217,87 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
     get().showToast('✓ Seluruh harga & penyesuaian KHS berhasil di-reset ke standar awal 2026');
   },
 
-  // Master Vendors & Kontrak Implementation
+  // Master Vendors (Rekanan Jasa) & Kontrak Implementation
   vendors: SEED_VENDORS,
+
+  addVendor: (vendor) => {
+    const newId = `v-${Date.now().toString().slice(-5)}`;
+    const created: VendorRecord = {
+      ...vendor,
+      id: newId,
+      name: vendor.name.trim(),
+    };
+    set((state) => ({
+      vendors: [created, ...state.vendors],
+    }));
+    get().addAudit(`Tambah Master Vendor Jasa: ${created.name}`, newId, 'Master Vendor');
+    get().showToast(`✓ Vendor ${created.name} berhasil ditambahkan`);
+    return created;
+  },
+
+  updateVendor: (id, updates) => {
+    const existing = get().vendors.find((v) => v.id === id);
+    const oldName = existing?.name?.trim() || '';
+    const nextName = updates.name !== undefined ? updates.name.trim() : oldName;
+    const renamed = Boolean(oldName && nextName && oldName !== nextName);
+
+    set((state) => ({
+      vendors: state.vendors.map((v) =>
+        v.id === id ? { ...v, ...updates, name: nextName || v.name } : v
+      ),
+      // Sinkronisasi nama vendor secara otomatis agar tidak ada data yatim/inkonsisten
+      ...(renamed
+        ? {
+            contracts: state.contracts.map((c) =>
+              c.vendorId === id || c.vendorName.trim().toLowerCase() === oldName.toLowerCase()
+                ? { ...c, vendorId: id, vendorName: nextName }
+                : c
+            ),
+            workOrders: state.workOrders.map((w) =>
+              (w.vendor || '').trim().toLowerCase() === oldName.toLowerCase()
+                ? { ...w, vendor: nextName }
+                : w
+            ),
+            reservationTransactions: state.reservationTransactions.map((tx) =>
+              (tx.vendorName || '').trim().toLowerCase() === oldName.toLowerCase()
+                ? { ...tx, vendorName: nextName }
+                : tx
+            ),
+            vendorPickupTransactions: state.vendorPickupTransactions.map((tx) =>
+              (tx.vendorName || '').trim().toLowerCase() === oldName.toLowerCase()
+                ? { ...tx, vendorName: nextName }
+                : tx
+            ),
+            sweepings: state.sweepings.map((swp) =>
+              (swp.pelaksana || '').trim().toLowerCase() === oldName.toLowerCase()
+                ? { ...swp, pelaksana: nextName }
+                : swp
+            ),
+          }
+        : {}),
+    }));
+    get().addAudit(
+      renamed
+        ? `Perbarui Master Vendor Jasa: ${oldName} → ${nextName} (tersinkron ke kontrak & WO)`
+        : `Perbarui Master Vendor Jasa: ${nextName || id}`,
+      id,
+      'Master Vendor'
+    );
+    get().showToast(
+      renamed
+        ? `✓ Vendor diperbarui menjadi ${nextName} & disinkronkan ke kontrak/WO terkait`
+        : `✓ Data vendor ${nextName} berhasil diperbarui`
+    );
+  },
+
+  deleteVendor: (id) => {
+    const target = get().vendors.find((v) => v.id === id);
+    set((state) => ({
+      vendors: state.vendors.filter((v) => v.id !== id),
+    }));
+    get().addAudit(`Hapus Master Vendor Jasa: ${target?.name || id}`, id, 'Master Vendor');
+    get().showToast(`✓ Vendor ${target?.name || ''} berhasil dihapus`);
+  },
 
   contracts: SEED_CONTRACTS,
 
