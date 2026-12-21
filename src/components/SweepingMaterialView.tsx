@@ -747,16 +747,16 @@ export const SweepingMaterialView: React.FC = () => {
           {/* Tabel Daftar WO — 6 Kolom Ringkas, Akurat & Mudah Dimengerti */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[960px]">
-                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10.5px] font-bold tracking-wider">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
                   <tr className="divide-x divide-slate-200">
-                    {canCreateSweeping && <th className="py-3 px-2.5 text-center w-10">PILIH</th>}
-                    <th className="py-3 px-3.5 min-w-[175px]">WO &amp; NOMOR SPK</th>
-                    <th className="py-3 px-3.5 min-w-[200px]">PELANGGAN &amp; VENDOR</th>
-                    <th className="py-3 px-3 text-center min-w-[165px]">PENGAMBILAN (TUG-9)</th>
-                    <th className="py-3 px-3 text-center min-w-[165px]">PENYELESAIAN (TUG-10)</th>
-                    <th className="py-3 px-3 text-center min-w-[155px]">STATUS SWEEPING</th>
-                    <th className="py-3 px-3.5 text-center min-w-[175px]">AKSI</th>
+                    {canCreateSweeping && <th className="py-2.5 px-2 text-center w-10">PILIH</th>}
+                    <th className="py-2.5 px-2.5">WO &amp; NOMOR SPK</th>
+                    <th className="py-2.5 px-2.5">PELANGGAN &amp; VENDOR</th>
+                    <th className="py-2.5 px-2 text-center">PENGAMBILAN (TUG-9)</th>
+                    <th className="py-2.5 px-2 text-center">PENYELESAIAN (TUG-10)</th>
+                    <th className="py-2.5 px-2 text-center">STATUS SWEEPING</th>
+                    <th className="py-2.5 px-2.5 text-center">AKSI</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1144,15 +1144,15 @@ export const SweepingMaterialView: React.FC = () => {
           {/* Tabel Dokumen Sweeping — 6 Kolom Jelas + Tombol Berlabel Teks */}
           <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[960px]">
-                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10.5px] font-bold tracking-wider">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
                   <tr className="divide-x divide-slate-200">
-                    <th className="py-3 px-3.5 min-w-[155px]">NO. SWEEPING &amp; TGL</th>
-                    <th className="py-3 px-3.5 min-w-[220px]">PEKERJAAN &amp; NO. SPK</th>
-                    <th className="py-3 px-3.5 min-w-[195px]">VENDOR &amp; CAKUPAN WO</th>
-                    <th className="py-3 px-3 text-center min-w-[135px]">KELENGKAPAN GI</th>
-                    <th className="py-3 px-3 text-center min-w-[160px]">STATUS PENGESAHAN</th>
-                    <th className="py-3 px-3.5 text-center min-w-[200px]">AKSI</th>
+                    <th className="py-2.5 px-2.5">NO. SWEEPING &amp; TGL</th>
+                    <th className="py-2.5 px-2.5">PEKERJAAN &amp; NO. SPK</th>
+                    <th className="py-2.5 px-2.5">VENDOR &amp; CAKUPAN WO</th>
+                    <th className="py-2.5 px-2 text-center">KELENGKAPAN GI</th>
+                    <th className="py-2.5 px-2 text-center">STATUS PENGESAHAN</th>
+                    <th className="py-2.5 px-2.5 text-center">AKSI</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1623,17 +1623,17 @@ export const SweepingMaterialView: React.FC = () => {
                     </div>
 
                     <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
-                      <table className="w-full text-left text-[11px] border-collapse min-w-[780px]">
+                      <table className="w-full text-left text-[11px] border-collapse">
                         <thead className="bg-slate-100 text-slate-700 text-[10px] font-bold uppercase sticky top-0 z-10">
                           <tr className="divide-x divide-slate-200">
                             <th className="p-2 w-8 text-center">NO</th>
-                            <th className="p-2 min-w-[210px]">JENIS MATERIAL</th>
-                            <th className="p-2 w-24 text-center bg-blue-50/60">VOL AMBIL</th>
-                            <th className="p-2 w-36 bg-blue-50/60">NO. GI PENGAMBILAN</th>
-                            <th className="p-2 w-24 text-center bg-emerald-50/60">TERPASANG</th>
-                            <th className="p-2 w-24 text-center bg-amber-50/60">RETUR</th>
-                            <th className="p-2 w-36 bg-amber-50/60">NO. GI PENGEMBALIAN</th>
-                            <th className="p-2 w-28 bg-amber-50/60">KETERANGAN</th>
+                            <th className="p-2">JENIS MATERIAL</th>
+                            <th className="p-2 text-center bg-blue-50/60">VOL AMBIL</th>
+                            <th className="p-2 bg-blue-50/60">NO. GI AMBIL</th>
+                            <th className="p-2 text-center bg-emerald-50/60">TERPASANG</th>
+                            <th className="p-2 text-center bg-amber-50/60">RETUR</th>
+                            <th className="p-2 bg-amber-50/60">NO. GI RETUR</th>
+                            <th className="p-2 bg-amber-50/60">KET</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200">

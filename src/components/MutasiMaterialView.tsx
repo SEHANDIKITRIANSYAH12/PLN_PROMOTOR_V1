@@ -791,19 +791,19 @@ export const MutasiMaterialView: React.FC = () => {
           {/* Tabel Barang Keluar */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[1100px]">
+              <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
                   <tr className="divide-x divide-slate-200">
-                    <th className="py-3 px-3.5 min-w-[150px]">NO. WO & SPK</th>
-                    <th className="py-3 px-3.5 min-w-[160px]">PELANGGAN & LOKASI</th>
-                    <th className="py-3 px-3.5 min-w-[160px]">VENDOR</th>
-                    <th className="py-3 px-3.5 min-w-[150px]">NO. RESERVASI ERP</th>
-                    <th className="py-3 px-3.5 min-w-[150px]">SURAT JALAN (SJ)</th>
-                    <th className="py-3 px-3.5 min-w-[220px]">MATERIAL KELUAR</th>
-                    <th className="py-3 px-3.5 min-w-[160px] bg-blue-50/50">NOMOR GOOD ISSUE (GI)</th>
-                    <th className="py-3 px-3 text-center min-w-[120px] w-32">STATUS POSTING</th>
-                    <th className="py-3 px-3 min-w-[150px]">KETERANGAN</th>
-                    <th className="py-3 px-3 text-center min-w-[110px] w-28">AKSI</th>
+                    <th className="py-2.5 px-2.5">NO. WO &amp; SPK</th>
+                    <th className="py-2.5 px-2.5">PELANGGAN &amp; LOKASI</th>
+                    <th className="py-2.5 px-2.5">VENDOR</th>
+                    <th className="py-2.5 px-2.5">NO. RESERVASI ERP</th>
+                    <th className="py-2.5 px-2.5">SURAT JALAN (SJ)</th>
+                    <th className="py-2.5 px-2.5">MATERIAL KELUAR</th>
+                    <th className="py-2.5 px-2.5 bg-blue-50/50">GOOD ISSUE (GI)</th>
+                    <th className="py-2.5 px-2 text-center">STATUS POSTING</th>
+                    <th className="py-2.5 px-2.5">KETERANGAN</th>
+                    <th className="py-2.5 px-2 text-center">AKSI</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1292,17 +1292,17 @@ export const MutasiMaterialView: React.FC = () => {
           {/* Tabel Barang Masuk (Retur) */}
           <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[980px]">
+              <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-100 border-b-2 border-slate-400 text-slate-800 uppercase text-[10.5px] font-bold tracking-wider">
                   <tr className="divide-x-2 divide-slate-300">
-                    <th className="py-3 px-3.5 min-w-[155px]">NO. WO & SPK</th>
-                    <th className="py-3 px-3.5 min-w-[170px]">PELANGGAN & LOKASI</th>
-                    <th className="py-3 px-3.5 min-w-[145px]">VENDOR REKANAN</th>
-                    <th className="py-3 px-3.5 min-w-[165px] bg-indigo-50/60">SLIP RETUR (TUG-10)</th>
-                    <th className="py-3 px-3 text-center min-w-[135px]">MATERIAL RETUR</th>
-                    <th className="py-3 px-3 text-center min-w-[95px]">FOTO BUKTI</th>
-                    <th className="py-3 px-3.5 text-center min-w-[175px]">STATUS RETUR GUDANG</th>
-                    <th className="py-3 px-3 text-center min-w-[115px]">AKSI</th>
+                    <th className="py-2.5 px-2.5">NO. WO &amp; SPK</th>
+                    <th className="py-2.5 px-2.5">PELANGGAN &amp; LOKASI</th>
+                    <th className="py-2.5 px-2.5">VENDOR REKANAN</th>
+                    <th className="py-2.5 px-2.5 bg-indigo-50/60">SLIP RETUR (TUG-10)</th>
+                    <th className="py-2.5 px-2 text-center">MATERIAL RETUR</th>
+                    <th className="py-2.5 px-2 text-center">FOTO BUKTI</th>
+                    <th className="py-2.5 px-2.5 text-center">STATUS RETUR GUDANG</th>
+                    <th className="py-2.5 px-2 text-center">AKSI</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y-2 divide-slate-300">

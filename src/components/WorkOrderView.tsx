@@ -753,25 +753,23 @@ export const WorkOrderView: React.FC = () => {
       {/* Tabel Work Order */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse min-w-[1100px]">
-            <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-700 uppercase font-bold text-[11px] tracking-wider">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-700 uppercase font-bold text-[10.5px] tracking-wider">
               <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 whitespace-nowrap">NO. WO</th>
-                <th className="py-3 px-3.5 whitespace-nowrap">DAFTUNG</th>
-                <th className="py-3 px-4 min-w-[170px]">PELANGGAN</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">PAKET</th>
-                <th className="py-3 px-3.5 min-w-[150px]">VENDOR</th>
-                <th className="py-3 px-3.5 min-w-[150px]">PENGAWAS</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap min-w-[110px]">PROGRESS MATERIAL</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap min-w-[110px]">PROGRESS JASA</th>
-                <th className="py-3 px-3.5 text-center whitespace-nowrap">STATUS</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">AKSI</th>
+                <th className="py-2.5 px-2.5">NO. WO &amp; DAFTUNG</th>
+                <th className="py-2.5 px-2.5">PELANGGAN</th>
+                <th className="py-2.5 px-2 text-center">PAKET</th>
+                <th className="py-2.5 px-2.5">VENDOR</th>
+                <th className="py-2.5 px-2.5">PENGAWAS</th>
+                <th className="py-2.5 px-2.5 text-center">PROGRES</th>
+                <th className="py-2.5 px-2.5 text-center">STATUS</th>
+                <th className="py-2.5 px-2 text-center">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredWorkOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
+                  <td colSpan={8} className="py-12 text-center text-slate-400 text-xs">
                     Tidak ada data Work Order yang sesuai dengan pencarian atau filter.
                   </td>
                 </tr>
@@ -807,30 +805,26 @@ export const WorkOrderView: React.FC = () => {
                         isRejected ? 'bg-rose-50/30' : isDraft ? 'bg-indigo-50/20' : isPending ? 'bg-amber-50/30' : ''
                       }`}
                     >
-                      {/* 1. NO. WO */}
-                      <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                        <span className="font-bold font-mono text-slate-900 text-xs">
+                      {/* 1. NO. WO & DAFTUNG */}
+                      <td className="py-3 px-2.5 align-middle">
+                        <div className="font-bold font-mono text-slate-900 text-xs break-all">
                           {w.id}
-                        </span>
-                      </td>
-
-                      {/* 2. DAFTUNG */}
-                      <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                        <span className="font-semibold text-slate-700 text-xs bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                        </div>
+                        <span className="inline-block mt-1 font-semibold text-slate-600 text-[10px] bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 font-mono">
                           {w.daftungId || '-'}
                         </span>
                       </td>
 
-                      {/* 3. PELANGGAN */}
-                      <td className="py-3.5 px-4 align-middle">
+                      {/* 2. PELANGGAN */}
+                      <td className="py-3 px-2.5 align-middle">
                         <div className="font-bold text-slate-900 text-xs line-clamp-2 leading-snug">
                           {w.customerName}
                         </div>
                       </td>
 
-                      {/* 4. PAKET */}
-                      <td className="py-3.5 px-3 align-middle text-center whitespace-nowrap">
-                        <span className={`inline-block px-2.5 py-1 rounded text-[10px] font-bold ${
+                      {/* 3. PAKET */}
+                      <td className="py-3 px-2 align-middle text-center">
+                        <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
                           w.category === 'WO Paket 1'
                             ? 'bg-amber-50 text-amber-800 border border-amber-200'
                             : w.category === 'WO Paket 2'
@@ -843,8 +837,8 @@ export const WorkOrderView: React.FC = () => {
                         </span>
                       </td>
 
-                      {/* 5. VENDOR */}
-                      <td className="py-3.5 px-3.5 align-middle">
+                      {/* 4. VENDOR */}
+                      <td className="py-3 px-2.5 align-middle">
                         <div className="font-semibold text-slate-800 text-xs leading-snug">
                           {w.vendor}
                         </div>
@@ -928,47 +922,47 @@ export const WorkOrderView: React.FC = () => {
                         })()}
                       </td>
 
-                      {/* 7. PROGRESS MATERIAL */}
-                      <td className="py-3.5 px-3 align-middle text-center">
-                        <div className="inline-flex flex-col items-center gap-1 w-20">
-                          <span className="text-[11px] font-bold text-slate-800 tabular-nums">
-                            {progMat}%
-                          </span>
-                          <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                            <div 
-                              className={`h-1.5 rounded-full transition-all duration-300 ${
-                                progMat === 100 ? 'bg-emerald-500' : progMat > 0 ? 'bg-amber-500' : 'bg-slate-300'
-                              }`}
-                              style={{ width: `${progMat}%` }}
-                            />
+                      {/* 6. PROGRES (MATERIAL & JASA) */}
+                      <td className="py-3 px-2.5 align-middle">
+                        <div className="flex flex-col gap-1.5 min-w-[92px]">
+                          <div>
+                            <div className="flex items-center justify-between text-[10px] mb-0.5">
+                              <span className="text-slate-500 font-semibold">Mat</span>
+                              <span className="font-bold text-slate-800 tabular-nums">{progMat}%</span>
+                            </div>
+                            <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className={`h-1.5 rounded-full transition-all duration-300 ${
+                                  progMat === 100 ? 'bg-emerald-500' : progMat > 0 ? 'bg-amber-500' : 'bg-slate-300'
+                                }`}
+                                style={{ width: `${progMat}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between text-[10px] mb-0.5">
+                              <span className="text-slate-500 font-semibold">Jasa</span>
+                              <span className="font-bold text-slate-800 tabular-nums">{progJas}%</span>
+                            </div>
+                            <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className={`h-1.5 rounded-full transition-all duration-300 ${
+                                  progJas === 100 ? 'bg-emerald-500' : progJas > 0 ? 'bg-blue-500' : 'bg-slate-300'
+                                }`}
+                                style={{ width: `${progJas}%` }}
+                              />
+                            </div>
                           </div>
                           {w.status === 'Verifikasi SJ' && progMat < 100 && (
-                            <span className="text-[8.5px] font-bold text-amber-700 bg-amber-50 px-1 py-0.5 rounded border border-amber-200 whitespace-nowrap">
-                              Menunggu Verif SJ
+                            <span className="text-[8.5px] font-bold text-amber-700 bg-amber-50 px-1 py-0.5 rounded border border-amber-200 text-center">
+                              Verif SJ
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* 8. PROGRESS JASA */}
-                      <td className="py-3.5 px-3 align-middle text-center">
-                        <div className="inline-flex flex-col items-center gap-1 w-20">
-                          <span className="text-[11px] font-bold text-slate-800 tabular-nums">
-                            {progJas}%
-                          </span>
-                          <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                            <div 
-                              className={`h-1.5 rounded-full transition-all duration-300 ${
-                                progJas === 100 ? 'bg-emerald-500' : progJas > 0 ? 'bg-blue-500' : 'bg-slate-300'
-                              }`}
-                              style={{ width: `${progJas}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* 9. STATUS */}
-                      <td className="py-3.5 px-3.5 align-middle text-center whitespace-nowrap">
+                      {/* 7. STATUS */}
+                      <td className="py-3 px-2 align-middle text-center">
                         {isRejected ? (
                           <div className="space-y-1">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">

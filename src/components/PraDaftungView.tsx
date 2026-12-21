@@ -40,6 +40,7 @@ export const PraDaftungView: React.FC = () => {
   const [newCustomerName, setNewCustomerName] = useState('');
   const [dayaBaruVal, setDayaBaruVal] = useState('');
   const [alamatVal, setAlamatVal] = useState('');
+  const [idpelVal, setIdpelVal] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'Sudah Bayar' | 'Belum Bayar'>('Sudah Bayar');
   const [paymentDateVal, setPaymentDateVal] = useState('');
   const [nidiVal, setNidiVal] = useState(true);
@@ -73,6 +74,24 @@ export const PraDaftungView: React.FC = () => {
 
   const paginatedAp2t = listVerifikasiAp2t.slice((pageAp2t - 1) * pageSizeAp2t, pageAp2t * pageSizeAp2t);
 
+  const generateNextIdpel = () => {
+    const existingNums = [...surveys, ...workOrders]
+      .map((item) => (item.idpel || '').trim())
+      .filter((val) => /^\d{12}$/.test(val))
+      .map((val) => BigInt(val));
+
+    if (existingNums.length > 0) {
+      let maxVal = existingNums[0];
+      for (const n of existingNums) {
+        if (n > maxVal) maxVal = n;
+      }
+      return (maxVal + BigInt(1)).toString();
+    }
+
+    const randomMid = Math.floor(10000 + Math.random() * 90000);
+    return `5381${randomMid}001`;
+  };
+
   // Buka Modal Verifikasi
   const openVerifyModal = (s: SurveyRecord) => {
     if (!canVerifyAp2t) {
@@ -85,6 +104,7 @@ export const PraDaftungView: React.FC = () => {
     setNewCustomerName(s.isNameChanged ? s.customerName : '');
     setDayaBaruVal(formatDaya(s.dayaBaru || s.daya || ''));
     setAlamatVal(s.location || s.address || '');
+    setIdpelVal(s.idpel?.trim() ? s.idpel.trim() : generateNextIdpel());
     setPaymentStatus(s.paymentStatus || 'Sudah Bayar');
     setPaymentDateVal(s.paymentDate || new Date().toISOString().split('T')[0]);
     setNidiVal(s.nidi !== undefined ? s.nidi : true);
@@ -111,8 +131,10 @@ export const PraDaftungView: React.FC = () => {
     const effectivePaymentDate = paymentStatus === 'Sudah Bayar'
       ? (paymentDateVal.trim() || new Date().toISOString().split('T')[0])
       : undefined;
+    const effectiveIdpel = idpelVal.trim() || generateNextIdpel();
     
     updateSurvey(verifyingSurvey.id, {
+      idpel: effectiveIdpel,
       customerName: effectiveCustomerName,
       originalCustomerName: nameDiffers ? originalName : undefined,
       isNameChanged: nameDiffers,
@@ -229,23 +251,22 @@ export const PraDaftungView: React.FC = () => {
           {/* Tabel Verifikasi AP2T */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 uppercase font-bold text-[11px] tracking-wider">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 uppercase font-bold text-[10.5px] tracking-wider">
                 <tr className="divide-x divide-slate-200">
-                  <th className="py-3 px-3.5 whitespace-nowrap">ID SURVEY</th>
-                  <th className="py-3 px-4 min-w-[220px]">NAMA PELANGGAN</th>
-                  <th className="py-3 px-3.5 min-w-[130px] whitespace-nowrap">DAYA & TARIF BARU</th>
-                  <th className="py-3 px-3.5 min-w-[130px] whitespace-nowrap">DAYA & TARIF LAMA</th>
-                  <th className="py-3 px-3.5 min-w-[220px]">LOKASI & ULP</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">STATUS & TGL BAYAR</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">NIDI / SLO</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">DOKUMEN RAB</th>
-                  <th className="py-3 px-3.5 text-center whitespace-nowrap">AKSI</th>
+                  <th className="py-2.5 px-2.5">ID SURVEY</th>
+                  <th className="py-2.5 px-2.5">NAMA PELANGGAN</th>
+                  <th className="py-2.5 px-2.5">DAYA &amp; TARIF</th>
+                  <th className="py-2.5 px-2.5">LOKASI &amp; ULP</th>
+                  <th className="py-2.5 px-2 text-center">STATUS BAYAR</th>
+                  <th className="py-2.5 px-2 text-center">NIDI / SLO</th>
+                  <th className="py-2.5 px-2 text-center">RAB</th>
+                  <th className="py-2.5 px-2.5 text-center">AKSI</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {paginatedAp2t.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-slate-400">
+                    <td colSpan={8} className="py-8 text-center text-slate-400">
                       Tidak ada data verifikasi AP2T.
                     </td>
                   </tr>
@@ -253,21 +274,15 @@ export const PraDaftungView: React.FC = () => {
                   paginatedAp2t.map((s) => {
                     const isPaid = s.paymentStatus === 'Sudah Bayar';
 
-                    // Cek apakah Work Order sudah pernah diajukan untuk survey ini
-                    const relatedWos = workOrders.filter((w) => {
-                      return (
-                        w.surveyId === s.id ||
-                        w.daftungId === s.id ||
-                        (w.customerName && s.customerName && w.customerName.toLowerCase().trim() === s.customerName.toLowerCase().trim())
-                      );
-                    });
+                    // Cek apakah Work Order sudah pernah diajukan untuk survey ini (exact ID match)
+                    const relatedWos = workOrders.filter((w) => w.surveyId === s.id || w.daftungId === s.id);
                     const isWoApplied = relatedWos.length > 0;
                     const isWoApproved = relatedWos.some((w) => w.status === 'Konstruksi' || w.status === 'Selesai' || w.status === 'Closeout');
 
                     return (
                       <tr key={s.id} className="hover:bg-slate-50/80 transition-colors divide-x divide-slate-200">
-                        <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                          <span className="font-mono font-bold text-slate-900 text-xs">
+                        <td className="py-3 px-2.5 align-middle">
+                          <span className="font-mono font-bold text-slate-900 text-xs break-all">
                             {s.id}
                           </span>
                           <div className="text-[10px] text-slate-400 mt-0.5">
@@ -275,10 +290,15 @@ export const PraDaftungView: React.FC = () => {
                           </div>
                         </td>
 
-                        <td className="py-3.5 px-4 align-middle">
+                        <td className="py-3 px-2.5 align-middle">
                           <div className="font-bold text-slate-900 text-xs leading-snug break-words">
                             {s.customerName}
                           </div>
+                          {s.idpel && (
+                            <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                              IDPEL: <span className="font-semibold text-slate-700">{s.idpel}</span>
+                            </div>
+                          )}
                           {s.isNameChanged && s.originalCustomerName && (
                             <div className="text-[10px] text-amber-600 mt-0.5">
                               Semula: {s.originalCustomerName}
@@ -286,31 +306,29 @@ export const PraDaftungView: React.FC = () => {
                           )}
                         </td>
 
-                        <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                          <span className="font-mono font-bold text-blue-700 text-xs block">
-                            {s.dayaBaru || s.daya ? `${formatDaya(s.dayaBaru || s.daya)} VA` : '—'}
-                          </span>
-                          <span className="text-[11px] text-slate-500 font-medium">
-                            Tarif {s.tarifBaru || s.tarif || '-'}
-                          </span>
+                        <td className="py-3 px-2.5 align-middle">
+                          <div>
+                            <span className="text-[9.5px] font-bold text-blue-600 uppercase">Baru: </span>
+                            <span className="font-mono font-bold text-blue-700 text-xs">
+                              {s.dayaBaru || s.daya ? `${formatDaya(s.dayaBaru || s.daya)} VA` : '—'}
+                            </span>
+                            <span className="text-[10.5px] text-slate-500 font-medium ml-1">
+                              ({s.tarifBaru || s.tarif || '-'})
+                            </span>
+                          </div>
+                          <div className="mt-0.5">
+                            <span className="text-[9.5px] font-semibold text-slate-400 uppercase">Lama: </span>
+                            {s.dayaLama || s.tarifLama ? (
+                              <span className="text-[10.5px] font-mono text-slate-600">
+                                {formatDaya(s.dayaLama)} VA ({s.tarifLama || '-'})
+                              </span>
+                            ) : (
+                              <span className="text-[10.5px] text-slate-400 italic">Pasang Baru</span>
+                            )}
+                          </div>
                         </td>
 
-                        <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                          {s.dayaLama || s.tarifLama ? (
-                            <>
-                              <span className="font-mono font-bold text-slate-700 text-xs block">
-                                {formatDaya(s.dayaLama)} VA
-                              </span>
-                              <span className="text-[11px] text-slate-500 font-medium">
-                                Tarif {s.tarifLama || '-'}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 italic">— (Pasang Baru)</span>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-3.5 align-middle text-xs">
+                        <td className="py-3 px-2.5 align-middle text-xs">
                           <div className="font-medium text-slate-800 leading-relaxed break-words">{s.location}</div>
                           <div className="text-[10px] text-slate-400 mt-0.5">{s.ulp || 'UP3 Banten Selatan'}</div>
                         </td>
@@ -637,6 +655,23 @@ export const PraDaftungView: React.FC = () => {
                     </div>
                   )}
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1 flex items-center justify-between">
+                  <span>IDPEL Pelanggan (Otomatis Berurutan):</span>
+                  <span className="text-[10px] font-semibold text-blue-600">12 Digit PLN</span>
+                </label>
+                <input
+                  type="text"
+                  value={idpelVal}
+                  onChange={(e) => setIdpelVal(e.target.value)}
+                  placeholder="Contoh: 538112345001"
+                  className="w-full p-2.5 border border-slate-300 rounded-xl font-mono font-bold text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-xs"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Otomatis dibuat berurutan jika belum ada, dan akan diteruskan ke Daftung, WO, serta Pengambilan Vendor.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

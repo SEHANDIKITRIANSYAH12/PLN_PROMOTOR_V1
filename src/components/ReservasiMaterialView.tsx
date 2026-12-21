@@ -53,6 +53,13 @@ export const ReservasiMaterialView: React.FC = () => {
     currentRole
   } = usePromotorStore();
 
+  const stockLastUpdatedLabel = useMemo(() => {
+    const timestamps = stocks
+      .map((s) => (s.lastUpdatedAt || '').trim())
+      .filter(Boolean);
+    return timestamps[0] || 'Real-time';
+  }, [stocks]);
+
   const [activeTab, setActiveTab] = useState<'all' | 'belum' | 'terbit' | 'selesai' | 'hold'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
@@ -1041,52 +1048,52 @@ export const ReservasiMaterialView: React.FC = () => {
 
           {/* DESKTOP TABLE (md+) */}
           <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto shadow-2xs">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-[11px]">
               <thead className="bg-slate-50 text-slate-600 text-[10px] uppercase font-bold border-b border-slate-200">
                 <tr>
-                  <th className="py-2.5 px-3 w-10 text-center">No</th>
-                  <th className="py-2.5 px-3 min-w-[100px] text-center font-mono">No Material</th>
-                  <th className="py-2.5 px-3 min-w-[200px] text-left">Material</th>
-                  <th className="py-2.5 px-3 text-center min-w-[90px]">Material Kebutuhan WO</th>
-                  <th className="py-2.5 px-3 text-center min-w-[85px] bg-blue-100/90 text-blue-950 border-l border-blue-200">
+                  <th className="py-2 px-2 w-8 text-center">No</th>
+                  <th className="py-2 px-2 text-center font-mono">No Material</th>
+                  <th className="py-2 px-2 text-left">Material</th>
+                  <th className="py-2 px-2 text-center">Kebutuhan WO</th>
+                  <th className="py-2 px-2 text-center bg-blue-100/90 text-blue-950 border-l border-blue-200">
                     <div>
                       <span>QTY SAP</span>
                     </div>
                   </th>
-                  <th className="py-2.5 px-3 text-center min-w-[95px] bg-indigo-100/90 text-indigo-950 border-r border-indigo-200">
+                  <th className="py-2 px-2 text-center bg-indigo-100/90 text-indigo-950 border-r border-indigo-200">
                     <div>
                       <span>QTY NON-SAP</span>
                     </div>
                   </th>
-                  <th className="py-2.5 px-3 text-center min-w-[105px] bg-amber-50 text-amber-950 border-r border-amber-200">
+                  <th className="py-2 px-2 text-center bg-amber-50 text-amber-950 border-r border-amber-200">
                     <div>
                       <span>Belum Reservasi</span>
                       <span className="block text-[8.5px] font-normal text-amber-700 normal-case">(Sisa Kebutuhan)</span>
                     </div>
                   </th>
-                  <th className="py-2.5 px-3 text-center min-w-[100px] bg-slate-100 text-slate-800 border-r border-slate-200">
+                  <th className="py-2 px-2 text-center bg-slate-100 text-slate-800 border-r border-slate-200">
                     <div>
                       <span>Sudah Reservasi</span>
                       <span className="block text-[8.5px] font-normal text-slate-500 normal-case">(Sudah Diambil)</span>
                     </div>
                   </th>
-                  <th className="py-2.5 px-3 text-center min-w-[115px] bg-blue-50/80 text-blue-900 border-r border-blue-200">
+                  <th className="py-2 px-2 text-center bg-blue-50/80 text-blue-900 border-r border-blue-200">
                     <div>
                       <span>STOK FISIK</span>
-                      <span className="inline-block mt-0.5 text-[8.5px] font-bold text-blue-700 bg-blue-100/80 px-1.5 py-0.2 rounded border border-blue-200 normal-case">
-                        🕒 16/11/2026 08:00
+                      <span className="inline-block mt-0.5 text-[8.5px] font-bold text-blue-700 bg-blue-100/80 px-1 py-0.2 rounded border border-blue-200 normal-case">
+                        🕒 {stockLastUpdatedLabel}
                       </span>
                     </div>
                   </th>
-                  <th className="py-2.5 px-3 text-center min-w-[115px]">
+                  <th className="py-2 px-2 text-center">
                     <div>
                       <span>STOK SAP</span>
-                      <span className="inline-block mt-0.5 text-[8.5px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200 normal-case">
-                        🕒 16/11/2026 08:00
+                      <span className="inline-block mt-0.5 text-[8.5px] font-bold text-slate-600 bg-slate-100 px-1 py-0.2 rounded border border-slate-200 normal-case">
+                        🕒 {stockLastUpdatedLabel}
                       </span>
                     </div>
                   </th>
-                  <th className="py-2.5 px-3 text-center min-w-[120px]">Aksi</th>
+                  <th className="py-2 px-2 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
@@ -1610,21 +1617,19 @@ export const ReservasiMaterialView: React.FC = () => {
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
               <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 min-w-[155px]">NO. WO</th>
-                <th className="py-3 px-3.5 min-w-[150px]">NO. SPK</th>
-                <th className="py-3 px-3.5 min-w-[170px]">PELANGGAN</th>
-                <th className="py-3 px-3.5 min-w-[155px]">LOKASI</th>
-                <th className="py-3 px-3.5 min-w-[160px]">VENDOR</th>
-                <th className="py-3 px-3.5 min-w-[210px]">PENGAWAS LAPANGAN</th>
-                <th className="py-3 px-3 text-center min-w-[155px] bg-blue-50/50 text-blue-900">STATUS RESERVASI SAP</th>
-                <th className="py-3 px-3 text-center min-w-[155px] bg-indigo-50/50 text-indigo-900">STATUS RESERVASI NON-SAP</th>
-                <th className="py-3 px-2.5 text-center min-w-[125px] w-32">AKSI</th>
+                <th className="py-2.5 px-2.5">NO. WO &amp; SPK</th>
+                <th className="py-2.5 px-2.5">PELANGGAN &amp; LOKASI</th>
+                <th className="py-2.5 px-2.5">VENDOR</th>
+                <th className="py-2.5 px-2.5">PENGAWAS LAPANGAN</th>
+                <th className="py-2.5 px-2 text-center bg-blue-50/50 text-blue-900">RESERVASI SAP</th>
+                <th className="py-2.5 px-2 text-center bg-indigo-50/50 text-indigo-900">RESERVASI NON-SAP</th>
+                <th className="py-2.5 px-2 text-center">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredWos.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
                     <Boxes className="w-10 h-10 mx-auto mb-2 opacity-40 text-blue-500" />
                     Tidak ada data Work Order pada kategori reservasi ini
                   </td>
@@ -1642,11 +1647,11 @@ export const ReservasiMaterialView: React.FC = () => {
 
                   return (
                     <tr key={wo.id} className="hover:bg-slate-50/70 transition-colors divide-x divide-slate-200">
-                      {/* 1. NO. WO */}
-                      <td className="py-3 px-3.5 font-mono font-bold text-blue-700 align-top">
+                      {/* 1. NO. WO & SPK */}
+                      <td className="py-3 px-2.5 font-mono font-bold text-blue-700 align-top">
                         <div className="flex flex-col gap-1 items-start">
-                          <span className="text-xs font-bold text-blue-700">{wo.id}</span>
-                          <span className={`text-[9.5px] px-2 py-0.5 rounded-md font-bold tracking-tight whitespace-nowrap border ${
+                          <span className="text-xs font-bold text-blue-700 break-all">{wo.id}</span>
+                          <span className={`text-[9.5px] px-1.5 py-0.5 rounded-md font-bold tracking-tight border ${
                             isTiang
                               ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                               : wo.category === 'WO Paket 1'
@@ -1657,34 +1662,22 @@ export const ReservasiMaterialView: React.FC = () => {
                           }`}>
                             {isTiang ? 'WO Tiang (Pabrikan)' : wo.category === 'WO Paket 1' ? 'Paket 1 (TM)' : wo.category === 'WO Paket 2' ? 'Paket 2 (TR)' : 'Tiang Beton'}
                           </span>
+                          {wo.spkNumber && (
+                            <span className="font-mono text-[10px] font-semibold text-slate-600 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200/80 break-all">
+                              SPK: {wo.spkNumber}
+                            </span>
+                          )}
                         </div>
                       </td>
 
-                      {/* 2. NO. SPK (Kolom Sendiri) */}
-                      <td className="py-3 px-3.5 align-top">
-                        {wo.spkNumber ? (
-                          <div className="font-mono text-[11px] font-semibold text-slate-700 bg-slate-50 p-1.5 rounded-lg border border-slate-200/80 leading-relaxed">
-                            {wo.spkNumber}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 text-[11px] italic font-sans">—</span>
-                        )}
-                      </td>
-
-                      {/* 3. PELANGGAN */}
-                      <td className="py-3 px-3.5 align-top">
-                        <div className="font-semibold text-slate-900 leading-snug text-[11.5px]">{wo.customerName}</div>
-                      </td>
-
-                      {/* 3b. LOKASI */}
-                      <td className="py-3 px-3.5 align-top">
-                        {wo.location ? (
-                          <div className="text-[10px] text-slate-500 flex items-start gap-1 leading-snug" title={wo.location}>
+                      {/* 2. PELANGGAN & LOKASI */}
+                      <td className="py-3 px-2.5 align-top">
+                        <div className="font-semibold text-slate-900 leading-snug text-[11.5px] break-words">{wo.customerName}</div>
+                        {wo.location && (
+                          <div className="text-[10px] text-slate-500 flex items-start gap-1 leading-snug mt-1" title={wo.location}>
                             <span className="shrink-0 mt-0.5">📍</span>
-                            <span className="line-clamp-3">{wo.location}</span>
+                            <span className="line-clamp-2">{wo.location}</span>
                           </div>
-                        ) : (
-                          <span className="text-slate-300 italic text-[10px]">—</span>
                         )}
                       </td>
 

@@ -564,18 +564,18 @@ export const StandardConstructionView: React.FC = () => {
         {/* ======================================================== */}
         <div className="overflow-x-auto max-h-[75vh] bg-white">
           <table className="w-full text-left text-xs border-collapse bg-white">
-            <thead className="sticky top-0 z-20 bg-blue-600 text-white text-[11px] font-bold uppercase tracking-wider">
+            <thead className="sticky top-0 z-20 bg-blue-600 text-white text-[10px] font-bold uppercase tracking-wider">
               <tr>
-                <th className="py-3.5 px-3 w-14 text-center">NO</th>
-                <th className="py-3.5 px-4 min-w-[130px] text-center">TIANG</th>
-                <th className="py-3.5 px-4 min-w-[200px]">
+                <th className="py-2.5 px-2 w-10 text-center">NO</th>
+                <th className="py-2.5 px-2 text-center">TIANG</th>
+                <th className="py-2.5 px-2">
                   {activeTab === 'JTM' ? 'KONSTRUKSI TM' : 'KONSTRUKSI TR'}
                 </th>
-                <th className="py-3.5 px-4 min-w-[150px] text-center">
-                  {activeTab === 'JTM' ? 'PANJANG KONDUKTOR (M)' : 'JTR 70 (M)'}
+                <th className="py-2.5 px-2 text-center">
+                  {activeTab === 'JTM' ? 'KONDUKTOR (M)' : 'JTR 70 (M)'}
                 </th>
                 {currentMaterials.map((m) => (
-                  <th key={m.key} className="py-3.5 px-3 text-center min-w-[160px] whitespace-normal group relative">
+                  <th key={m.key} className="py-2.5 px-2 text-center whitespace-normal group relative">
                     <div className="flex items-center justify-between gap-1">
                       <span className="flex-1">{m.label}</span>
                       <button

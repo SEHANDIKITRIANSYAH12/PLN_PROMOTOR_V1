@@ -274,9 +274,13 @@ export const DaftungView: React.FC = () => {
     return workOrders.filter((w) => w.daftungId === d.id || (!!d.surveyId && (w.daftungId === d.surveyId || w.surveyId === d.surveyId)));
   };
 
-  // Helper survey terkait
+  // Helper survey terkait (prioritas exact ID, fallback nama hanya jika surveyId kosong)
   const getMatchedSurvey = (d: DaftungRecord) => {
-    return surveys.find((s) => s.id === d.surveyId || s.customerName === d.customerName);
+    if (d.surveyId) {
+      return surveys.find((s) => s.id === d.surveyId);
+    }
+    const norm = d.customerName.trim().toLowerCase();
+    return surveys.find((s) => s.customerName.trim().toLowerCase() === norm);
   };
 
   // Stat Counter: Hanya menghitung pelanggan yang WO-nya sudah disetujui Asman
@@ -405,24 +409,23 @@ export const DaftungView: React.FC = () => {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse min-w-[1250px]">
-            <thead className="bg-slate-100 border-b-2 border-slate-400 text-slate-800 uppercase font-bold text-[11px] tracking-wider">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-slate-100 border-b-2 border-slate-400 text-slate-800 uppercase font-bold text-[10.5px] tracking-wider">
               <tr className="divide-x-2 divide-slate-300">
-                <th className="py-3 px-3.5 whitespace-nowrap">NO. DAFTUNG</th>
-                <th className="py-3 px-3.5 min-w-[180px]">NAMA PELANGGAN</th>
-                <th className="py-3 px-3.5 min-w-[180px]">ALAMAT & LOKASI</th>
-                <th className="py-3 px-3.5 min-w-[120px] text-center">DAYA & TARIF</th>
-                <th className="py-3 px-3 min-w-[190px]">PAKET WO TERBIT</th>
-                <th className="py-3 px-3.5 min-w-[190px]">VENDOR PELAKSANA</th>
-                <th className="py-3 px-3.5 min-w-[240px]">PENGAWAS LAPANGAN</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap min-w-[205px]">STATUS & PROGRES</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">AKSI</th>
+                <th className="py-2.5 px-2.5">PELANGGAN &amp; DAFTUNG</th>
+                <th className="py-2.5 px-2.5">ALAMAT &amp; LOKASI</th>
+                <th className="py-2.5 px-2 text-center">DAYA &amp; TARIF</th>
+                <th className="py-2.5 px-2.5">PAKET WO TERBIT</th>
+                <th className="py-2.5 px-2.5">VENDOR PELAKSANA</th>
+                <th className="py-2.5 px-2.5">PENGAWAS LAPANGAN</th>
+                <th className="py-2.5 px-2.5 text-center">STATUS &amp; PROGRES</th>
+                <th className="py-2.5 px-2 text-center">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y-2 divide-slate-400 border-b-2 border-slate-300">
               {filteredDaftungs.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     Belum ada pelanggan di Daftar Tunggu (Daftung) yang sesuai dengan filter.
                   </td>
                 </tr>
@@ -433,31 +436,29 @@ export const DaftungView: React.FC = () => {
 
                   return (
                     <tr key={d.id} className="hover:bg-blue-50/20 transition-colors divide-x-2 divide-slate-300">
-                      {/* 1. NO. DAFTUNG */}
-                      <td className="py-3.5 px-3.5 align-middle whitespace-nowrap">
-                        <span className="font-bold font-mono text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                          {d.id}
-                        </span>
+                      {/* 1. PELANGGAN & DAFTUNG */}
+                      <td className="py-3 px-2.5 align-middle">
+                        <div className="font-bold text-slate-900 text-xs leading-snug break-words">
+                          {d.customerName}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          <span className="font-bold font-mono text-[10px] text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                            {d.id}
+                          </span>
+                          <span className="text-[9.5px] text-slate-400 font-medium">
+                            {d.source || 'REKSIS'}
+                          </span>
+                        </div>
                         {d.surveyId && (
-                          <div className="text-[10.5px] font-mono text-slate-500 mt-1">
+                          <div className="text-[10px] font-mono text-slate-500 mt-0.5">
                             {d.surveyId}
                           </div>
                         )}
                       </td>
 
-                      {/* 2. NAMA PELANGGAN */}
-                      <td className="py-3.5 px-3.5 align-middle">
-                        <div className="font-bold text-slate-900 text-xs leading-snug">
-                          {d.customerName}
-                        </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5 font-medium">
-                          {d.source || 'REKSIS'}
-                        </div>
-                      </td>
-
-                      {/* 3. ALAMAT & LOKASI */}
-                      <td className="py-3.5 px-3.5 align-middle">
-                        <div className="text-slate-800 text-xs line-clamp-2 leading-relaxed">
+                      {/* 2. ALAMAT & LOKASI */}
+                      <td className="py-3 px-2.5 align-middle">
+                        <div className="text-slate-800 text-[11px] line-clamp-2 leading-relaxed">
                           {d.location || matchedSurvey?.location || matchedSurvey?.address || 'Wilayah Kerja UP3 Banten Selatan'}
                         </div>
                         <div className="text-[10px] text-slate-500 font-semibold mt-0.5">
@@ -465,9 +466,9 @@ export const DaftungView: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* 4. DAYA & TARIF */}
-                      <td className="py-3.5 px-3.5 align-middle text-center whitespace-nowrap">
-                        <span className="inline-block bg-blue-50 text-blue-800 px-2 py-0.5 rounded font-extrabold text-xs border border-blue-200">
+                      {/* 3. DAYA & TARIF */}
+                      <td className="py-3 px-2 align-middle text-center">
+                        <span className="inline-block bg-blue-50 text-blue-800 px-1.5 py-0.5 rounded font-extrabold text-[11px] border border-blue-200">
                           {d.daya || matchedSurvey?.dayaBaru || matchedSurvey?.daya ? `${formatDaya(d.daya || matchedSurvey?.dayaBaru || matchedSurvey?.daya)} VA` : '—'}
                         </span>
                         <div className="text-[10px] text-slate-500 font-bold mt-0.5">

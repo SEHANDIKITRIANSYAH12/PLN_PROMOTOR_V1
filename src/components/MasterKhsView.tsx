@@ -786,17 +786,17 @@ export const MasterKhsView: React.FC = () => {
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-slate-800 text-white text-[11px] uppercase tracking-wider">
+            <thead className="bg-slate-800 text-white text-[10.5px] uppercase tracking-wider">
               <tr>
-                <th className="py-2.5 px-3 text-center w-14">No</th>
-                <th className="py-2.5 px-3 text-center w-28">Kode</th>
-                <th className="py-2.5 px-4 min-w-[280px]">Uraian Material & Jasa</th>
-                <th className="py-2.5 px-3 text-center w-20">Satuan</th>
-                <th className="py-2.5 px-3 text-center w-24">Kelompok</th>
-                <th className="py-2.5 px-4 text-right w-40">Harga Satuan (Rp)</th>
-                <th className="py-2.5 px-3 text-center w-24">Tahun / Status</th>
+                <th className="py-2.5 px-2.5 text-center w-12">No</th>
+                <th className="py-2.5 px-2.5 text-center">Kode</th>
+                <th className="py-2.5 px-3">Uraian Material &amp; Jasa</th>
+                <th className="py-2.5 px-2.5 text-center">Satuan</th>
+                <th className="py-2.5 px-2.5 text-center">Kelompok</th>
+                <th className="py-2.5 px-3 text-right">Harga Satuan (Rp)</th>
+                <th className="py-2.5 px-2.5 text-center">Tahun / Status</th>
                 {canManageKhs && (
-                  <th className="py-2.5 px-3 text-center w-28 print:hidden">Aksi</th>
+                  <th className="py-2.5 px-2.5 text-center print:hidden">Aksi</th>
                 )}
               </tr>
             </thead>

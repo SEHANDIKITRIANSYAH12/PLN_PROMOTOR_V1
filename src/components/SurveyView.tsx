@@ -1527,7 +1527,7 @@ export const SurveyView: React.FC = () => {
 
                     <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {/* Nama Pelanggan */}
-                      <div className="sm:col-span-2">
+                      <div className="sm:col-span-1">
                         <label className="block font-semibold text-slate-700 text-xs mb-1">
                           Nama Pelanggan <span className="text-rose-500">*</span>
                         </label>
@@ -1538,8 +1538,22 @@ export const SurveyView: React.FC = () => {
                             setName(e.target.value);
                             setNamaDasar(e.target.value);
                           }}
-                          placeholder="Contoh: PT BANTEN STEEL MANUFACTURING atau PERUMAHAN MUTIARA MAJA"
+                          placeholder="Contoh: PT BANTEN STEEL MANUFACTURING"
                           className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                        />
+                      </div>
+
+                      {/* IDPEL (Opsional — untuk Tambah Daya / jika sudah ada) */}
+                      <div className="sm:col-span-1">
+                        <label className="block font-semibold text-slate-700 text-xs mb-1">
+                          IDPEL <span className="text-[10px] font-normal text-slate-400">(Opsional / Tambah Daya)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={idpel}
+                          onChange={(e) => setIdpel(e.target.value)}
+                          placeholder="Contoh: 538112345001 (otomatis di AP2T jika kosong)"
+                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-semibold text-slate-900 bg-white placeholder:text-slate-400 placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
                         />
                       </div>
 
@@ -2213,7 +2227,7 @@ export const SurveyView: React.FC = () => {
                       <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white shadow-2xs">
                         {tmPoles.length > 0 ? (
                           <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs min-w-[780px] border-collapse">
+                            <table className="w-full text-left text-xs border-collapse">
                               <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-700 font-bold text-[11px]">
                                 <tr className="divide-x divide-slate-200">
                                   <th className="py-3.5 px-3 w-[26%]">{constructionRules?.jtm?.tiangLabel || 'Tiang'}</th>
@@ -2630,7 +2644,7 @@ export const SurveyView: React.FC = () => {
                   <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white shadow-2xs">
                     {trPoles.length > 0 ? (
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs min-w-[780px] border-collapse">
+                        <table className="w-full text-left text-xs border-collapse">
                           <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-700 font-bold text-[11px]">
                             <tr className="divide-x divide-slate-200">
                               <th className="py-3.5 px-3 w-[26%]">{constructionRules?.jtr?.tiangLabel || 'Tiang'}</th>

@@ -1124,21 +1124,20 @@ export const VerifikasiPengawasView: React.FC = () => {
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold tracking-wider">
               <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 min-w-[170px]">NO. WO & SPK</th>
-                <th className="py-3 px-3.5 min-w-[165px]">PELANGGAN</th>
-                <th className="py-3 px-3.5 min-w-[150px]">LOKASI</th>
-                <th className="py-3 px-3.5 min-w-[160px]">VENDOR</th>
-                <th className="py-3 px-3.5 min-w-[190px]">PENGAWAS</th>
-                <th className="py-3 px-2.5 text-center min-w-[130px] w-32">PROGRES MATERIAL</th>
-                <th className="py-3 px-2.5 text-center min-w-[130px] w-32">PROGRES JASA</th>
-                <th className="py-3 px-2.5 text-center min-w-[125px] w-32">RETUR SISA GUDANG</th>
-                <th className="py-3 px-2.5 text-center min-w-[140px] w-36">AKSI PENGAWAS</th>
+                <th className="py-2.5 px-2.5">NO. WO &amp; SPK</th>
+                <th className="py-2.5 px-2.5">PELANGGAN &amp; LOKASI</th>
+                <th className="py-2.5 px-2.5">VENDOR</th>
+                <th className="py-2.5 px-2.5">PENGAWAS</th>
+                <th className="py-2.5 px-2 text-center">PROGRES MATERIAL</th>
+                <th className="py-2.5 px-2 text-center">PROGRES JASA</th>
+                <th className="py-2.5 px-2 text-center">RETUR GUDANG</th>
+                <th className="py-2.5 px-2 text-center">AKSI PENGAWAS</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredWos.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     <FileCheck2 className="w-10 h-10 mx-auto mb-2 opacity-40 text-purple-500" />
                     Tidak ada data Work Order dalam kategori pengawasan ini
                   </td>
@@ -1177,20 +1176,14 @@ export const VerifikasiPengawasView: React.FC = () => {
                         )}
                       </td>
 
-                      {/* 2. PELANGGAN (Kolom Sendiri) */}
-                      <td className="py-3 px-3.5 align-top">
-                        <div className="font-semibold text-slate-900 leading-snug text-[11.5px]">{wo.customerName}</div>
-                      </td>
-
-                      {/* 2b. LOKASI */}
-                      <td className="py-3 px-3.5 align-top">
-                        {wo.location ? (
-                          <div className="text-[10px] text-slate-500 flex items-start gap-1 leading-snug" title={wo.location}>
+                      {/* 2. PELANGGAN & LOKASI */}
+                      <td className="py-3 px-2.5 align-top">
+                        <div className="font-semibold text-slate-900 leading-snug text-[11.5px] break-words">{wo.customerName}</div>
+                        {wo.location && (
+                          <div className="text-[10px] text-slate-500 flex items-start gap-1 leading-snug mt-1" title={wo.location}>
                             <span className="shrink-0 mt-0.5">📍</span>
-                            <span className="line-clamp-3">{wo.location}</span>
+                            <span className="line-clamp-2">{wo.location}</span>
                           </div>
-                        ) : (
-                          <span className="text-slate-300 italic text-[10px]">—</span>
                         )}
                       </td>
 
@@ -2241,19 +2234,19 @@ export const VerifikasiPengawasView: React.FC = () => {
 
                   {/* DESKTOP TABLE (md+) */}
                   <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto shadow-2xs">
-                    <table className="w-full min-w-[1100px] text-left text-xs border-collapse">
+                    <table className="w-full text-left text-[11px] border-collapse">
                       <thead className="bg-[#f8fafc] text-slate-600 text-[10px] uppercase font-bold border-b border-slate-200">
                         <tr>
-                          <th className="py-2.5 px-3 w-10 text-center">No</th>
-                          <th className="py-2.5 px-3 min-w-[200px]">Uraian Item Kelompok Jasa</th>
-                          <th className="py-2.5 px-3 text-center w-16">Satuan</th>
-                          <th className="py-2.5 px-3 text-right w-24">Harga Satuan</th>
-                          <th className="py-2.5 px-3 text-center w-24 bg-blue-50/40">Vol. Rencana</th>
-                          <th className="py-2.5 px-3 text-center min-w-[155px] bg-amber-50/40">Vol. Realisasi</th>
-                          <th className="py-2.5 px-3 text-center min-w-[120px] bg-emerald-50/30">Bukti Foto</th>
-                          <th className="py-2.5 px-3 text-center w-28 bg-rose-50/30">Kendala Lapangan</th>
-                          <th className="py-2.5 px-3 text-right w-28">Nilai Realisasi</th>
-                          <th className="py-2.5 px-3 text-center w-24">Status</th>
+                          <th className="py-2 px-2 w-8 text-center">No</th>
+                          <th className="py-2 px-2">Uraian Item Kelompok Jasa</th>
+                          <th className="py-2 px-2 text-center">Sat</th>
+                          <th className="py-2 px-2 text-right">Harga Satuan</th>
+                          <th className="py-2 px-2 text-center bg-blue-50/40">Vol. Rencana</th>
+                          <th className="py-2 px-2 text-center bg-amber-50/40">Vol. Realisasi</th>
+                          <th className="py-2 px-2 text-center bg-emerald-50/30">Bukti Foto</th>
+                          <th className="py-2 px-2 text-center bg-rose-50/30">Kendala</th>
+                          <th className="py-2 px-2 text-right">Nilai Realisasi</th>
+                          <th className="py-2 px-2 text-center">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">

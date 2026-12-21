@@ -434,18 +434,18 @@ export const MasterMaterialView: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#f8fafc] text-slate-500 uppercase font-semibold tracking-wider border-b border-slate-200 text-[10.5px]">
+            <thead className="bg-[#f8fafc] text-slate-500 uppercase font-semibold tracking-wider border-b border-slate-200 text-[10px]">
               <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-3.5 text-center w-12">NO</th>
-                <th className="py-3 px-4 min-w-[170px]">NOTA DINAS</th>
-                <th className="py-3 px-4 min-w-[130px] text-right">NILAI RAB NODIN</th>
-                <th className="py-3 px-4 min-w-[180px]">NOMOR SPK</th>
-                <th className="py-3 px-4 min-w-[180px]">NAMA VENDOR</th>
-                <th className="py-3 px-4 min-w-[130px] text-right">NILAI SPK</th>
-                <th className="py-3 px-4 min-w-[150px]">MASA BERLAKU</th>
-                <th className="py-3 px-4 text-center min-w-[140px]">RINCIAN MATERIAL</th>
-                <th className="py-3 px-4 text-center w-24">STATUS</th>
-                <th className="py-3 px-4 text-center w-24">AKSI</th>
+                <th className="py-2.5 px-2 text-center w-10">NO</th>
+                <th className="py-2.5 px-2.5">NOTA DINAS</th>
+                <th className="py-2.5 px-2.5 text-right">NILAI RAB NODIN</th>
+                <th className="py-2.5 px-2.5">NOMOR SPK</th>
+                <th className="py-2.5 px-2.5">NAMA VENDOR</th>
+                <th className="py-2.5 px-2.5 text-right">NILAI SPK</th>
+                <th className="py-2.5 px-2.5">MASA BERLAKU</th>
+                <th className="py-2.5 px-2 text-center">RINCIAN MATERIAL</th>
+                <th className="py-2.5 px-2 text-center">STATUS</th>
+                <th className="py-2.5 px-2 text-center">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-800">

@@ -247,46 +247,46 @@ export const WarehouseView: React.FC = () => {
         {/* Tabel Material Gudang */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[11px] tracking-wider">
+            <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[10.5px] tracking-wider">
               <tr className="divide-x divide-blue-200">
-                <th className="py-3.5 px-3 w-12 text-center">NO</th>
-                <th className="py-3.5 px-4 w-32 font-mono text-center">NO MATERIAL</th>
-                <th className="py-3.5 px-4 min-w-[260px]">NAMA MATERIAL</th>
-                <th className="py-3.5 px-3 w-24 text-center">KATEGORI</th>
-                <th className="py-3.5 px-4 text-right min-w-[130px]">
+                <th className="py-3 px-2 w-10 text-center">NO</th>
+                <th className="py-3 px-2.5 font-mono text-center">NO MATERIAL</th>
+                <th className="py-3 px-2.5">NAMA MATERIAL</th>
+                <th className="py-3 px-2 text-center">KATEGORI</th>
+                <th className="py-3 px-2.5 text-right">
                   <div className="flex flex-col items-end">
                     <span>STOK FISIK</span>
                     <span className="text-[9px] font-bold text-blue-900 normal-case bg-blue-200/90 px-1 rounded mt-0.5">
-                      ✓ Acuan Reservasi WO
+                      ✓ Acuan WO
                     </span>
                   </div>
                 </th>
-                <th className="py-3.5 px-3 text-right w-24">
+                <th className="py-3 px-2 text-right">
                   <div className="flex flex-col items-end">
                     <span>STOK SAP</span>
                     <span className="text-[8.5px] font-normal text-slate-600 normal-case">(ERP PLN)</span>
                   </div>
                 </th>
-                <th className="py-3.5 px-3 text-right w-24">
+                <th className="py-3 px-2 text-right">
                   <div className="flex flex-col items-end">
                     <span>STOK MRWI</span>
-                    <span className="text-[8.5px] font-normal text-slate-600 normal-case">(Retur/Rekon)</span>
+                    <span className="text-[8.5px] font-normal text-slate-600 normal-case">(Retur)</span>
                   </div>
                 </th>
-                <th className="py-3.5 px-3 text-right w-24">
+                <th className="py-3 px-2 text-right">
                   <div className="flex flex-col items-end">
                     <span>TERALOKASI</span>
                     <span className="text-[8.5px] font-normal text-slate-600 normal-case">(WO Aktif)</span>
                   </div>
                 </th>
-                <th className="py-3.5 px-3 text-right w-24">
+                <th className="py-3 px-2 text-right">
                   <div className="flex flex-col items-end">
                     <span>SISA BEBAS</span>
-                    <span className="text-[8.5px] font-normal text-slate-600 normal-case">(Fisik - Alokasi)</span>
+                    <span className="text-[8.5px] font-normal text-slate-600 normal-case">(Fisik - Alok)</span>
                   </div>
                 </th>
-                <th className="py-3.5 px-3 text-center w-20">STATUS</th>
-                <th className="py-3.5 px-4 text-center min-w-[110px]">AKSI</th>
+                <th className="py-3 px-2 text-center">STATUS</th>
+                <th className="py-3 px-2 text-center">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">

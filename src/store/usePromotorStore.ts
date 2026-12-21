@@ -30,6 +30,7 @@ import { isTiangRabRow } from '@/data/surveyRabCalculator';
 import {
   computeAutoMaterialRealizationFromJasa,
   getTug10JasaGateStatus,
+  isWoSelesaiOpsiA,
 } from '@/lib/jasaToMaterialMapper';
 import { checkWoSweepingEligibility, deriveSweepingGroupsFromWos } from '@/lib/sweepingMapper';
 import {
@@ -966,10 +967,11 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
   },
 
   updateSurvey: (id, partial) => {
-    // Identitas pelanggan (nama, daya, alamat) ikut diperbarui di Daftung & WO turunan survey ini,
+    // Identitas pelanggan (nama, idpel, daya, alamat) ikut diperbarui di Daftung & WO turunan survey ini,
     // supaya dokumen RAB/WO dan tabel-tabelnya selalu memakai data verifikasi AP2T terakhir.
-    const identity: Partial<Pick<WorkOrderRecord, 'customerName' | 'daya' | 'location' | 'address'>> = {};
+    const identity: Partial<Pick<WorkOrderRecord, 'customerName' | 'idpel' | 'daya' | 'location' | 'address'>> = {};
     if (partial.customerName !== undefined) identity.customerName = partial.customerName;
+    if (partial.idpel !== undefined) identity.idpel = partial.idpel;
     if (partial.daya !== undefined) identity.daya = partial.daya;
     if (partial.location !== undefined) identity.location = partial.location;
     if (partial.address !== undefined) identity.address = partial.address;
@@ -992,6 +994,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
               ? {
                   ...d,
                   ...(identity.customerName !== undefined && { customerName: identity.customerName }),
+                  ...(identity.idpel !== undefined && { idpel: identity.idpel }),
                   ...(identity.daya !== undefined && { daya: identity.daya }),
                 }
               : d
@@ -1193,6 +1196,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
     // Temukan survey terkait: pass 1 berdasarkan ID exact, pass 2 fallback nama persis (tanpa .includes())
     const currentState = get();
+    const activeApprovalUser =
+      currentState.users.find((u) => u.role === 'Approval' && u.status === 'AKTIF') ||
+      currentState.users.find((u) => u.role === 'Approval');
+    const defaultApproverName = activeApprovalUser?.name || 'Asman Konstruksi';
     const targetDaftung = currentState.daftungs.find((d) => d.id === daftungId);
     const normCustName = (customerName || '').trim().toLowerCase();
     const matchedSurvey =
@@ -1323,7 +1330,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
-          approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
+          approverName: customParams?.signatures?.approverName || defaultApproverName,
           approverRole: customParams?.signatures?.approverRole || 'ASMAN KONSTRUKSI',
           approverSignature: customParams?.signatures?.approverSignature,
           creatorName: customParams?.signatures?.creatorName ?? '',
@@ -1370,7 +1377,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
-          approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
+          approverName: customParams?.signatures?.approverName || defaultApproverName,
           approverRole: customParams?.signatures?.approverRole || 'ASMAN KONSTRUKSI',
           approverSignature: customParams?.signatures?.approverSignature,
           creatorName: customParams?.signatures?.creatorName ?? '',
@@ -1422,7 +1429,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
-          approverName: customParams?.signatures?.approverName || 'WEGIG DIDIK KURNIAWAN',
+          approverName: customParams?.signatures?.approverName || defaultApproverName,
           approverRole: customParams?.signatures?.approverRole || 'ASMAN KONSTRUKSI',
           approverSignature: customParams?.signatures?.approverSignature,
           creatorName: customParams?.signatures?.creatorName ?? '',
@@ -1453,10 +1460,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
-          approverName: 'WEGIG DIDIK KURNIAWAN',
+          approverName: defaultApproverName,
           approverRole: 'ASMAN KONSTRUKSI',
-          creatorName: 'HASIAN EFRAVODITUS SITORUS',
-          creatorRole: 'TC LOLA KONS',
+          creatorName: currentState.currentUser?.name || 'Admin WO',
+          creatorRole: currentState.currentRole || 'Admin WO',
           surveyId: matchedSurvey?.id || daftungId,
           materials: p1Materials,
           jasaItems: p1JasaItems,
@@ -1477,10 +1484,10 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           submittedToAsmanAt: nowStr,
           daftungId,
           reservationStatus: 'Belum Reservasi',
-          approverName: 'WEGIG DIDIK KURNIAWAN',
+          approverName: defaultApproverName,
           approverRole: 'ASMAN KONSTRUKSI',
-          creatorName: 'HASIAN EFRAVODITUS SITORUS',
-          creatorRole: 'TC LOLA KONS',
+          creatorName: currentState.currentUser?.name || 'Admin WO',
+          creatorRole: currentState.currentRole || 'Admin WO',
           surveyId: matchedSurvey?.id || daftungId,
           materials: p2Materials,
           jasaItems: p2JasaItems,
@@ -3339,13 +3346,8 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
       const updatedWorkOrders = state.workOrders.map((w) => {
         if (w.id !== woId) return w;
-        const isProgressComplete = (w.progress || 0) >= 100 || (w.progressJasa || 0) >= 100;
-        const currentNonCloseout: Exclude<WorkOrderRecord['status'], 'Closeout'> =
-          w.status === 'Closeout' ? (w.statusBeforeCloseout || 'Konstruksi') : w.status;
-        const nextStatus = isProgressComplete ? ('Selesai' as const) : currentNonCloseout;
-        return {
+        const nextWo: WorkOrderRecord = {
           ...w,
-          ...applyWoStatus(w, nextStatus),
           returStatus: 'RETUR_DISETUJUI' as const,
           returGiNumber: trimmedReturGi || w.returGiNumber,
           returApprovedAt: nowStr,
@@ -3365,11 +3367,26 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
             };
           }),
         };
+        return {
+          ...nextWo,
+          status: isWoSelesaiOpsiA(nextWo) ? ('Selesai' as const) : nextWo.status,
+        };
+      });
+
+      const updatedDaftungs = state.daftungs.map((d) => {
+        const relWos = updatedWorkOrders.filter(
+          (w) => w.daftungId === d.id || (!!d.surveyId && (w.daftungId === d.surveyId || w.surveyId === d.surveyId))
+        );
+        if (relWos.length > 0 && relWos.every((w) => isWoSelesaiOpsiA(w))) {
+          return { ...d, status: 'Selesai' as const };
+        }
+        return d;
       });
 
       return {
         stocks: updatedStocks,
         workOrders: updatedWorkOrders,
+        daftungs: updatedDaftungs,
       };
     });
     get().addAudit(
@@ -3499,7 +3516,7 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
 
         // PENTING: Jangan menimpa sjVerificationStatus (milik TUG-9 Surat Jalan)!
         // Teruskan pengajuan retur yang telah disahkan Pengawas ke Admin Gudang (MENUNGGU_VERIFIKASI_GUDANG).
-        return {
+        const nextWo: WorkOrderRecord = {
           ...w,
           pengawasRealizationVerified: true,
           pengawasRealizationVerifiedAt: nowStr,
@@ -3512,9 +3529,23 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
           slipReturPhotos: hasRetur ? w.slipReturPhotos : [],
           materials: updatedMats,
         };
+        return {
+          ...nextWo,
+          status: isWoSelesaiOpsiA(nextWo) ? ('Selesai' as const) : nextWo.status,
+        };
       });
 
-      return { workOrders: updatedWos };
+      const updatedDaftungs = state.daftungs.map((d) => {
+        const relWos = updatedWos.filter(
+          (w) => w.daftungId === d.id || (!!d.surveyId && (w.daftungId === d.surveyId || w.surveyId === d.surveyId))
+        );
+        if (relWos.length > 0 && relWos.every((w) => isWoSelesaiOpsiA(w))) {
+          return { ...d, status: 'Selesai' as const };
+        }
+        return d;
+      });
+
+      return { workOrders: updatedWos, daftungs: updatedDaftungs };
     });
     get().addAudit(`Pengawas ${verifierName} mengesahkan realisasi material & retur WO ${woId}`, woId, 'Menu Pengawas');
     get().showToast(
@@ -4737,20 +4768,36 @@ export const usePromotorStore = create<PromotorState>((set, get) => ({
       );
       return;
     }
-    set((state) => ({
-      workOrders: state.workOrders.map((w) =>
-        w.id === woId
-          ? {
-              ...w,
-              progressJasaLocked: true,
-              progressLockedAt: new Date().toISOString(),
-              progressLockedBy: pengawasName,
-              status: 'Closeout' as const,
-              statusBeforeCloseout: w.status === 'Closeout' ? w.statusBeforeCloseout : w.status,
-            }
-          : w
-      ),
-    }));
+    set((state) => {
+      const updatedWos = state.workOrders.map((w) => {
+        if (w.id !== woId) return w;
+        const nextWo: WorkOrderRecord = {
+          ...w,
+          progressJasaLocked: true,
+          progressLockedAt: new Date().toISOString(),
+          progressLockedBy: pengawasName,
+          status: 'Closeout' as const,
+          statusBeforeCloseout: w.status === 'Closeout' ? w.statusBeforeCloseout : w.status,
+        };
+        return {
+          ...nextWo,
+          status: isWoSelesaiOpsiA(nextWo) ? ('Selesai' as const) : ('Closeout' as const),
+        };
+      });
+      const updatedDaftungs = state.daftungs.map((d) => {
+        const relWos = updatedWos.filter(
+          (w) => w.daftungId === d.id || (!!d.surveyId && (w.daftungId === d.surveyId || w.surveyId === d.surveyId))
+        );
+        if (relWos.length > 0 && relWos.every((w) => isWoSelesaiOpsiA(w))) {
+          return { ...d, status: 'Selesai' as const };
+        }
+        return d;
+      });
+      return {
+        workOrders: updatedWos,
+        daftungs: updatedDaftungs,
+      };
+    });
     get().addAudit(
       `Pengawas ${pengawasName} MENGUNCI progres jasa WO ${woId} (${target.progressJasa ?? 0}%) — WO masuk Closeout & siap proses TUG-10`,
       woId,

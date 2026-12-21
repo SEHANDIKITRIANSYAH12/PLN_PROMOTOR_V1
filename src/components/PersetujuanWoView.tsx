@@ -219,14 +219,14 @@ export const PersetujuanWoView: React.FC = () => {
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-[#f8fafc] border-b border-slate-200 text-[10.5px] font-semibold text-slate-500 uppercase tracking-wider">
               <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-4">NO. WORK ORDER</th>
-                <th className="py-3 px-4">PELANGGAN & IDPEL</th>
-                <th className="py-3 px-4 text-center">PAKET</th>
-                <th className="py-3 px-4">VENDOR PELAKSANA</th>
-                <th className="py-3 px-4">PENGAWAS PLN</th>
-                <th className="py-3 px-4 text-right">VOLUME MATERIAL</th>
-                <th className="py-3 px-4 text-center">STATUS</th>
-                <th className="py-3 px-4 text-center w-44">AKSI KEPUTUSAN</th>
+                <th className="py-2.5 px-2.5">NO. WORK ORDER</th>
+                <th className="py-2.5 px-2.5">PELANGGAN & IDPEL</th>
+                <th className="py-2.5 px-2 text-center">PAKET</th>
+                <th className="py-2.5 px-2.5">VENDOR PELAKSANA</th>
+                <th className="py-2.5 px-2.5">PENGAWAS PLN</th>
+                <th className="py-2.5 px-2 text-right">VOLUME</th>
+                <th className="py-2.5 px-2 text-center">STATUS</th>
+                <th className="py-2.5 px-2.5 text-center">AKSI KEPUTUSAN</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -358,14 +358,14 @@ export const PersetujuanWoView: React.FC = () => {
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-[#f8fafc] border-b border-slate-200 text-[10.5px] font-semibold text-slate-500 uppercase tracking-wider">
               <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-4">NO. WORK ORDER</th>
-                <th className="py-3 px-4">PELANGGAN</th>
-                <th className="py-3 px-4">VENDOR</th>
-                <th className="py-3 px-4">PENANGGUNG JAWAB (ASMAN)</th>
-                <th className="py-3 px-4 text-center">TANDA TANGAN</th>
-                <th className="py-3 px-4">CATATAN / ALASAN</th>
-                <th className="py-3 px-4 text-center">STATUS KEPUTUSAN</th>
-                <th className="py-3 px-4 text-center w-24">DOKUMEN</th>
+                <th className="py-2.5 px-2.5">NO. WORK ORDER</th>
+                <th className="py-2.5 px-2.5">PELANGGAN</th>
+                <th className="py-2.5 px-2.5">VENDOR</th>
+                <th className="py-2.5 px-2.5">PENANGGUNG JAWAB</th>
+                <th className="py-2.5 px-2 text-center">TTD</th>
+                <th className="py-2.5 px-2.5">CATATAN / ALASAN</th>
+                <th className="py-2.5 px-2 text-center">STATUS</th>
+                <th className="py-2.5 px-2 text-center">DOKUMEN</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

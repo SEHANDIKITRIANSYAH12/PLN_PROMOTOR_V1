@@ -164,30 +164,18 @@ Jika aplikasi dan PostgreSQL sehat, respons HTTP `200`:
 ```
 
 ### Backup Harian Database & Upload (`cron`)
-Simpan script backup misalnya di `/usr/local/bin/backup-promotor.sh`:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-
-BACKUP_DIR="/var/backups/promotor"
-STAMP=$(date +%Y-%m-%d_%H%M)
-mkdir -p "$BACKUP_DIR"
-
-# Backup PostgreSQL
-PGPASSWORD="GANTI_PASSWORD_KUAT" pg_dump -h 127.0.0.1 -U promotor_user promotor_db | gzip > "$BACKUP_DIR/db_$STAMP.sql.gz"
-
-# Backup folder upload foto & tanda tangan
-tar -czf "$BACKUP_DIR/uploads_$STAMP.tar.gz" -C /var/lib/promotor uploads
-
-# Hapus backup lebih lama dari 14 hari
-find "$BACKUP_DIR" -type f -mtime +14 -delete
-```
+Proyek sudah menyediakan script siap pakai di [`scripts/backup-promotor.sh`](../scripts/backup-promotor.sh) dan [`scripts/restore-promotor.sh`](../scripts/restore-promotor.sh) yang otomatis membaca `DATABASE_URL` dan `UPLOAD_DIR` dari `.env` serta membersihkan arsip lebih lama dari 14 hari (`RETENTION_DAYS`).
 
 Tambahkan ke `crontab -e` agar jalan tiap pukul `02:00`:
 
 ```cron
-0 2 * * * /usr/local/bin/backup-promotor.sh
+0 2 * * * /path/to/PLN_PROMOTOR_V1/scripts/backup-promotor.sh >> /var/log/promotor-backup.log 2>&1
+```
+
+Untuk simulasi/pemulihan darurat:
+
+```bash
+./scripts/restore-promotor.sh /var/backups/promotor/db/promotor-db-YYYYMMDD-HHMMSS.dump /var/backups/promotor/uploads/promotor-uploads-YYYYMMDD-HHMMSS.tar.gz
 ```
 
 ---

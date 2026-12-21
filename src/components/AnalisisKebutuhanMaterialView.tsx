@@ -824,31 +824,31 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
         {/* Tabel Analisis Kebutuhan Material Bersih & Rapi */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[11px] tracking-wider">
+            <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[10.5px] tracking-wider">
               <tr className="divide-x divide-blue-200">
-                <th className="p-3 px-3.5 w-12 text-center">NO</th>
-                <th className="p-3 px-4 w-36 font-mono text-center">NOMOR MATERIAL</th>
-                <th className="p-3 px-4 min-w-[260px]">NAMA MATERIAL</th>
+                <th className="py-2.5 px-2 w-10 text-center">NO</th>
+                <th className="py-2.5 px-2.5 font-mono text-center">NO MATERIAL</th>
+                <th className="py-2.5 px-2.5">NAMA MATERIAL</th>
                 
                 {/* Blok Biru Sesuai Permintaan Client */}
-                <th className="p-3 px-4 w-36 text-right bg-blue-200/70 text-blue-950 font-bold">
-                  POTENSI DAFTUNG (SURVEY)
+                <th className="py-2.5 px-2 text-right bg-blue-200/70 text-blue-950 font-bold">
+                  POTENSI DAFTUNG
                 </th>
-                <th className="p-3 px-4 w-28 text-right">DAFTUNG</th>
-                <th className="p-3 px-4 w-28 text-right">RESERVASI</th>
+                <th className="py-2.5 px-2 text-right">DAFTUNG</th>
+                <th className="py-2.5 px-2 text-right">RESERVASI</th>
                 
                 {/* Daftung Belum Reservasi (Daftung - Reservasi) */}
-                <th className="p-3 px-4 w-44 text-right bg-blue-200/70 text-blue-950 font-bold">
+                <th className="py-2.5 px-2 text-right bg-blue-200/70 text-blue-950 font-bold">
                   <div className="flex flex-col items-end">
-                    <span>DAFTUNG BELUM RESERVASI</span>
-                    <span className="text-[9px] font-normal text-blue-800 normal-case">(Daftung - Reservasi)</span>
+                    <span>BELUM RESERVASI</span>
+                    <span className="text-[8.5px] font-normal text-blue-800 normal-case">(Daftung - Res)</span>
                   </div>
                 </th>
-                <th className="p-3 px-4 w-32 text-right bg-slate-100/80 text-slate-900 font-black">
+                <th className="py-2.5 px-2 text-right bg-slate-100/80 text-slate-900 font-black">
                   TOTAL KEBUTUHAN
                 </th>
-                <th className="p-3 px-4 w-32 text-right">STOK GUDANG</th>
-                <th className="p-3 px-4 w-36 text-center">SAFETY STOCK</th>
+                <th className="py-2.5 px-2 text-right">STOK GUDANG</th>
+                <th className="py-2.5 px-2 text-center">SAFETY STOCK</th>
               </tr>
             </thead>
 

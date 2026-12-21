@@ -407,26 +407,25 @@ export const ContractView: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#f8fafc] text-slate-500 uppercase font-semibold tracking-wider border-b border-slate-200 text-[10.5px]">
+            <thead className="bg-[#f8fafc] text-slate-500 uppercase font-semibold tracking-wider border-b border-slate-200 text-[10px]">
               <tr className="divide-x divide-slate-200">
-                <th className="py-3 px-4">NO. SPK</th>
-                <th className="py-3 px-4">VENDOR</th>
-                <th className="py-3 px-3 text-center">PAKET</th>
-                <th className="py-3 px-4">MASA BERLAKU</th>
-                <th className="py-3 px-4">AMANDEMEN WAKTU</th>
-                <th className="py-3 px-4">PENGAWAS LAPANGAN</th>
-                <th className="py-3 px-4">NILAI KONTRAK</th>
-                <th className="py-3 px-4">TERPAKAI WO</th>
-                <th className="py-3 px-3 text-center">% TERPAKAI WO</th>
-                <th className="py-3 px-4">SISA</th>
-                <th className="py-3 px-3 text-center">STATUS</th>
-                <th className="py-3 px-3 text-center w-20">AKSI</th>
+                <th className="py-2.5 px-2.5">NO. SPK</th>
+                <th className="py-2.5 px-2.5">VENDOR</th>
+                <th className="py-2.5 px-2 text-center">PAKET</th>
+                <th className="py-2.5 px-2.5">MASA BERLAKU</th>
+                <th className="py-2.5 px-2.5">AMANDEMEN</th>
+                <th className="py-2.5 px-2.5">PENGAWAS</th>
+                <th className="py-2.5 px-2.5">NILAI KONTRAK</th>
+                <th className="py-2.5 px-2.5">TERPAKAI WO</th>
+                <th className="py-2.5 px-2.5">SISA</th>
+                <th className="py-2.5 px-2 text-center">STATUS</th>
+                <th className="py-2.5 px-2 text-center">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-800">
               {filteredContracts.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-12 text-center text-slate-400">
+                  <td colSpan={11} className="py-12 text-center text-slate-400">
                     <FileCheck2 className="w-8 h-8 mx-auto mb-2 opacity-40 text-amber-500" />
                     Tidak ada master kontrak yang sesuai dengan kriteria filter.
                   </td>
@@ -539,22 +538,20 @@ export const ContractView: React.FC = () => {
                         {formatRp(nilai)}
                       </td>
 
-                      {/* TERPAKAI WO */}
-                      <td className="py-4 px-4 text-slate-800 font-medium text-xs whitespace-nowrap" title={`Rp ${used.toLocaleString('id-ID')}`}>
-                        {formatRp(used)}
-                      </td>
-
-                      {/* PERSENTASE ANTARA WO DENGAN NILAI KONTRAK */}
-                      <td className="py-4 px-3 text-center whitespace-nowrap">
+                      {/* TERPAKAI WO & PERSENTASE */}
+                      <td className="py-3 px-2.5 text-slate-800 font-medium text-xs" title={`Rp ${used.toLocaleString('id-ID')}`}>
                         {(() => {
                           const pct = nilai > 0 ? (used / nilai) * 100 : 0;
                           const colors = getUsageColorClasses(pct);
                           return (
-                            <div className="inline-flex flex-col items-center min-w-[70px]">
-                              <span className={`text-xs font-bold ${colors.text}`}>
-                                {pct.toFixed(1)}%
-                              </span>
-                              <div className="w-16 h-1.5 bg-slate-100 rounded-full mt-1 overflow-hidden border border-slate-200">
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="font-semibold">{formatRp(used)}</span>
+                                <span className={`text-[10.5px] font-bold ${colors.text}`}>
+                                  {pct.toFixed(1)}%
+                                </span>
+                              </div>
+                              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
                                 <div
                                   className={`h-full rounded-full transition-all duration-300 ${colors.bar}`}
                                   style={{ width: `${Math.min(pct, 100)}%` }}
