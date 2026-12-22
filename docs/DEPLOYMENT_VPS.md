@@ -12,6 +12,23 @@ Pastikan VPS sudah terpasang:
 - **Nginx** dan **Certbot** (`certbot python3-certbot-nginx`)
 - **PM2** (`npm install -g pm2`) atau `systemd`
 
+Contoh instalasi cepat di **Ubuntu 24.04 / 22.04 LTS**:
+
+```bash
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y curl git postgresql postgresql-contrib nginx certbot python3-certbot-nginx ufw
+
+# Pasang Node.js 20 LTS & PM2
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+sudo npm install -g pm2
+
+# Buka firewall dasar (SSH, HTTP, HTTPS)
+sudo ufw allow OpenSSH
+sudo ufw allow 'Nginx Full'
+sudo ufw --force enable
+```
+
 ---
 
 ## 2. Siapkan Database PostgreSQL & Direktori Storage
@@ -43,11 +60,13 @@ chmod -R 750 /var/lib/promotor
 
 ---
 
-## 3. Konfigurasi `.env`
+## 3. Clone Repo & Konfigurasi `.env`
 
-Masuk ke folder aplikasi (`promotor_pln_new_konsep`) lalu buat `.env` berdasarkan `.env.example`:
+Clone repository ke VPS (jika belum ada), lalu masuk ke folder `PLN_PROMOTOR_V1` dan buat `.env` berdasarkan `.env.example`:
 
 ```bash
+git clone https://github.com/SEHANDIKITRIANSYAH12/PLN_PROMOTOR_V1.git
+cd PLN_PROMOTOR_V1
 cp .env.example .env
 ```
 
@@ -71,7 +90,7 @@ NODE_ENV="production"
 
 ## 4. Install, Migrasi Database & Build Production
 
-Jalankan perintah berikut di dalam folder `promotor_pln_new_konsep`:
+Jalankan perintah berikut di dalam folder `PLN_PROMOTOR_V1`:
 
 ```bash
 npm ci
