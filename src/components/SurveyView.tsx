@@ -1204,15 +1204,15 @@ export const SurveyView: React.FC = () => {
         </div>
 
         {/* DESKTOP TABLE VIEW (md+) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[11px] tracking-wider">
-              <tr className="divide-x divide-blue-200">
-                <th className="py-3.5 px-4">No. Survey</th>
-                <th className="py-3.5 px-4">Nama Pelanggan</th>
-                <th className="py-3.5 px-4">Lokasi</th>
-                <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-4 text-center">Aksi</th>
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
+              <tr>
+                <th className="py-2.5 px-3 w-[13%]">No. Survey</th>
+                <th className="py-2.5 px-3 w-[21%]">Nama Pelanggan</th>
+                <th className="py-2.5 px-3 w-[26%]">Lokasi</th>
+                <th className="py-2.5 px-3 w-[15%] text-center">Status</th>
+                <th className="py-2.5 px-3 w-[25%] text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -1243,7 +1243,7 @@ export const SurveyView: React.FC = () => {
                   </td>
                   <td className="py-3 px-4 font-bold text-slate-900">{s.customerName}</td>
                   <td className="py-3 px-4 font-bold text-slate-800">{s.location}</td>
-                  <td className="py-3 px-4 whitespace-nowrap">
+                  <td className="py-3 px-4 text-center">
                     {s.isOfflineDraft ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
                         <WifiOff className="w-3 h-3 text-amber-600" />
@@ -1276,8 +1276,8 @@ export const SurveyView: React.FC = () => {
                       </span>
                     )}
                   </td>
-                  <td className="py-3 px-4 text-center whitespace-nowrap">
-                    <div className="flex items-center justify-center gap-1.5">
+                  <td className="py-2.5 px-3 text-right">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
                       {s.isOfflineDraft && (
                         <button
                           type="button"
@@ -1290,17 +1290,17 @@ export const SurveyView: React.FC = () => {
                             await syncNowAndReload();
                             showToast(`✓ Survey ${s.id} berhasil disinkronkan ke server PLN!`);
                           }}
-                          className="px-2.5 py-1.5 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg transition shadow-xs flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-1 text-[11px] text-white bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg transition shadow-xs inline-flex items-center gap-1 cursor-pointer"
                           title="Sinkronkan data offline ini ke server PLN"
                         >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Sinkronkan</span>
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Sinkron</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => openSurveyFromRecord(s, true)}
-                        className="px-2.5 py-1.5 text-xs text-blue-600 bg-blue-50 hover:bg-blue-100 font-semibold rounded-lg transition border border-blue-200 cursor-pointer"
+                        className="px-2 py-1 text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 font-semibold rounded-lg transition border border-blue-200 cursor-pointer"
                       >
                         Detail
                       </button>
@@ -1310,11 +1310,11 @@ export const SurveyView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => openSurveyFromRecord(s, false)}
-                          className="px-2.5 py-1.5 text-xs text-white bg-amber-600 hover:bg-amber-500 font-bold rounded-lg transition shadow-xs flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-1 text-[11px] text-white bg-amber-600 hover:bg-amber-500 font-bold rounded-lg transition shadow-xs inline-flex items-center gap-1 cursor-pointer"
                           title={s.status === 'Perlu Revisi' ? `Revisi teknis survey: ${s.revisiReason || ''}` : 'Ubah draf survey'}
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>{s.status === 'Perlu Revisi' ? 'Revisi Survey' : 'Edit Draf'}</span>
+                          <RotateCcw className="w-3 h-3" />
+                          <span>{s.status === 'Perlu Revisi' ? 'Revisi' : 'Edit'}</span>
                         </button>
                       )}
 
@@ -1325,10 +1325,10 @@ export const SurveyView: React.FC = () => {
                             setCurrentPage('pradaftung');
                             showToast(`✓ Survey ${s.id} masuk ke Potensi Daftung (Menunggu Verifikasi AP2T)`);
                           }}
-                          className="px-3 py-1.5 text-xs text-white bg-blue-600 hover:bg-blue-500 font-bold rounded-lg transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                          className="px-2 py-1 text-[11px] text-white bg-blue-600 hover:bg-blue-500 font-bold rounded-lg transition shadow-xs inline-flex items-center gap-1 cursor-pointer"
                           title="Kirim survey ini ke Potensi Daftung untuk Verifikasi AP2T"
                         >
-                          <span>Kirim ke Potensi Daftung →</span>
+                          <span>Kirim AP2T →</span>
                         </button>
                       )}
 
@@ -1338,11 +1338,11 @@ export const SurveyView: React.FC = () => {
                           onClick={() => {
                             setCurrentPage('pradaftung');
                           }}
-                          className="px-2.5 py-1.5 text-xs text-amber-800 font-bold bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 flex items-center gap-1.5 transition cursor-pointer"
+                          className="px-2 py-1 text-[11px] text-amber-800 font-bold bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 inline-flex items-center gap-1 transition cursor-pointer"
                           title="Buka Verifikasi AP2T di menu Potensi Daftung"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
-                          <span>Verifikasi AP2T →</span>
+                          <span>Cek AP2T →</span>
                         </button>
                       )}
 
@@ -1352,11 +1352,11 @@ export const SurveyView: React.FC = () => {
                           onClick={() => {
                             setCurrentPage('pradaftung');
                           }}
-                          className="px-2.5 py-1.5 text-xs text-emerald-800 font-bold bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 flex items-center gap-1.5 transition cursor-pointer"
-                          title="Buka data di Tabel Potensi Daftung"
+                          className="px-2 py-1 text-[11px] text-emerald-800 font-bold bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 inline-flex items-center gap-1 transition cursor-pointer"
+                          title="Buka data di Tabel Potensi Daftung (Siap Apply WO)"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Potensi Daftung (Siap WO) →</span>
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                          <span>Siap WO →</span>
                         </button>
                       )}
 
@@ -1367,11 +1367,11 @@ export const SurveyView: React.FC = () => {
                             setActiveDaftungTab('daftung');
                             setCurrentPage('daftung');
                           }}
-                          className="px-2.5 py-1.5 text-xs text-emerald-800 font-bold bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 flex items-center gap-1.5 transition cursor-pointer"
+                          className="px-2 py-1 text-[11px] text-emerald-800 font-bold bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 inline-flex items-center gap-1 transition cursor-pointer"
                           title="Buka data resmi di Daftar Tunggu"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Masuk Daftung ✓</span>
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                          <span>Daftung ✓</span>
                         </button>
                       )}
 

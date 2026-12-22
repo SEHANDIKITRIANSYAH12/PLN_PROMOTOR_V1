@@ -772,6 +772,7 @@ export const WorkOrderView: React.FC = () => {
               const progMat = w.progressMaterial !== undefined ? w.progressMaterial : 0;
               const progJas = w.progressJasa !== undefined ? w.progressJasa : (isCompleted ? 100 : w.progress || 0);
               const s1 = parseSupervisor(w.supervisor1 || w.supervisor);
+              const s2 = w.supervisor2 ? parseSupervisor(w.supervisor2) : null;
 
               return (
                 <div
@@ -788,8 +789,20 @@ export const WorkOrderView: React.FC = () => {
                         </span>
                       </div>
                       <div className="font-bold text-slate-800 text-xs mt-1">{w.customerName}</div>
-                      <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">
-                        {w.vendor} • P1: {s1.name}
+                      <div className="text-[10.5px] text-slate-600 font-medium mt-0.5 truncate">
+                        {w.vendor}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[10px] text-slate-500">
+                        <span className="inline-flex items-center gap-1 min-w-0">
+                          <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                          <span className="truncate">{s1.name}</span>
+                        </span>
+                        {s2 && (
+                          <span className="inline-flex items-center gap-1 min-w-0">
+                            <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">P2</span>
+                            <span className="truncate">{s2.name}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
@@ -979,15 +992,17 @@ export const WorkOrderView: React.FC = () => {
                           <span className="truncate" title={w.supervisor1 || w.supervisor}>
                             {s1.name}
                           </span>
-                          {s2 && (
-                            <span
-                              className="text-[9.5px] text-slate-400 shrink-0"
-                              title={`Pengawas 2: ${s2.name}${s2.role ? ` (${s2.role})` : ''}`}
-                            >
-                              + P2
-                            </span>
-                          )}
                         </div>
+                        {s2 && (
+                          <div className="flex items-center gap-1 mt-0.5 text-[10.5px] text-slate-600 min-w-0">
+                            <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                              P2
+                            </span>
+                            <span className="truncate" title={`Pengawas 2: ${s2.name}${s2.role ? ` (${s2.role})` : ''}`}>
+                              {s2.name}
+                            </span>
+                          </div>
+                        )}
                         {w.supervisorHistory && w.supervisorHistory.length > 0 && (
                           <div className="mt-0.5">
                             <span className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-amber-700">

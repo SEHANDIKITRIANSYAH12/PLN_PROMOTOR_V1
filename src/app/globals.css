@@ -92,6 +92,28 @@ table.no-col-border td {
   border-right: none !important;
 }
 
+/* ========================================================================= */
+/* STANDAR TABEL COMPACT DI LAYAR (DESKTOP / TABLET)                         */
+/* Padding seragam & padat agar tidak ada ruang kosong berlebih antar baris  */
+/* ========================================================================= */
+@media screen {
+  table thead th {
+    padding-top: 0.55rem;
+    padding-bottom: 0.55rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+    line-height: 1.25;
+  }
+
+  table tbody td {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+    vertical-align: middle;
+  }
+}
+
 /* Standar Format Cetak Dokumen Resmi PLN */
 @media print {
   @page {

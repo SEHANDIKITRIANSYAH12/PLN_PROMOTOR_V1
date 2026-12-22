@@ -235,6 +235,18 @@ export const PersetujuanWoView: React.FC = () => {
                     <div className="text-[10.5px] text-slate-500 mt-0.5">
                       {wo.vendor} • {(wo.materials || []).length} Item Material
                     </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[10px] text-slate-600">
+                      <span className="inline-flex items-center gap-1 min-w-0">
+                        <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                        <span className="truncate">{(wo.supervisor1 || wo.supervisor || '—').split(' (')[0]}</span>
+                      </span>
+                      {wo.supervisor2 && (
+                        <span className="inline-flex items-center gap-1 min-w-0">
+                          <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">P2</span>
+                          <span className="truncate">{wo.supervisor2.split(' (')[0]}</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
                     Tunggu Asman
@@ -325,10 +337,16 @@ export const PersetujuanWoView: React.FC = () => {
                           <Building2 className="w-3 h-3 text-purple-600 shrink-0" />
                           <span className="truncate">{wo.vendor}</span>
                         </div>
-                        <div className="text-slate-500 flex items-center gap-1 text-[10.5px] mt-1 truncate" title={wo.supervisor1 || wo.supervisor}>
-                          <HardHat className="w-3 h-3 text-blue-600 shrink-0" />
-                          <span className="truncate">{wo.supervisor1 || wo.supervisor}</span>
+                        <div className="text-slate-600 flex items-center gap-1 text-[10.5px] mt-1 min-w-0" title={wo.supervisor1 || wo.supervisor}>
+                          <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                          <span className="truncate">{(wo.supervisor1 || wo.supervisor || '—').split(' (')[0]}</span>
                         </div>
+                        {wo.supervisor2 && (
+                          <div className="text-slate-600 flex items-center gap-1 text-[10.5px] mt-0.5 min-w-0" title={wo.supervisor2}>
+                            <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">P2</span>
+                            <span className="truncate">{wo.supervisor2.split(' (')[0]}</span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-center align-middle">
                         <span className="font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">

@@ -123,16 +123,16 @@ export const AuditView: React.FC = () => {
         </div>
 
         {/* DESKTOP TABLE VIEW (md+) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-blue-100/80 border-b border-blue-200 text-slate-900 uppercase font-bold text-[11px] tracking-wider">
-              <tr className="divide-x divide-blue-200">
-                <th className="p-3 px-4">Waktu</th>
-                <th className="p-3 px-4">Pengguna / Peran</th>
-                <th className="p-3 px-4">Aktivitas</th>
-                <th className="p-3 px-4">Objek Ref</th>
-                <th className="p-3 px-4">Modul Sumber</th>
-                {isSuperAdmin && <th className="p-3 px-3 text-center w-16">Aksi</th>}
+        <div className="hidden md:block w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
+              <tr>
+                <th className="py-2.5 px-3 w-[15%]">Waktu</th>
+                <th className="py-2.5 px-3 w-[18%]">Pengguna / Peran</th>
+                <th className="py-2.5 px-3 w-[34%]">Aktivitas</th>
+                <th className="py-2.5 px-3 w-[15%]">Objek Ref</th>
+                <th className="py-2.5 px-3 w-[12%]">Modul Sumber</th>
+                {isSuperAdmin && <th className="py-2.5 px-2 text-center w-[6%]">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

@@ -334,48 +334,41 @@ export const MasterPenyulangUlpView: React.FC = () => {
               )}
             </div>
 
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-100/80 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase tracking-wider">
-                    <th className="py-3 px-4">Nama Penyulang</th>
-                    <th className="py-3 px-4 text-center w-36">Status</th>
-                    <th className="py-3 px-4 text-center w-28">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {paginatedPenyulangs.length === 0 ? (
-                    <tr>
-                      <td colSpan={3} className="py-10 text-center text-slate-400">
-                        Tidak ada data penyulang yang sesuai pencarian.
-                      </td>
-                    </tr>
-                  ) : (
-                    paginatedPenyulangs.map((p) => (
-                      <tr key={p.id} className="hover:bg-blue-50/30 transition">
-                        <td className="py-3 px-4 font-bold text-slate-900">{p.name}</td>
-                        <td className="py-3 px-4 text-center">
-                          <span
-                            className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                              p.status === 'AKTIF'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-slate-100 text-slate-600 border-slate-200'
-                            }`}
-                          >
-                            {p.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <div className="inline-flex items-center gap-1.5">
-                            <EditActionButton size="sm" onClick={() => openEditPenyulang(p)} title="Edit Penyulang" />
-                            <DeleteActionButton size="sm" onClick={() => handleDeletePenyulang(p)} title="Hapus Penyulang" />
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+            <div className="hidden md:block p-3.5">
+              {paginatedPenyulangs.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  Tidak ada data penyulang yang sesuai pencarian.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {paginatedPenyulangs.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30 transition"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <Zap className={`w-3.5 h-3.5 shrink-0 ${p.status === 'AKTIF' ? 'text-amber-500' : 'text-slate-300'}`} />
+                        <span className="font-bold text-slate-900 text-xs truncate" title={p.name}>
+                          {p.name}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[9.5px] font-bold border ${
+                            p.status === 'AKTIF'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                        <EditActionButton size="sm" onClick={() => openEditPenyulang(p)} title="Edit Penyulang" />
+                        <DeleteActionButton size="sm" onClick={() => handleDeletePenyulang(p)} title="Hapus Penyulang" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="p-4 border-t border-slate-200">
               <Pagination
@@ -437,16 +430,16 @@ export const MasterPenyulangUlpView: React.FC = () => {
               )}
             </div>
 
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-100/80 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase tracking-wider">
-                    <th className="py-3 px-4">Kode Unit</th>
-                    <th className="py-3 px-4">Nama Unit Layanan Pelanggan (ULP)</th>
-                    <th className="py-3 px-4">Alamat Kantor</th>
-                    <th className="py-3 px-4">Manager / TL Teknik</th>
-                    <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4 text-center w-28">Aksi</th>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-2.5 px-3 w-[11%]">Kode Unit</th>
+                    <th className="py-2.5 px-3 w-[22%]">Nama ULP</th>
+                    <th className="py-2.5 px-3 w-[32%]">Alamat Kantor</th>
+                    <th className="py-2.5 px-3 w-[16%]">Manager / TL</th>
+                    <th className="py-2.5 px-3 w-[10%] text-center">Status</th>
+                    <th className="py-2.5 px-3 w-[9%] text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
