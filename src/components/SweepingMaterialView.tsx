@@ -655,7 +655,7 @@ export const SweepingMaterialView: React.FC = () => {
                     setWoPage(1);
                   }}
                   placeholder="Cari No. WO, No. SPK, Pelanggan, Vendor, atau Nomor GI..."
-                  className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition"
+                  className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition promotor-table-control"
                 />
                 {woSearchTerm && (
                   <button
@@ -676,7 +676,7 @@ export const SweepingMaterialView: React.FC = () => {
                     setWoVendorFilter(e.target.value);
                     setWoPage(1);
                   }}
-                  className="py-2 px-3 text-xs font-bold rounded-xl border border-slate-300 bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="py-2 px-3 text-xs font-bold rounded-xl border border-slate-300 bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 promotor-table-control"
                 >
                   <option value="ALL">Semua Vendor Pelaksana</option>
                   {vendorOptions.map((v) => (
@@ -1080,7 +1080,7 @@ export const SweepingMaterialView: React.FC = () => {
                   setArsipPage(1);
                 }}
                 placeholder="Cari No. Sweeping, No. WO, No. SPK, Pekerjaan, atau Vendor..."
-                className="w-full pl-9 pr-8 py-1.5 text-xs bg-slate-50 hover:bg-slate-100/70 border border-slate-200 rounded-lg font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition"
+                className="w-full pl-9 pr-8 py-1.5 text-xs bg-slate-50 hover:bg-slate-100/70 border border-slate-200 rounded-lg font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition promotor-table-control"
               />
               {searchTerm && (
                 <button

@@ -851,7 +851,7 @@ export const VerifikasiPengawasView: React.FC = () => {
               placeholder="Cari No. WO, SPK, Pelanggan, Vendor, Surat Jalan..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition shadow-2xs"
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition shadow-2xs promotor-table-control"
             />
           </div>
           <div className="text-xs text-slate-500 flex items-center gap-1.5 self-end sm:self-auto font-medium">

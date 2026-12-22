@@ -664,7 +664,7 @@ export const MasterKhsView: React.FC = () => {
                   setSearchTerm(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full h-9 pl-9 pr-3 border border-slate-200 rounded-xl text-xs text-slate-800 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
+                className="w-full h-9 pl-9 pr-3 border border-slate-200 rounded-xl text-xs text-slate-800 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 promotor-table-control"
               />
             </div>
 
@@ -675,7 +675,7 @@ export const MasterKhsView: React.FC = () => {
                   setSelectedSubKategori(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="h-9 px-3 border border-slate-200 rounded-xl text-xs text-slate-700 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 cursor-pointer w-full sm:w-56 truncate"
+                className="h-9 px-3 border border-slate-200 rounded-xl text-xs text-slate-700 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 cursor-pointer w-full sm:w-56 truncate promotor-table-control"
               >
                 <option value="ALL">Semua Sub-Kelompok</option>
                 {subKategoris.map((p) => (
@@ -689,7 +689,7 @@ export const MasterKhsView: React.FC = () => {
                   setStatusFilter(e.target.value as typeof statusFilter);
                   setCurrentPage(1);
                 }}
-                className="h-9 px-3 border border-slate-200 rounded-xl text-xs text-slate-700 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 cursor-pointer w-full sm:w-44"
+                className="h-9 px-3 border border-slate-200 rounded-xl text-xs text-slate-700 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 cursor-pointer w-full sm:w-44 promotor-table-control"
               >
                 <option value="ALL">Semua Status</option>
                 <option value="CUSTOM">Adendum ({customItemsInTab})</option>

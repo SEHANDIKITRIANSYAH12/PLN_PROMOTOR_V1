@@ -1018,7 +1018,7 @@ ${signatureBlock}
   if (!isOpen || !survey) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto rab-modal-backdrop print:bg-transparent print:p-0 print:m-0 print:static print:overflow-visible print:block print:inset-auto">
+    <div className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-stretch justify-center overflow-hidden p-0 sm:items-center sm:overflow-y-auto sm:p-4 rab-modal-backdrop print:bg-transparent print:p-0 print:m-0 print:static print:overflow-visible print:block print:inset-auto">
       {/* CSS Khusus Print A4 Portrait Resmi PLN (Isolasi Murni Dokumen WO - Maksimal 1-2 Halaman) */}
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
@@ -1082,6 +1082,7 @@ ${signatureBlock}
           .print-compact-table {
             font-size: 6.3pt !important;
             width: 100% !important;
+            min-width: 0 !important;
             table-layout: auto !important;
             border-collapse: collapse !important;
           }
@@ -1117,14 +1118,14 @@ ${signatureBlock}
         }
       `}} />
 
-      <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[94vh] flex flex-col shadow-2xl border border-slate-300 font-sans text-slate-800 animate-in fade-in zoom-in-95 duration-150 rab-modal-card print:border-none print:shadow-none print:rounded-none print:max-h-none print:w-full print:max-w-none print:p-0 print:m-0 print:block">
+      <div className="bg-white h-[100dvh] max-h-[100dvh] w-full max-w-5xl rounded-none flex flex-col shadow-2xl border-0 sm:h-auto sm:max-h-[94vh] sm:rounded-2xl sm:border sm:border-slate-300 font-sans text-slate-800 animate-in fade-in zoom-in-95 duration-150 rab-modal-card print:border-none print:shadow-none print:rounded-none print:h-auto print:max-h-none print:w-full print:max-w-none print:p-0 print:m-0 print:block">
         
         {/* Top Control Bar (Hidden on Print) */}
-        <div className="p-3.5 px-5 bg-slate-900 text-white rounded-t-2xl flex items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
+        <div className="flex flex-col gap-2 bg-slate-900 px-3 py-3 text-white sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:rounded-t-2xl sm:px-5 sm:py-3.5 print:hidden">
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="text-[10px] font-bold uppercase leading-tight tracking-wider text-slate-200 sm:text-xs">
                 {isWoMode ? 'Dokumen Resmi Work Order Pelaksanaan (KHS 2026)' : 'Dokumen Resmi Output RAB Hasil Survey'}
               </span>
             </div>
@@ -1133,7 +1134,7 @@ ${signatureBlock}
             {isWoMode ? (
               tabWos.length > 1 ? (
                 /* Beberapa WO milik pelanggan dibuka lewat tab: WO P1 | WO P2 | WO Tiang */
-                <div className="flex items-center bg-slate-800 p-0.5 rounded-xl text-xs font-bold border border-slate-700 gap-0.5">
+                <div className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-slate-700 bg-slate-800 p-0.5 text-xs font-bold overscroll-x-contain">
                   {tabWos.map((w) => {
                     const isActive = w.id === woData?.id;
                     return (
@@ -1173,7 +1174,7 @@ ${signatureBlock}
               </span>
             ) : (
               /* Mode RAB Survey: hanya paket yang terbentuk dari isian survey */
-              <div className="flex items-center bg-slate-800 p-0.5 rounded-xl text-xs font-bold border border-slate-700">
+              <div className="flex max-w-full items-center overflow-x-auto rounded-xl border border-slate-700 bg-slate-800 p-0.5 text-xs font-bold overscroll-x-contain">
                 {surveyDocs.map((doc) => {
                   const meta = SURVEY_DOC_TABS[doc];
                   return (
@@ -1193,25 +1194,25 @@ ${signatureBlock}
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex w-full flex-wrap items-stretch gap-2 sm:w-auto sm:flex-nowrap sm:items-center">
             {canEditVolume && (
               isVolumeEditActive ? (
-                <div className="flex h-[84px] items-center gap-1.5 bg-slate-800/90 p-1 rounded-xl border border-slate-700 shadow-inner">
+                <div className="flex h-auto w-full min-w-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/90 p-1 shadow-inner sm:h-[84px] sm:w-auto sm:flex-none sm:gap-1.5">
                   {woData && (
                     <button
                       type="button"
                       onClick={() => setShowKhsPicker(true)}
-                      className="flex h-full min-w-[104px] items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 text-center text-xs font-bold text-white shadow-sm transition cursor-pointer hover:bg-blue-500"
+                      className="flex h-10 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2 text-center text-[10px] font-bold text-white shadow-sm transition cursor-pointer hover:bg-blue-500 sm:h-full sm:min-w-[104px] sm:gap-1.5 sm:px-3 sm:text-xs"
                       title="Tambahkan item jasa atau material dari Master KHS ke Work Order ini"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Tambah Item KHS</span>
+                    <span className="leading-tight">Tambah Item KHS</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={stopVolumeEdit}
-                    className="flex h-full min-w-[82px] items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-300 transition cursor-pointer hover:bg-slate-700/80 hover:text-white"
+                    className="flex h-10 min-w-[52px] flex-1 items-center justify-center gap-1 rounded-lg px-2 text-[10px] font-semibold text-slate-300 transition cursor-pointer hover:bg-slate-700/80 hover:text-white sm:h-full sm:min-w-[82px] sm:gap-1.5 sm:px-3 sm:text-xs"
                     title="Batalkan perubahan volume"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
@@ -1221,7 +1222,7 @@ ${signatureBlock}
                     type="button"
                     onClick={handleSaveVolumes}
                     disabled={!volumeEdit || volumeEdit.invalidCount > 0}
-                    className="flex h-full min-w-[112px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-center text-xs font-bold text-white shadow-sm transition-all cursor-pointer active:scale-95 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                    className="flex h-10 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 text-center text-[10px] font-bold text-white shadow-sm transition-all cursor-pointer active:scale-95 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 sm:h-full sm:min-w-[112px] sm:gap-1.5 sm:px-3.5 sm:text-xs"
                     title="Simpan volume rencana hasil revisi ke Work Order"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 text-white" />
@@ -1232,7 +1233,7 @@ ${signatureBlock}
                 <button
                   type="button"
                   onClick={() => setIsEditingVolume(true)}
-                  className="flex h-[84px] min-w-[112px] items-center justify-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-600/90 px-3.5 text-center text-xs font-bold text-white shadow-sm transition-all cursor-pointer hover:bg-indigo-600 hover:shadow-indigo-500/20 active:scale-95"
+                  className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-600/90 px-2.5 text-center text-[10px] font-bold text-white shadow-sm transition-all cursor-pointer hover:bg-indigo-600 hover:shadow-indigo-500/20 active:scale-95 sm:h-[84px] sm:min-w-[112px] sm:px-3.5 sm:text-xs"
                   title="Edit volume rencana material & jasa langsung di dokumen"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
@@ -1254,7 +1255,7 @@ ${signatureBlock}
                   initialRole: isAsmanPage ? (approverRole || 'ASMAN KONSTRUKSI') : (creatorRole || 'TC LOLA KONS'),
                   initialSig: isAsmanPage ? (approverSig || DEFAULT_WEGIG_PARAF) : (creatorSig || DEFAULT_HASIAN_PARAF),
                 })}
-                className="flex h-[84px] min-w-[112px] items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/90 px-3.5 text-center text-xs font-bold text-slate-100 shadow-sm transition-all cursor-pointer hover:bg-slate-700/90 hover:text-white active:scale-95"
+                className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/90 px-2.5 text-center text-[10px] font-bold text-slate-100 shadow-sm transition-all cursor-pointer hover:bg-slate-700/90 hover:text-white active:scale-95 sm:h-[84px] sm:min-w-[112px] sm:px-3.5 sm:text-xs"
                 title={isAsmanPage ? 'Tanda tangan digital Asman Konstruksi' : 'Atur tanda tangan digital pembuat WO'}
               >
                 <PenTool className="w-3.5 h-3.5 text-emerald-400" />
@@ -1271,18 +1272,18 @@ ${signatureBlock}
 
             <button
               onClick={handlePrint}
-              className="flex h-[84px] min-w-[112px] items-center justify-center gap-1.5 rounded-xl border border-blue-400/40 bg-blue-600 px-3.5 text-center text-xs font-bold text-white shadow-sm transition-all cursor-pointer hover:bg-blue-500 hover:shadow-blue-500/20 active:scale-95"
+              className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-blue-400/40 bg-blue-600 px-2.5 text-center text-[10px] font-bold text-white shadow-sm transition-all cursor-pointer hover:bg-blue-500 hover:shadow-blue-500/20 active:scale-95 sm:h-[84px] sm:min-w-[112px] sm:flex-none sm:px-3.5 sm:text-xs"
               title="Cetak atau unduh dokumen sebagai PDF"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Cetak / PDF</span>
             </button>
 
-            <div className="h-5 w-px bg-slate-700/80 mx-0.5" />
+            <div className="mx-0.5 hidden h-5 w-px bg-slate-700/80 sm:block" />
 
             <button
               onClick={onClose}
-              className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 active:scale-95 transition-all cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-300 transition-all cursor-pointer hover:bg-slate-800 hover:text-white active:scale-95"
               title="Tutup Dokumen (Esc)"
             >
               <X className="w-5 h-5" />
@@ -1291,7 +1292,7 @@ ${signatureBlock}
         </div>
 
         {/* Scrollable Printable Document Body */}
-        <div id="printable-rab-document" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-2 rab-modal-body print:p-0 print:m-0 print:overflow-visible print:max-h-none print:w-full">
+        <div id="printable-rab-document" className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 sm:p-6 rab-modal-body print:p-0 print:m-0 print:overflow-visible print:max-h-none print:w-full">
           
           {/* Header Box Terpadu Persis Screenshot Excel Asli */}
           <div className="border border-black bg-white text-black text-[10.5px] print:text-[6.5pt] print-full-width">
@@ -1435,8 +1436,9 @@ ${signatureBlock}
           </div>
 
           {/* Master Table Persis Screenshot Excel */}
-          <div className="border border-black overflow-x-auto bg-white print:border print:border-black print:overflow-visible print-full-width">
-            <table className="w-full text-left border-collapse border border-black bg-white text-black font-sans print-compact-table">
+          <div className="max-w-full overflow-x-auto overscroll-x-contain border border-black bg-white touch-pan-x print:border print:border-black print:overflow-visible print-full-width">
+            <div className="px-2 py-1 text-[10px] font-semibold text-slate-600 sm:hidden print:hidden">Geser tabel ke samping untuk melihat semua kolom</div>
+            <table className="w-full min-w-[760px] border-collapse border border-black bg-white text-left font-sans text-black sm:min-w-0 print-compact-table">
               <thead>
                 <tr className="bg-white text-black font-bold border-b border-black text-[10px] print:text-[6.4pt]">
                   <th rowSpan={2} className="py-1 px-1.5 w-7 text-center border border-black">
@@ -1868,16 +1870,16 @@ ${signatureBlock}
         </div>
 
         {/* Modal Footer */}
-        <div className="p-3.5 px-6 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex items-center justify-between text-xs text-slate-500 print:hidden">
+        <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:rounded-b-2xl sm:px-6 print:hidden">
           <span>
             Acuan: <b>KHS 2026 PT PLN (Persero) UP3 Banten Selatan</b>
             {isWoMode ? ' • Klik kotak tanda tangan untuk ubah/tanda tangan digital.' : ''}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 sm:shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 active:scale-95 text-white font-bold transition-all cursor-pointer shadow-xs"
+              className="min-h-11 w-full rounded-xl bg-slate-800 px-4 py-2 font-bold text-white shadow-xs transition-all cursor-pointer hover:bg-slate-900 active:scale-95 sm:w-auto"
             >
               Tutup Dokumen
             </button>

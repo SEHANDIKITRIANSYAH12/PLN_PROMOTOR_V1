@@ -71,7 +71,7 @@ export const AuditView: React.FC = () => {
                 setSearchTerm(e.target.value);
                 setAuditPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 promotor-table-control"
             />
           </div>
           <div className="text-xs text-slate-500 font-medium">

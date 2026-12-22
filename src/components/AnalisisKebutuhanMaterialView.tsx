@@ -719,7 +719,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
                   setSearchTerm(e.target.value);
                   setCurrentPageNum(1);
                 }}
-                className="w-full pl-9 pr-8 py-2 text-xs border border-slate-300 rounded-lg bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition text-slate-800 placeholder:text-slate-400"
+                className="w-full pl-9 pr-8 py-2 text-xs border border-slate-300 rounded-lg bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition text-slate-800 placeholder:text-slate-400 promotor-table-control"
               />
               {searchTerm && (
                 <button
@@ -768,7 +768,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
                   setCustomerFilter(e.target.value);
                   setCurrentPageNum(1);
                 }}
-                className="w-full px-3 py-2 text-xs border border-slate-300 bg-white rounded-lg text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium cursor-pointer truncate"
+                className="w-full px-3 py-2 text-xs border border-slate-300 bg-white rounded-lg text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium cursor-pointer truncate promotor-table-control"
                 title={customerFilter === 'ALL' ? 'Semua Pelanggan' : customerFilter}
               >
                 <option value="ALL">Semua Pelanggan ({allCustomerNames.length})</option>
@@ -790,7 +790,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
                   setCategoryFilter(e.target.value);
                   setCurrentPageNum(1);
                 }}
-                className="w-full px-3 py-2 text-xs border border-slate-300 bg-white rounded-lg text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium cursor-pointer"
+                className="w-full px-3 py-2 text-xs border border-slate-300 bg-white rounded-lg text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium cursor-pointer promotor-table-control"
               >
                 <option value="ALL">Semua Kategori ({categories.length})</option>
                 {categories.map((c) => (
@@ -811,7 +811,7 @@ export const AnalisisKebutuhanMaterialView: React.FC = () => {
                   setStatusFilter(e.target.value as typeof statusFilter);
                   setCurrentPageNum(1);
                 }}
-                className="w-full px-3 py-2 text-xs border border-slate-300 bg-white rounded-lg text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium cursor-pointer"
+                className="w-full px-3 py-2 text-xs border border-slate-300 bg-white rounded-lg text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium cursor-pointer promotor-table-control"
               >
                 <option value="ALL">Semua Status Ketersediaan</option>
                 <option value="DEFISIT">🚨 Defisit (Safety Stock &lt; 0)</option>

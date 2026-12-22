@@ -411,7 +411,7 @@ export const MasterMaterialView: React.FC = () => {
             placeholder="Cari SPK, Nota Dinas, Vendor, Judul..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-1 focus:ring-blue-500 text-xs"
+            className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-1 focus:ring-blue-500 text-xs promotor-table-control"
           />
         </div>
 
@@ -420,7 +420,7 @@ export const MasterMaterialView: React.FC = () => {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-            className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 font-medium cursor-pointer text-xs"
+            className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 font-medium cursor-pointer text-xs promotor-table-control"
           >
             <option value="ALL">Semua Status Kontrak</option>
             <option value="AKTIF">Aktif</option>

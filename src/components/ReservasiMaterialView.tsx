@@ -1510,7 +1510,7 @@ export const ReservasiMaterialView: React.FC = () => {
             placeholder="Cari No. WO, SPK, Pelanggan, Vendor, Pengawas..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition promotor-table-control"
           />
         </div>
       </div>

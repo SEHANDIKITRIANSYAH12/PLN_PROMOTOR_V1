@@ -202,7 +202,7 @@ export const WarehouseView: React.FC = () => {
                   setSearchTerm(e.target.value);
                   setStockPage(1);
                 }}
-                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 promotor-table-control"
               />
             </div>
 
@@ -212,7 +212,7 @@ export const WarehouseView: React.FC = () => {
                 setCategoryFilter(e.target.value);
                 setStockPage(1);
               }}
-              className="py-2 px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+              className="py-2 px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium promotor-table-control"
             >
               <option value="ALL">Semua Kategori ({categories.length})</option>
               {categories.map((cat) => (
@@ -228,7 +228,7 @@ export const WarehouseView: React.FC = () => {
                 setStatusFilter(e.target.value);
                 setStockPage(1);
               }}
-              className="py-2 px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer"
+              className="py-2 px-3 text-xs border border-slate-200 bg-white rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer promotor-table-control"
             >
               <option value="ALL">Semua Status ({statuses.length})</option>
               {statuses.map((st) => (

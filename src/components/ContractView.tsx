@@ -374,7 +374,7 @@ export const ContractView: React.FC = () => {
             placeholder="Cari nomor SPK, rekanan vendor, judul pekerjaan..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50/50 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+            className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50/50 focus:outline-hidden focus:ring-1 focus:ring-amber-500 promotor-table-control"
           />
         </div>
 
@@ -382,7 +382,7 @@ export const ContractView: React.FC = () => {
           <select
             value={jenisPekerjaanFilter}
             onChange={(e) => setJenisPekerjaanFilter(e.target.value as typeof jenisPekerjaanFilter)}
-            className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 cursor-pointer"
+            className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 cursor-pointer promotor-table-control"
           >
             <option value="ALL">Semua Paket Pekerjaan</option>
             <option value="Paket 1">Paket 1 (JTM & Gardu)</option>
@@ -393,7 +393,7 @@ export const ContractView: React.FC = () => {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-            className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 cursor-pointer"
+            className="px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 cursor-pointer promotor-table-control"
           >
             <option value="ALL">Semua Status SPK</option>
             <option value="AKTIF">Aktif</option>

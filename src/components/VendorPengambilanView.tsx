@@ -1020,26 +1020,26 @@ export const VendorPengambilanView: React.FC = () => {
       </div>
 
       {/* Toolbar Filter & Pencarian */}
-      <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs flex flex-col md:flex-row items-center justify-between gap-3">
+      <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md w-full">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Cari nomor WO, SPK, vendor, atau nama pelanggan..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50/50 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm text-slate-700 shadow-sm outline-hidden transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 promotor-table-control"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           {/* Filter Vendor */}
-          <div className="flex items-center gap-1.5 text-xs text-slate-600">
-            <Building2 className="w-3.5 h-3.5 text-blue-600" />
+          <div className="flex h-11 items-center gap-2 text-xs text-slate-600">
+            <Building2 className="h-4 w-4 shrink-0 text-blue-600" />
             <select
               value={filterVendor}
               onChange={(e) => setFilterVendor(e.target.value)}
-              className="py-1.5 px-2.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm outline-hidden transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 md:flex-none"
             >
               <option value="ALL">Semua Vendor Pelaksana</option>
               {vendorOptions.map((v) => (
@@ -1054,7 +1054,7 @@ export const VendorPengambilanView: React.FC = () => {
           <select
             value={filterPackage}
             onChange={(e) => setFilterPackage(e.target.value as typeof filterPackage)}
-            className="py-1.5 px-2.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+            className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm outline-hidden transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 md:flex-none"
           >
             <option value="ALL">Semua Jenis WO</option>
             <option value="WO Paket 1">WO Paket 1 (JTM & Gardu)</option>

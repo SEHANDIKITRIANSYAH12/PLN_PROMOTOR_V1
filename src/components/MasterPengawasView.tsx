@@ -242,7 +242,7 @@ export const MasterPengawasView: React.FC = () => {
                 setSearchTerm(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-xl text-xs bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/20"
+              className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-xl text-xs bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/20 promotor-table-control"
             />
           </div>
 
@@ -254,7 +254,7 @@ export const MasterPengawasView: React.FC = () => {
                 setFilterCategory(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white text-slate-700 focus:outline-none cursor-pointer"
+              className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white text-slate-700 focus:outline-none cursor-pointer promotor-table-control"
             >
               <option value="ALL">Semua Kategori</option>
               <option value="Pengawas 1">Pengawas 1 (TC Lola / Kinerja)</option>
@@ -268,7 +268,7 @@ export const MasterPengawasView: React.FC = () => {
                 setFilterUnit(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white text-slate-700 focus:outline-none cursor-pointer"
+              className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white text-slate-700 focus:outline-none cursor-pointer promotor-table-control"
             >
               <option value="ALL">Semua Unit Kerja</option>
               {uniqueUnits.map((u) => (
@@ -283,7 +283,7 @@ export const MasterPengawasView: React.FC = () => {
                 setFilterStatus(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white text-slate-700 focus:outline-none cursor-pointer"
+              className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white text-slate-700 focus:outline-none cursor-pointer promotor-table-control"
             >
               <option value="ALL">Semua Status</option>
               <option value="AKTIF">Hanya Aktif</option>

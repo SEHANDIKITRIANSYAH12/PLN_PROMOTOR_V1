@@ -724,7 +724,7 @@ export const WorkOrderView: React.FC = () => {
               setSearchTerm(e.target.value);
               setWoPage(1);
             }}
-            className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+            className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition promotor-table-control"
           />
         </div>
 
@@ -737,7 +737,7 @@ export const WorkOrderView: React.FC = () => {
               setCategoryFilter(e.target.value);
               setWoPage(1);
             }}
-            className="p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
+            className="p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer promotor-table-control"
           >
             <option value="ALL">📋 Semua Work Order ({visibleWorkOrders.length})</option>
             <option value="PENDING">⏳ Menunggu Persetujuan Asman ({visibleWorkOrders.filter(w => w.status === 'Menunggu Persetujuan Asman' || w.approvalStatus === 'PENDING').length})</option>

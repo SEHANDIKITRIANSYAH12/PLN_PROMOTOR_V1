@@ -412,13 +412,13 @@ export const PengaturanView: React.FC = () => {
                   placeholder="Cari nama, username, role, ULP..."
                   value={searchUser}
                   onChange={(e) => setSearchUser(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 promotor-table-control"
                 />
               </div>
               <select
                 value={filterRole}
                 onChange={(e) => setFilterRole(e.target.value)}
-                className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-700"
+                className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 promotor-table-control"
               >
                 <option value="ALL">Semua Role</option>
                 <option value="Super Admin">Super Admin</option>

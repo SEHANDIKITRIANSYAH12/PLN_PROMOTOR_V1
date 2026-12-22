@@ -86,6 +86,19 @@ const subscribeOnlineStatus = (onChange: () => void) => {
 const getOnlineSnapshot = () => navigator.onLine;
 const getOnlineServerSnapshot = () => true;
 
+const getGpsErrorMessage = (error: GeolocationPositionError): string => {
+  if (error.code === error.PERMISSION_DENIED) {
+    return 'Izin lokasi ditolak. Izinkan akses lokasi untuk browser ini di pengaturan ponsel.';
+  }
+  if (error.code === error.POSITION_UNAVAILABLE) {
+    return 'Lokasi belum tersedia. Aktifkan layanan lokasi/GPS dan coba di area terbuka.';
+  }
+  if (error.code === error.TIMEOUT) {
+    return 'Pencarian GPS terlalu lama. Coba lagi setelah GPS ponsel aktif.';
+  }
+  return 'GPS gagal membaca lokasi. Periksa izin lokasi dan pengaturan GPS ponsel.';
+};
+
 export const SurveyView: React.FC = () => {
   const { 
     surveys, 
@@ -189,6 +202,10 @@ export const SurveyView: React.FC = () => {
 
   // Ambil GPS perangkat untuk lokasi pelanggan
   const handleGetCurrentLocation = () => {
+    if (!window.isSecureContext) {
+      showToast('⚠️ GPS hanya berfungsi melalui HTTPS. Buka alamat web HTTPS, bukan HTTP/IP lokal.');
+      return;
+    }
     if (!navigator.geolocation) {
       showToast('⚠️ Perangkat tidak mendukung GPS Geolocation.');
       return;
@@ -203,11 +220,11 @@ export const SurveyView: React.FC = () => {
         setIsGettingLocation(false);
         showToast(`✓ Koordinat GPS terkunci: ${lat}, ${lng}`);
       },
-      () => {
+      (error) => {
         setIsGettingLocation(false);
-        showToast('⚠️ Gagal mengambil koordinat GPS. Pastikan izin lokasi aktif.');
+        showToast(`⚠️ ${getGpsErrorMessage(error)}`);
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
     );
   };
 
@@ -405,8 +422,16 @@ export const SurveyView: React.FC = () => {
   };
 
   const handleGpsCurrentLocation = (index: number, type: 'JTM' | 'JTR') => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
+    if (!window.isSecureContext) {
+      showToast('⚠️ GPS hanya berfungsi melalui HTTPS. Buka alamat web HTTPS, bukan HTTP/IP lokal.');
+      return;
+    }
+    if (!navigator.geolocation) {
+      showToast('⚠️ Perangkat atau browser ini tidak mendukung GPS Geolocation.');
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
         (pos) => {
           const lat = parseFloat(pos.coords.latitude.toFixed(6));
           const lng = parseFloat(pos.coords.longitude.toFixed(6));
@@ -425,28 +450,11 @@ export const SurveyView: React.FC = () => {
           }
           showToast(`📍 GPS terisi: ${lat}, ${lng}`);
         },
-        () => {
-          // Simulation fallback if denied
-          const simLat = parseFloat((-6.18 + Math.random() * 0.02).toFixed(6));
-          const simLng = parseFloat((106.35 + Math.random() * 0.02).toFixed(6));
-          if (type === 'JTM') {
-            const updated = [...tmPoles];
-            updated[index].lat = simLat;
-            updated[index].lng = simLng;
-            updated[index].coordStr = `${simLat}, ${simLng}`;
-            setTmPoles(updated);
-          } else {
-            const updated = [...trPoles];
-            updated[index].lat = simLat;
-            updated[index].lng = simLng;
-            updated[index].coordStr = `${simLat}, ${simLng}`;
-            setTrPoles(updated);
-          }
-          showToast(`GPS diblokir/offline, mengisi koordinat simulasi: ${simLat}, ${simLng}`);
+        (error) => {
+          showToast(`⚠️ ${getGpsErrorMessage(error)}`);
         },
-        { enableHighAccuracy: true, timeout: 6000 }
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
       );
-    }
   };
 
   // Tiang digeser manual di peta: perbarui koordinat GPS-nya (mode detail langsung tersimpan ke survey).
@@ -1011,7 +1019,7 @@ export const SurveyView: React.FC = () => {
                 setSearchTerm(e.target.value);
                 setSurveyPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2.5 sm:py-2 text-xs border border-slate-200 rounded-xl sm:rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              className="w-full pl-9 pr-3 py-2.5 sm:py-2 text-xs border border-slate-200 rounded-xl sm:rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 promotor-table-control"
             />
           </div>
           <div className="text-xs text-slate-500 font-medium flex items-center justify-between sm:justify-end">

@@ -387,7 +387,7 @@ export const DaftungView: React.FC = () => {
                 setSearchTerm(e.target.value);
                 setPage(1);
               }}
-              className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 promotor-table-control"
             />
           </div>
 
@@ -399,7 +399,7 @@ export const DaftungView: React.FC = () => {
                 setStatusFilter(e.target.value as typeof statusFilter);
                 setPage(1);
               }}
-              className="p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
+              className="p-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer promotor-table-control"
             >
               <option value="ALL">Semua Pelanggan Daftung ({totalDaftung})</option>
               <option value="KONSTRUKSI">⚡ On Progress Konstruksi ({countKonstruksi})</option>

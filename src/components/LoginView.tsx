@@ -130,7 +130,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Contoh: superadmin"
-                    className="h-11 w-full border border-slate-300 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0876b9] focus:ring-2 focus:ring-sky-100"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0876b9] focus:bg-white focus:ring-2 focus:ring-sky-100"
                   />
                 </div>
               </div>
@@ -147,7 +147,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Masukkan kata sandi"
-                    className="h-11 w-full border border-slate-300 bg-white pl-10 pr-11 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0876b9] focus:ring-2 focus:ring-sky-100"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-11 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0876b9] focus:bg-white focus:ring-2 focus:ring-sky-100"
                   />
                   <button
                     type="button"
