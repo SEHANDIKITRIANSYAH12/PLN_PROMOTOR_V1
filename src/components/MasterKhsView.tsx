@@ -911,7 +911,7 @@ export const MasterKhsView: React.FC = () => {
                 <th className="py-2.5 px-4 text-right w-[18%]">Harga Satuan</th>
                 <th className="py-2.5 px-3 text-center w-[13%]">Tahun / Status</th>
                 {canManageKhs && (
-                  <th className="py-2.5 px-3 text-right w-[12%] print:hidden">Aksi</th>
+                  <th className="py-2.5 px-3 text-center w-[12%] print:hidden">Aksi</th>
                 )}
               </tr>
             </thead>

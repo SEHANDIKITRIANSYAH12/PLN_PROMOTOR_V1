@@ -1075,7 +1075,7 @@ export const SurveyView: React.FC = () => {
 
                   <div className="text-xs text-slate-600 flex items-start gap-1.5">
                     <span className="shrink-0">📍</span>
-                    <span className="line-clamp-2">{s.location}</span>
+                    <span className="whitespace-normal break-words">{s.location}</span>
                   </div>
 
                   {s.status === 'Perlu Revisi' && s.revisiReason && (
@@ -1208,11 +1208,11 @@ export const SurveyView: React.FC = () => {
           <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10.5px] tracking-wider">
               <tr>
-                <th className="py-2.5 px-3 w-[13%]">No. Survey</th>
-                <th className="py-2.5 px-3 w-[21%]">Nama Pelanggan</th>
-                <th className="py-2.5 px-3 w-[26%]">Lokasi</th>
+                <th className="py-2.5 px-3 w-[13%] text-center">No. Survey</th>
+                <th className="py-2.5 px-3 w-[21%] text-center">Nama Pelanggan</th>
+                <th className="py-2.5 px-3 w-[26%] text-center">Lokasi</th>
                 <th className="py-2.5 px-3 w-[15%] text-center">Status</th>
-                <th className="py-2.5 px-3 w-[25%] text-right">Aksi</th>
+                <th className="py-2.5 px-3 w-[25%] text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -1233,12 +1233,12 @@ export const SurveyView: React.FC = () => {
                   const editLock = isSurveyEditable(s, currentRole, relatedWos.length);
                   return (
                 <tr key={s.id} className="hover:bg-slate-50/80 transition-colors divide-x divide-slate-200">
-                  <td className="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
+                  <td className="py-3 px-4 font-bold text-slate-900 whitespace-nowrap ">
+                    <div className="flex items-center justify-center gap-1.5">
                       {s.isOfflineDraft && (
-                        <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" title="Draf Offline" />
+                        <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0 " title="Draf Offline" />
                       )}
-                      <span>{s.id}</span>
+                      <span >{s.id}</span>
                     </div>
                   </td>
                   <td className="py-3 px-4 font-bold text-slate-900">{s.customerName}</td>
@@ -1276,8 +1276,8 @@ export const SurveyView: React.FC = () => {
                       </span>
                     )}
                   </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <div className="flex flex-wrap items-center justify-end gap-1">
+                  <td className="py-2.5 px-3 text-center">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                       {s.isOfflineDraft && (
                         <button
                           type="button"

@@ -451,13 +451,13 @@ export const MasterPenyulangUlpView: React.FC = () => {
                     </tr>
                   ) : (
                     paginatedUlps.map((u) => (
-                      <tr key={u.id} className="hover:bg-blue-50/30 transition">
-                        <td className="py-3 px-4 font-mono text-slate-600 font-semibold">
+                      <tr key={u.id} className="hover:bg-blue-50/30 transition ">
+                        <td className="py-3 px-4 font-mono text-slate-600 font-semibold text-center ">
                           {u.code || '—'}
                         </td>
-                        <td className="py-3 px-4 font-bold text-slate-900">{u.name}</td>
-                        <td className="py-3 px-4 text-slate-600">{u.address || '—'}</td>
-                        <td className="py-3 px-4 text-slate-700 font-medium">{u.manager || '—'}</td>
+                        <td className="py-3 px-4 font-bold text-slate-900 text-center">{u.name}</td>
+                        <td className="py-3 px-4 text-slate-600 text-center">{u.address || '—'}</td>
+                        <td className="py-3 px-4 text-slate-700 font-medium text-center">{u.manager || '—'}</td>
                         <td className="py-3 px-4 text-center">
                           <span
                             className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${

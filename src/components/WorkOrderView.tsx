@@ -897,7 +897,7 @@ export const WorkOrderView: React.FC = () => {
                 <th className="py-3 px-3 w-[24%]">Vendor &amp; Pengawas</th>
                 <th className="py-3 px-3 w-[17%]">Progres</th>
                 <th className="py-3 px-3 w-[15%] text-center">Status</th>
-                <th className="py-3 px-4 w-[17%] text-right">Aksi</th>
+                <th className="py-3 px-4 w-[17%] text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -966,7 +966,7 @@ export const WorkOrderView: React.FC = () => {
                             {w.category === 'WO Paket 1' ? 'Paket 1' : w.category === 'WO Paket 2' ? 'Paket 2' : w.category === 'WO Tiang' ? 'WO Tiang' : w.category}
                           </span>
                         </div>
-                        <div className="font-semibold text-slate-800 text-xs mt-0.5 truncate" title={w.customerName}>
+                        <div className="font-semibold text-slate-800 text-xs mt-0.5 whitespace-normal break-words leading-snug" title={w.customerName}>
                           {w.customerName}
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5 text-[10.5px] text-slate-400">
@@ -1119,10 +1119,10 @@ export const WorkOrderView: React.FC = () => {
 
                       {/* 5. AKSI RINGKAS + DETAIL */}
                       <td
-                        className="py-3 px-4 text-right align-middle"
+                        className="py-3 px-4 text-center align-middle"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-center gap-1.5">
                           {isDraft && canManageWo ? (
                             <button
                               type="button"

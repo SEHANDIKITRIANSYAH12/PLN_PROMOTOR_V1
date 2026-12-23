@@ -359,7 +359,7 @@ export const MasterPengawasView: React.FC = () => {
                 <th className="py-3 px-3 w-[25%]">Jabatan &amp; Kategori</th>
                 <th className="py-3 px-3 w-[24%]">Unit Kerja &amp; Kontak</th>
                 <th className="py-3 px-3 w-[11%] text-center">Status</th>
-                <th className="py-3 px-4 w-[12%] text-right">Aksi</th>
+                <th className="py-3 px-4 w-[12%] text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -416,8 +416,8 @@ export const MasterPengawasView: React.FC = () => {
                         {s.status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right align-middle">
-                      <div className="inline-flex items-center justify-end gap-1.5">
+                    <td className="py-3 px-4 text-center align-middle">
+                      <div className="inline-flex items-center justify-center gap-1.5">
                         <EditActionButton size="sm" onClick={() => openEditModal(s)} title="Edit Data Pengawas" />
                         <DeleteActionButton
                           size="sm"

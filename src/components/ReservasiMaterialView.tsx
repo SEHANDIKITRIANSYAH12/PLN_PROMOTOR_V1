@@ -1553,7 +1553,7 @@ export const ReservasiMaterialView: React.FC = () => {
                       </span>
                     </div>
                     {wo.location && (
-                      <div className="text-[11px] text-slate-500 line-clamp-1">📍 {wo.location}</div>
+                      <div className="text-[11px] text-slate-500 whitespace-normal break-words leading-snug">📍 {wo.location}</div>
                     )}
                   </div>
 
@@ -1613,7 +1613,7 @@ export const ReservasiMaterialView: React.FC = () => {
                 <th className="py-3 px-3 w-[23%]">Vendor &amp; Pengawas</th>
                 <th className="py-3 px-3 w-[18%] text-center bg-blue-50/40 text-blue-900">Reservasi SAP</th>
                 <th className="py-3 px-3 w-[18%] text-center bg-indigo-50/40 text-indigo-900">Reservasi Non-SAP</th>
-                <th className="py-3 px-4 w-[14%] text-right">Aksi</th>
+                <th className="py-3 px-4 w-[14%] text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1654,11 +1654,11 @@ export const ReservasiMaterialView: React.FC = () => {
                             {isTiang ? 'WO Tiang' : wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
                           </span>
                         </div>
-                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
+                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 whitespace-normal break-words" title={wo.customerName}>
                           {wo.customerName}
                         </div>
                         {wo.location && (
-                          <div className="text-[10.5px] text-slate-400 truncate mt-0.5" title={wo.location}>
+                          <div className="text-[10.5px] text-slate-400 whitespace-normal break-words leading-snug mt-0.5" title={wo.location}>
                             {wo.location}
                           </div>
                         )}

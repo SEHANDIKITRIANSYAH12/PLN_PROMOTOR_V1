@@ -930,7 +930,7 @@ export const AnalisisKebutuhanMaterialView: React.FC<AnalisisKebutuhanMaterialVi
                           {r.customers.map((c, cIdx) => (
                             <div key={cIdx} className="p-2 flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <div className="font-bold text-slate-800 truncate">{c.customerName}</div>
+                                <div className="font-bold text-slate-800 whitespace-normal break-words leading-snug">{c.customerName}</div>
                                 <div className="text-[10px] text-slate-500">
                                   {c.type === 'POTENSI_DAFTUNG'
                                     ? 'Potensi Daftung (Survey)'

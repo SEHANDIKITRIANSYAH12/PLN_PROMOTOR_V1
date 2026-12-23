@@ -1018,7 +1018,7 @@ export const VerifikasiPengawasView: React.FC = () => {
                       <span className="truncate">{wo.vendor}</span>
                     </div>
                     {wo.location && (
-                      <div className="text-[11px] text-slate-500 line-clamp-1">📍 {wo.location}</div>
+                      <div className="text-[11px] text-slate-500 whitespace-normal break-words leading-snug">📍 {wo.location}</div>
                     )}
                   </div>
 
@@ -1127,7 +1127,7 @@ export const VerifikasiPengawasView: React.FC = () => {
                 <th className="py-3 px-3 w-[21%]">Vendor &amp; Pengawas</th>
                 <th className="py-3 px-3 w-[20%]">Progres Fisik</th>
                 <th className="py-3 px-3 w-[16%] text-center">Retur Gudang</th>
-                <th className="py-3 px-4 w-[18%] text-right">Aksi Pengawas</th>
+                <th className="py-3 px-4 w-[18%] text-center">Aksi Pengawas</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1172,11 +1172,11 @@ export const VerifikasiPengawasView: React.FC = () => {
                             {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
                           </span>
                         </div>
-                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
+                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 whitespace-normal break-words" title={wo.customerName}>
                           {wo.customerName}
                         </div>
                         {wo.location && (
-                          <div className="text-[10.5px] text-slate-400 truncate mt-0.5" title={wo.location}>
+                          <div className="text-[10.5px] text-slate-400 whitespace-normal break-words leading-snug mt-0.5" title={wo.location}>
                             {wo.location}
                           </div>
                         )}

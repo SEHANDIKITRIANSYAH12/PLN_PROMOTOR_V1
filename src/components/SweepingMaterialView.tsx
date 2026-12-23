@@ -876,7 +876,7 @@ export const SweepingMaterialView: React.FC = () => {
                     <th className="py-3 px-3 text-center w-[14%]">TUG-9</th>
                     <th className="py-3 px-3 text-center w-[14%]">TUG-10</th>
                     <th className="py-3 px-3 text-center w-[13%]">Status</th>
-                    <th className="py-3 px-3 text-right w-[15%]">Aksi</th>
+                    <th className="py-3 px-3 text-center w-[15%]">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -946,7 +946,7 @@ export const SweepingMaterialView: React.FC = () => {
                             <div className="font-bold text-slate-900 text-xs leading-snug">
                               {wo.customerName}
                             </div>
-                            <div className="text-[10.5px] text-slate-500 mt-0.5 truncate" title={wo.location || 'UP3 Banten Selatan'}>
+                            <div className="text-[10.5px] text-slate-500 mt-0.5 whitespace-normal break-words leading-snug" title={wo.location || 'UP3 Banten Selatan'}>
                               📍 {wo.location || 'UP3 Banten Selatan'}
                             </div>
                             <div className="text-[10.5px] font-bold text-indigo-800 mt-1 flex items-center gap-1">
@@ -1445,7 +1445,7 @@ export const SweepingMaterialView: React.FC = () => {
                     <th className="py-3 px-3 w-[19%]">Vendor &amp; WO</th>
                     <th className="py-3 px-2.5 text-center w-[11%]">GI</th>
                     <th className="py-3 px-2.5 text-center w-[13%]">Status</th>
-                    <th className="py-3 px-3.5 text-right w-[17%]">Aksi</th>
+                    <th className="py-3 px-3.5 text-center w-[17%]">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1585,8 +1585,8 @@ export const SweepingMaterialView: React.FC = () => {
                           </td>
 
                           {/* 6. AKSI BERLABEL TEKS JELAS (WRAP RAPI TANPA OVERFLOW) */}
-                          <td className="py-3 px-3.5 text-right align-middle">
-                            <div className="flex flex-wrap items-center justify-end gap-1">
+                          <td className="py-3 px-3.5 text-center align-middle">
+                            <div className="flex flex-wrap items-center justify-center gap-1">
                               {canVerifyPengawas && (
                                 <button
                                   type="button"

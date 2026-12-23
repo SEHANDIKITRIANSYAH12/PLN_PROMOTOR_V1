@@ -297,7 +297,7 @@ export const PersetujuanWoView: React.FC = () => {
                 <th className="py-3 px-3 w-[23%]">Vendor &amp; Pengawas</th>
                 <th className="py-3 px-3 w-[12%] text-center">Material</th>
                 <th className="py-3 px-3 w-[15%] text-center">Status</th>
-                <th className="py-3 px-4 w-[24%] text-right">Aksi Keputusan</th>
+                <th className="py-3 px-4 w-[24%] text-center">Aksi Keputusan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -327,7 +327,7 @@ export const PersetujuanWoView: React.FC = () => {
                             {wo.category}
                           </span>
                         </div>
-                        <div className="font-bold text-slate-900 mt-0.5 truncate" title={wo.customerName}>{wo.customerName}</div>
+                        <div className="font-bold text-slate-900 mt-0.5 whitespace-normal break-words leading-snug" title={wo.customerName}>{wo.customerName}</div>
                         <div className="text-[10px] font-mono text-slate-400 mt-0.5 truncate">
                           IDPEL: {wo.idpel || '-'}{wo.spkNumber ? ` · SPK ${wo.spkNumber}` : ''}
                         </div>
@@ -359,8 +359,8 @@ export const PersetujuanWoView: React.FC = () => {
                           Tunggu Asman
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right align-middle">
-                        <div className="inline-flex items-center gap-1.5">
+                      <td className="py-3 px-4 text-center align-middle">
+                        <div className="inline-flex items-center justify-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => setSelectedWoForRab(wo)}
@@ -509,7 +509,7 @@ export const PersetujuanWoView: React.FC = () => {
                 <th className="py-3 px-3 w-[23%]">Pejabat Penyetuju</th>
                 <th className="py-3 px-3 w-[23%]">Catatan / Alasan</th>
                 <th className="py-3 px-3 w-[14%] text-center">Status</th>
-                <th className="py-3 px-4 w-[15%] text-right">Dokumen</th>
+                <th className="py-3 px-4 w-[15%] text-center">Dokumen</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -517,7 +517,7 @@ export const PersetujuanWoView: React.FC = () => {
                 <tr key={wo.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-4 align-middle">
                     <div className="font-mono font-bold text-slate-900">{wo.id}</div>
-                    <div className="font-semibold text-slate-700 truncate mt-0.5" title={wo.customerName}>{wo.customerName}</div>
+                    <div className="font-semibold text-slate-700 whitespace-normal break-words leading-snug mt-0.5" title={wo.customerName}>{wo.customerName}</div>
                     <div className="text-[10.5px] text-slate-400 truncate">{wo.vendor}</div>
                   </td>
                   <td className="py-3 px-3 align-middle">
@@ -548,8 +548,8 @@ export const PersetujuanWoView: React.FC = () => {
                       {wo.approvalStatus === 'APPROVED' || wo.status === 'Konstruksi' || wo.status === 'Selesai' || wo.status === 'Closeout' ? 'Disetujui' : 'Dikembalikan'}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-right align-middle">
-                    <div className="inline-flex items-center justify-end gap-1">
+                  <td className="py-3 px-4 text-center align-middle">
+                    <div className="inline-flex items-center justify-center gap-1">
                       <button
                         type="button"
                         onClick={() => setSelectedWoForRab(wo)}

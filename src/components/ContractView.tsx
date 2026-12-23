@@ -682,7 +682,7 @@ export const ContractView: React.FC = () => {
                 <th className="py-3 px-3 w-[22%]">Masa Berlaku &amp; Pengawas</th>
                 <th className="py-3 px-3 w-[24%]">Nilai &amp; Realisasi Pagu</th>
                 <th className="py-3 px-3 w-[11%] text-center">Status</th>
-                <th className="py-3 px-4 w-[16%] text-right">Aksi</th>
+                <th className="py-3 px-4 w-[16%] text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-800">
@@ -785,8 +785,8 @@ export const ContractView: React.FC = () => {
                       </td>
 
                       {/* 5. AKSI */}
-                      <td className="py-3 px-4 text-right align-middle">
-                        <div className="inline-flex items-center justify-end gap-1">
+                      <td className="py-3 px-4 text-center align-middle">
+                        <div className="inline-flex items-center justify-center gap-1">
                           <button
                             type="button"
                             onClick={() => setExpandedContractId(isExpanded ? null : c.id)}
@@ -1013,7 +1013,7 @@ export const ContractView: React.FC = () => {
                     <th className="py-3 px-3 w-[18%]">Paket Jasa</th>
                     <th className="py-3 px-3 w-[28%]">Kontak &amp; Alamat</th>
                     <th className="py-3 px-3 w-[14%] text-center">SPK &amp; Status</th>
-                    <th className="py-3 px-4 w-[12%] text-right">Aksi</th>
+                    <th className="py-3 px-4 w-[12%] text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-800">
@@ -1108,8 +1108,8 @@ export const ContractView: React.FC = () => {
                             </div>
                           </td>
 
-                          <td className="py-3 px-4 text-right align-middle">
-                            <div className="inline-flex items-center justify-end gap-1.5">
+                          <td className="py-3 px-4 text-center align-middle">
+                            <div className="inline-flex items-center justify-center gap-1.5">
                               <EditActionButton size="sm" onClick={() => handleOpenEditVendor(v)} title="Edit Master Vendor" />
                               <DeleteActionButton
                                 size="sm"

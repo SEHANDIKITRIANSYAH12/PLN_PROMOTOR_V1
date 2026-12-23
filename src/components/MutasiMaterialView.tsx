@@ -906,7 +906,7 @@ export const MutasiMaterialView: React.FC = () => {
                     <th className="py-3 px-3 w-[21%]">Vendor &amp; Dokumen SJ</th>
                     <th className="py-3 px-3 w-[21%]">Ringkasan Material</th>
                     <th className="py-3 px-3 w-[19%] bg-blue-50/40 text-blue-900">Status &amp; No. GI</th>
-                    <th className="py-3 px-4 w-[15%] text-right">Aksi</th>
+                    <th className="py-3 px-4 w-[15%] text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -948,11 +948,11 @@ export const MutasiMaterialView: React.FC = () => {
                                 {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
                               </span>
                             </div>
-                            <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
+                            <div className="font-bold text-slate-900 leading-snug text-xs mt-1 whitespace-normal break-words" title={wo.customerName}>
                               {wo.customerName}
                             </div>
                             {wo.location && (
-                              <div className="text-[10px] text-slate-400 mt-0.5 truncate" title={wo.location}>
+                              <div className="text-[10px] text-slate-400 mt-0.5 whitespace-normal break-words leading-snug" title={wo.location}>
                                 {wo.location}
                               </div>
                             )}
@@ -1437,7 +1437,7 @@ export const MutasiMaterialView: React.FC = () => {
                     <th className="py-3 px-3 w-[23%] bg-indigo-50/40 text-indigo-900">Vendor &amp; Slip TUG-10</th>
                     <th className="py-3 px-3 w-[17%] text-center">Material &amp; Bukti</th>
                     <th className="py-3 px-3 w-[20%] text-center">Status Retur</th>
-                    <th className="py-3 px-4 w-[15%] text-right">Aksi</th>
+                    <th className="py-3 px-4 w-[15%] text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1484,11 +1484,11 @@ export const MutasiMaterialView: React.FC = () => {
                                 {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
                               </span>
                             </div>
-                            <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
+                            <div className="font-bold text-slate-900 leading-snug text-xs mt-1 whitespace-normal break-words" title={wo.customerName}>
                               {wo.customerName}
                             </div>
                             {wo.location && (
-                              <div className="text-[10px] text-slate-400 mt-0.5 truncate" title={wo.location}>
+                              <div className="text-[10px] text-slate-400 mt-0.5 whitespace-normal break-words leading-snug" title={wo.location}>
                                 {wo.location}
                               </div>
                             )}

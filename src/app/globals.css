@@ -26,6 +26,37 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* ========================================================================= */
+/* KONSISTENSI INPUT & SELECT LINTAS OS (MACOS SAFARI/CHROME, WINDOWS, LINUX)*/
+/* Mencegah <select> menjadi pipih / bergaya native macOS yang tidak sejajar */
+/* ========================================================================= */
+select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 14px 14px;
+  padding-right: 1.85rem !important;
+}
+
+input[type="text"],
+input[type="search"],
+input[type="number"],
+input[type="date"],
+input[type="email"],
+input[type="password"],
+select {
+  min-height: 2.125rem;
+  line-height: 1.25rem;
+}
+
+table input,
+table select {
+  min-height: 1.875rem;
+}
+
 /* Glassmorphism & Soft Shadows */
 .card-modern {
   background: #ffffff;
@@ -93,25 +124,25 @@ table.no-col-border td {
 }
 
 /* ========================================================================= */
-/* STANDAR TABEL COMPACT DI LAYAR (DESKTOP / TABLET)                         */
+/* STANDAR TABEL COMPACT & HEADER CENTER (GAYA FORMAL PLN)                   */
 /* Padding seragam & padat agar tidak ada ruang kosong berlebih antar baris  */
 /* ========================================================================= */
-@media screen {
-  table thead th {
-    padding-top: 0.55rem;
-    padding-bottom: 0.55rem;
-    padding-left: 0.75rem;
-    padding-right: 0.75rem;
-    line-height: 1.25;
-  }
+table thead th {
+  padding-top: 0.55rem !important;
+  padding-bottom: 0.55rem !important;
+  padding-left: 0.75rem !important;
+  padding-right: 0.75rem !important;
+  line-height: 1.25;
+  text-align: center !important;
+  vertical-align: middle !important;
+}
 
-  table tbody td {
-    padding-top: 0.5rem;
-    padding-bottom: 0.5rem;
-    padding-left: 0.75rem;
-    padding-right: 0.75rem;
-    vertical-align: middle;
-  }
+table tbody td {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  vertical-align: middle;
 }
 
 /* Standar Format Cetak Dokumen Resmi PLN */

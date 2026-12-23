@@ -428,7 +428,7 @@ export const DaftungView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="text-[11px] text-slate-600 line-clamp-2">
+                  <div className="text-[11px] text-slate-600 whitespace-normal break-words leading-snug">
                     {d.location || matchedSurvey?.location || 'Wilayah Kerja UP3 Banten Selatan'}
                   </div>
 
@@ -437,6 +437,8 @@ export const DaftungView: React.FC = () => {
                       {relWos.map((w) => {
                         const stage = getWoOperationalStage(w);
                         const totalPct = Math.round((w.progress || 0) * 100) / 100;
+                        const s1 = parseSupervisor(w.supervisor1 || w.supervisor);
+                        const s2 = w.supervisor2 ? parseSupervisor(w.supervisor2) : null;
                         return (
                           <div key={w.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
@@ -455,6 +457,19 @@ export const DaftungView: React.FC = () => {
                                 <span>{stage.label}</span>
                                 <span>({totalPct}%)</span>
                               </button>
+                            </div>
+                            <div className="text-[10.5px] font-semibold text-slate-700 truncate">{w.vendor}</div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500">
+                              <span className="inline-flex items-center gap-1 min-w-0">
+                                <span className="text-[8px] font-black px-1 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                                <span className="truncate">{s1.name}</span>
+                              </span>
+                              {s2 && (
+                                <span className="inline-flex items-center gap-1 min-w-0">
+                                  <span className="text-[8px] font-black px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">P2</span>
+                                  <span className="truncate">{s2.name}</span>
+                                </span>
+                              )}
                             </div>
                             <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
                               <div className={`h-full rounded-full ${stage.barCls}`} style={{ width: `${Math.min(100, Math.max(0, totalPct))}%` }} />
@@ -490,7 +505,7 @@ export const DaftungView: React.FC = () => {
                 <th className="py-3 px-3 w-[19%]">Lokasi &amp; ULP</th>
                 <th className="py-3 px-3 w-[25%]">WO &amp; Pelaksana</th>
                 <th className="py-3 px-3 w-[21%]">Status &amp; Progres</th>
-                <th className="py-3 px-4 w-[11%] text-right">Aksi</th>
+                <th className="py-3 px-4 w-[11%] text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -511,7 +526,7 @@ export const DaftungView: React.FC = () => {
                     <tr key={d.id} className="hover:bg-slate-50/70 transition-colors">
                       {/* 1. DAFTUNG, PELANGGAN & DAYA */}
                       <td className="py-3 px-4 align-top">
-                        <div className="font-bold text-slate-900 text-xs leading-snug truncate" title={d.customerName}>
+                        <div className="font-bold text-slate-900 text-xs leading-snug whitespace-normal break-words" title={d.customerName}>
                           {d.customerName}
                         </div>
                         <div className="flex items-center gap-1.5 mt-1 flex-wrap text-[10.5px]">
@@ -533,7 +548,7 @@ export const DaftungView: React.FC = () => {
 
                       {/* 2. LOKASI & ULP */}
                       <td className="py-3 px-3 align-top">
-                        <div className="text-slate-700 text-xs line-clamp-2 leading-snug" title={d.location || matchedSurvey?.location}>
+                        <div className="text-slate-700 text-xs whitespace-normal break-words leading-snug" title={d.location || matchedSurvey?.location}>
                           {d.location || matchedSurvey?.location || matchedSurvey?.address || 'Wilayah Kerja UP3 Banten Selatan'}
                         </div>
                         <div className="text-[10.5px] text-slate-400 font-medium mt-1 truncate">
@@ -547,6 +562,7 @@ export const DaftungView: React.FC = () => {
                           <div className="divide-y divide-slate-100">
                             {relWos.map((w) => {
                               const s1 = parseSupervisor(w.supervisor1 || w.supervisor);
+                              const s2 = w.supervisor2 ? parseSupervisor(w.supervisor2) : null;
                               return (
                                 <div key={w.id} className="py-1.5 first:pt-0.5 last:pb-0.5 space-y-0.5">
                                   <div className="flex items-center gap-1.5 min-w-0">
@@ -571,9 +587,16 @@ export const DaftungView: React.FC = () => {
                                   <div className="text-[10.5px] text-slate-600 font-medium truncate" title={w.vendor}>
                                     {w.vendor}
                                   </div>
-                                  <div className="text-[10px] text-slate-400 truncate" title={w.supervisor1 || w.supervisor}>
-                                    Pengawas: {s1.name}
+                                  <div className="flex items-center gap-1 text-[10px] text-slate-500 min-w-0" title={w.supervisor1 || w.supervisor}>
+                                    <span className="text-[8px] font-black px-1 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                                    <span className="truncate">{s1.name}</span>
                                   </div>
+                                  {s2 && (
+                                    <div className="flex items-center gap-1 text-[10px] text-slate-500 min-w-0" title={w.supervisor2}>
+                                      <span className="text-[8px] font-black px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">P2</span>
+                                      <span className="truncate">{s2.name}</span>
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })}
@@ -636,8 +659,8 @@ export const DaftungView: React.FC = () => {
                       </td>
 
                       {/* 5. AKSI */}
-                      <td className="py-3 px-4 text-right align-top">
-                        <div className="flex items-center justify-end gap-1">
+                      <td className="py-3 px-4 text-center align-middle">
+                        <div className="flex items-center justify-center gap-1">
                           <button
                             type="button"
                             onClick={() => setCurrentPage('verifikasi-pengawas')}

@@ -356,7 +356,7 @@ export const PraDaftungView: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="text-[11px] text-slate-600 line-clamp-2">{s.location || '—'}</div>
+                    <div className="text-[11px] text-slate-600 whitespace-normal break-words leading-snug">{s.location || '—'}</div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
                       <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
@@ -440,7 +440,7 @@ export const PraDaftungView: React.FC = () => {
                   <th className="py-3 px-3 w-[23%]">Lokasi &amp; ULP</th>
                   <th className="py-3 px-3 w-[17%]">Daya &amp; Tarif</th>
                   <th className="py-3 px-3 w-[16%] text-center">Status AP2T</th>
-                  <th className="py-3 px-4 w-[19%] text-right">Aksi</th>
+                  <th className="py-3 px-4 w-[19%] text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -470,7 +470,7 @@ export const PraDaftungView: React.FC = () => {
                       >
                         {/* 1. Pelanggan & ID Survey */}
                         <td className="py-3 px-4 align-middle">
-                          <div className="font-bold text-slate-900 text-xs leading-snug truncate" title={s.customerName}>
+                          <div className="font-bold text-slate-900 text-xs leading-snug whitespace-normal break-words" title={s.customerName}>
                             {s.customerName}
                           </div>
                           <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
@@ -487,7 +487,7 @@ export const PraDaftungView: React.FC = () => {
 
                         {/* 2. Lokasi & ULP */}
                         <td className="py-3 px-3 align-middle">
-                          <div className="font-medium text-slate-700 text-xs leading-snug line-clamp-2" title={s.location}>
+                          <div className="font-medium text-slate-700 text-xs leading-snug whitespace-normal break-words" title={s.location}>
                             {s.location || '—'}
                           </div>
                           <div className="text-[10.5px] text-slate-400 mt-0.5 truncate">
@@ -554,10 +554,10 @@ export const PraDaftungView: React.FC = () => {
 
                         {/* 5. Aksi Ringkas + Detail */}
                         <td
-                          className="py-3 px-4 text-right align-middle"
+                          className="py-3 px-4 text-center align-middle"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-center gap-1.5">
                             {isPaid ? (
                               isWoApplied ? (
                                 <button

@@ -487,7 +487,7 @@ export const PengaturanView: React.FC = () => {
                     <th className="py-3 px-3 w-[28%]">Role &amp; Unit Kerja</th>
                     <th className="py-3 px-3 w-[21%]">Kontak / NIP</th>
                     <th className="py-3 px-3 w-[12%] text-center">Status</th>
-                    <th className="py-3 px-4 w-[12%] text-right">Aksi</th>
+                    <th className="py-3 px-4 w-[12%] text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -533,8 +533,8 @@ export const PengaturanView: React.FC = () => {
                             {u.status}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-right align-middle">
-                          <div className="inline-flex items-center justify-end gap-1.5">
+                        <td className="py-3 px-4 text-center align-middle">
+                          <div className="inline-flex items-center justify-center gap-1.5">
                             <EditActionButton size="sm" onClick={() => handleOpenEditModal(u)} title="Edit User" />
                             {u.username !== 'superadmin' && (
                               <DeleteActionButton size="sm" onClick={() => handleDeleteUser(u)} title="Hapus User" />

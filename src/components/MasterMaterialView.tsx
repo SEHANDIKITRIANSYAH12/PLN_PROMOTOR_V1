@@ -497,7 +497,7 @@ export const MasterMaterialView: React.FC = () => {
                 <th className="py-3 px-3 w-[23%]">Vendor &amp; Masa Berlaku</th>
                 <th className="py-3 px-3 w-[20%] text-right">Nilai RAB &amp; SPK</th>
                 <th className="py-3 px-3 w-[12%] text-center">Status</th>
-                <th className="py-3 px-4 w-[17%] text-right">Aksi</th>
+                <th className="py-3 px-4 w-[17%] text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-800">
@@ -565,8 +565,8 @@ export const MasterMaterialView: React.FC = () => {
                       </td>
 
                       {/* 5. AKSI */}
-                      <td className="py-3 px-4 text-right align-middle">
-                        <div className="inline-flex items-center justify-end gap-1">
+                      <td className="py-3 px-4 text-center align-middle">
+                        <div className="inline-flex items-center justify-center gap-1">
                           <button
                             type="button"
                             onClick={() => setSelectedContractForDetail(c)}

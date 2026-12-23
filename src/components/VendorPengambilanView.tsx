@@ -1223,6 +1223,8 @@ export const VendorPengambilanView: React.FC = () => {
                 wo.progressJasa !== undefined
                   ? wo.progressJasa
                   : calculateJasaProgress(wo.jasaItems || []);
+              const s1Mob = parseSupervisor(wo.supervisor1 || wo.supervisor);
+              const s2Mob = wo.supervisor2 ? parseSupervisor(wo.supervisor2) : null;
 
               return (
                 <div key={wo.id} className="p-3.5 space-y-2.5 bg-white">
@@ -1233,6 +1235,21 @@ export const VendorPengambilanView: React.FC = () => {
                       </div>
                       <div className="font-bold text-slate-900 text-sm leading-snug mt-0.5">
                         {wo.customerName}
+                      </div>
+                      <div className="text-[10.5px] font-semibold text-slate-600 mt-0.5 truncate">
+                        {wo.vendor || '-'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[10px] text-slate-600">
+                        <span className="inline-flex items-center gap-1 min-w-0">
+                          <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
+                          <span className="truncate">{s1Mob.name}</span>
+                        </span>
+                        {s2Mob && (
+                          <span className="inline-flex items-center gap-1 min-w-0">
+                            <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">P2</span>
+                            <span className="truncate">{s2Mob.name}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
                     <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold whitespace-nowrap border shrink-0 ${
@@ -1394,7 +1411,7 @@ export const VendorPengambilanView: React.FC = () => {
                 <th className="py-3 px-3 w-[19%]">Vendor &amp; Pengawas</th>
                 <th className="py-3 px-3 w-[21%] text-center">Reservasi &amp; TUG-9 (SJ)</th>
                 <th className="py-3 px-3 w-[18%] text-center">Progres &amp; TUG-10</th>
-                <th className="py-3 px-4 w-[18%] text-right">Aksi Vendor</th>
+                <th className="py-3 px-4 w-[18%] text-center">Aksi Vendor</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1441,6 +1458,7 @@ export const VendorPengambilanView: React.FC = () => {
                   });
 
                   const s1 = parseSupervisor(wo.supervisor1 || wo.supervisor);
+                  const s2 = wo.supervisor2 ? parseSupervisor(wo.supervisor2) : null;
                   const allSj = wo.suratJalanList || (wo.suratJalanNumber ? [{
                     suratJalanNumber: wo.suratJalanNumber,
                     suratJalanDate: wo.suratJalanDate || '',
@@ -1465,7 +1483,7 @@ export const VendorPengambilanView: React.FC = () => {
                             {wo.category === 'WO Paket 1' ? 'Paket 1' : wo.category === 'WO Paket 2' ? 'Paket 2' : 'Tiang'}
                           </span>
                         </div>
-                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 truncate" title={wo.customerName}>
+                        <div className="font-bold text-slate-900 leading-snug text-xs mt-1 whitespace-normal break-words" title={wo.customerName}>
                           {wo.customerName}
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500">
@@ -1485,6 +1503,12 @@ export const VendorPengambilanView: React.FC = () => {
                           <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">P1</span>
                           <span className="truncate" title={wo.supervisor1 || wo.supervisor}>{s1.name}</span>
                         </div>
+                        {s2 && (
+                          <div className="flex items-center gap-1 mt-0.5 text-[10.5px] text-slate-600 min-w-0">
+                            <span className="text-[8.5px] font-black px-1 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">P2</span>
+                            <span className="truncate" title={wo.supervisor2}>{s2.name}</span>
+                          </div>
+                        )}
                       </td>
 
                       {/* 3. Reservasi & Surat Jalan TUG-9 (SAP + Non-SAP) */}

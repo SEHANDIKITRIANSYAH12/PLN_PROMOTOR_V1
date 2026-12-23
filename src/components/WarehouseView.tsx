@@ -341,7 +341,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({ embedded = false }
                 <th className="py-3 px-3 w-[22%] text-right">Stok Fisik &amp; Sisa</th>
                 <th className="py-3 px-3 w-[17%] text-right">SAP &amp; MRWI</th>
                 <th className="py-3 px-3 w-[12%] text-center">Status</th>
-                <th className="py-3 px-4 w-[14%] text-right">Aksi</th>
+                <th className="py-3 px-4 w-[14%] text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -411,9 +411,9 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({ embedded = false }
                     </td>
 
                     {/* 5. Aksi */}
-                    <td className="py-3 px-4 text-right align-middle">
+                    <td className="py-3 px-4 text-center align-middle">
                       {canEditStock ? (
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                        <div className="inline-flex items-center justify-center gap-1.5">
                           <EditActionButton size="sm" onClick={() => handleOpenEdit(s)} title="Edit Material Gudang" />
                           <DeleteActionButton size="sm" onClick={() => handleDelete(s)} title="Hapus Material" />
                         </div>
