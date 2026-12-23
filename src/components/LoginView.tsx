@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Lock, User as UserIcon, Eye, EyeOff, LogIn, ShieldCheck, AlertCircle, Zap } from 'lucide-react';
+import Image from 'next/image';
+import { AlertCircle, AtSign, Eye, EyeOff, LockKeyhole, ShieldCheck, Zap } from 'lucide-react';
 import type { UserProfile } from '@/types';
 
 interface LoginViewProps {
@@ -27,7 +28,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     e.preventDefault();
     setErrorMsg('');
     if (!username.trim() || !password) {
-      setErrorMsg('Username dan password wajib diisi.');
+      setErrorMsg('Username dan kata sandi wajib diisi.');
       return;
     }
     setLoading(true);
@@ -39,7 +40,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       });
       const json = (await res.json()) as { success?: boolean; user?: UserProfile; message?: string };
       if (!res.ok || !json.success || !json.user) {
-        setErrorMsg(json.message || 'Gagal login. Periksa kembali username dan password.');
+        setErrorMsg(json.message || 'Login gagal. Periksa kembali username dan kata sandi.');
         setLoading(false);
         return;
       }
@@ -61,135 +62,144 @@ export const LoginView: React.FC<LoginViewProps> = ({
       });
       const json = (await res.json()) as { success?: boolean; user?: UserProfile; message?: string };
       if (!res.ok || !json.success || !json.user) {
-        setErrorMsg(json.message || 'Gagal melakukan login cepat mode dev.');
+        setErrorMsg(json.message || 'Gagal melakukan login cepat mode development.');
         setLoading(false);
         return;
       }
       onLoginSuccess(json.user);
     } catch {
-      setErrorMsg('Tidak dapat menghubungi server saat login mode dev.');
+      setErrorMsg('Tidak dapat menghubungi server saat login mode development.');
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-md space-y-4">
-        <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-          {/* Header PLN */}
-          <div className="px-6 py-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-sm">
-              <img src="/Logo_PLN.png" alt="Logo PLN" className="w-full h-full object-contain" />
+    <main className="relative isolate flex min-h-screen items-center overflow-hidden bg-[#064879] px-5 py-10 text-white sm:px-8 lg:px-12">
+      <div aria-hidden="true" className="pointer-events-none absolute -left-28 -top-40 -z-10 h-[27rem] w-[27rem] rounded-full bg-[#075993]" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-52 -right-24 -z-10 h-[27rem] w-[27rem] rounded-full bg-[#075993]" />
+      <div aria-hidden="true" className="absolute inset-x-0 top-0 h-1.5 bg-[#ffc600]" />
+
+      <div className="mx-auto grid w-full max-w-5xl items-center gap-10 py-5 md:grid-cols-[1.05fr_0.95fr] md:gap-14 lg:gap-20">
+        <section className="mx-auto w-full max-w-lg md:mx-0 md:pl-2">
+          <div className="mb-8 flex items-center gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#ffdc00] p-1 shadow-lg shadow-blue-950/20">
+              <Image src="/Logo_PLN.png" width={42} height={42} alt="Logo PLN" className="h-full w-full object-contain" priority />
             </div>
-            <div>
-              <div className="text-xs font-bold tracking-wider text-blue-200 uppercase">
-                PT PLN (Persero) UP3 Banten Selatan
-              </div>
-              <h1 className="text-lg font-black tracking-tight">PROMOTOR V1</h1>
-              <p className="text-[11px] text-blue-200/90">
-                Monitoring Konstruksi, TUG-9, TUG-10 &amp; Sweeping Material
-              </p>
+            <div className="leading-tight">
+              <p className="text-sm font-bold tracking-wide text-white">PT PLN (PERSERO)</p>
+              <p className="mt-1 font-mono text-[11px] font-semibold tracking-wide text-[#ffd000]">UP3 BANTEN SELATAN · UNIT-BSL</p>
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
-            {dbOffline && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span>
-                  Database PostgreSQL sedang tidak terjangkau. Pastikan layanan PostgreSQL aktif sebelum login.
-                </span>
+          <h1 className="text-4xl font-black tracking-tight text-white sm:text-5xl">PROMOTOR</h1>
+          <p className="mt-4 max-w-lg text-base leading-7 text-blue-100 sm:text-lg">
+            Sistem monitoring, pelaporan, dan kendali operasional terpadu untuk wilayah kerja PLN UP3 Banten Selatan.
+          </p>
+
+          <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs font-semibold text-blue-50">
+            <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#ffc600]" />Akses Internal Terproteksi</span>
+            <span className="inline-flex items-center gap-2 text-blue-200"><span className="h-2.5 w-2.5 rounded-full bg-sky-400" />PROMOTOR V1</span>
+          </div>
+        </section>
+
+        <section className="mx-auto w-full max-w-md">
+          <div className="rounded-[1.6rem] border border-slate-200 bg-white px-6 py-7 text-slate-900 shadow-[0_24px_70px_rgba(1,28,54,0.24)] sm:px-8 sm:py-8">
+            <div className="mb-6 h-1 w-12 rounded-full bg-[#ffc600]" />
+            <h2 className="text-2xl font-extrabold tracking-tight">Masuk ke Akun</h2>
+            <p className="mt-2 text-sm leading-5 text-slate-600">Gunakan username akun PLN Anda untuk mengakses dasbor PROMOTOR.</p>
+
+            {(dbOffline || errorMsg) && (
+              <div role="alert" className="mt-5 flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                <span>{dbOffline ? 'Database sedang tidak terjangkau. Silakan coba kembali beberapa saat lagi.' : errorMsg}</span>
               </div>
             )}
 
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-medium flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              <div>
+                <label htmlFor="login-username" className="mb-1.5 block text-xs font-bold text-slate-800">Username</label>
+                <div className="relative">
+                  <AtSign aria-hidden="true" className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                  <input
+                    id="login-username"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="Contoh: superadmin"
+                    className="h-11 w-full border border-slate-300 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0876b9] focus:ring-2 focus:ring-sky-100"
+                  />
+                </div>
               </div>
-            )}
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">Username</label>
-              <div className="relative">
-                <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Contoh: superadmin atau vendor.hilman"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-slate-900 font-medium"
-                />
+              <div>
+                <label htmlFor="login-password" className="mb-1.5 block text-xs font-bold text-slate-800">Kata Sandi</label>
+                <div className="relative">
+                  <LockKeyhole aria-hidden="true" className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                  <input
+                    id="login-password"
+                    type={showPass ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi"
+                    className="h-11 w-full border border-slate-300 bg-white pl-10 pr-11 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0876b9] focus:ring-2 focus:ring-sky-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((value) => !value)}
+                    className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center text-slate-500 hover:text-slate-800"
+                    aria-label={showPass ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  >
+                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type={showPass ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Masukkan password akun"
-                  className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-slate-900"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((p) => !p)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label="Tampilkan password"
-                >
-                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="mt-2 flex h-11 w-full items-center justify-center gap-2 bg-[#064b80] px-4 text-sm font-bold text-white transition hover:bg-[#053d69] focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Zap className="h-4 w-4 fill-[#ffc600] text-[#ffc600]" />
+                <span>{loading ? 'Memverifikasi...' : 'Masuk ke PROMOTOR'}</span>
+              </button>
+            </form>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
-            >
-              <LogIn className="w-4 h-4" />
-              <span>{loading ? 'Memverifikasi...' : 'Masuk ke Aplikasi'}</span>
-            </button>
-
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Autentikasi sesi terenkripsi • Hak akses berbasis Role</span>
-            </div>
-          </form>
-        </div>
-
-        {/* Panel Dev Mode: hanya dirender saat NODE_ENV !== 'production' */}
-        {isDevMode && devUsers.length > 0 && (
-          <div className="bg-slate-800/90 backdrop-blur-xs rounded-2xl border border-slate-700 p-4 text-slate-200 text-xs shadow-xl">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-1.5 font-bold text-amber-300">
-                <Zap className="w-3.5 h-3.5" />
-                <span>Mode Development (Localhost): Login Cepat</span>
-              </div>
-              <span className="text-[10px] font-mono text-slate-400">Pass awal: PlnPromotor2026!</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1">
-              {devUsers.map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  disabled={loading}
-                  onClick={() => void handleDevQuickLogin(u)}
-                  className="text-left p-2 rounded-lg bg-slate-900/80 hover:bg-blue-900/60 border border-slate-700 hover:border-blue-500 transition cursor-pointer disabled:opacity-50"
-                >
-                  <div className="font-bold text-white text-[11px] truncate">{u.name}</div>
-                  <div className="text-[10px] text-blue-300 font-semibold truncate">{u.role}</div>
-                </button>
-              ))}
+            <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-200 pt-4 text-xs text-slate-600">
+              <span className="inline-flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-emerald-600" />Kendala masuk?</span>
+              <span className="font-semibold text-[#0876b9]">Hubungi Admin UP3</span>
             </div>
           </div>
-        )}
+
+          {isDevMode && devUsers.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-white/15 bg-[#07385d]/90 p-4 text-xs text-blue-50 shadow-lg">
+              <div className="mb-3 flex items-center gap-2 font-bold text-amber-300">
+                <Zap className="h-3.5 w-3.5" />
+                <span>Mode Development · Login Cepat</span>
+              </div>
+              <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto">
+                {devUsers.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleDevQuickLogin(u)}
+                    className="rounded-lg border border-white/10 bg-white/5 p-2.5 text-left transition hover:border-sky-300/60 hover:bg-white/10 disabled:opacity-50"
+                  >
+                    <span className="block truncate font-bold text-white">{u.name}</span>
+                    <span className="mt-0.5 block truncate text-[10px] text-sky-200">{u.role}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       </div>
-    </div>
+    </main>
   );
 };
